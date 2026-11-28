@@ -1,6 +1,6 @@
 # Kaly Mago
 
-Optional development tooling for kaly-di. The extension targets Mago **1.60.2**
+Optional development tooling for kaly-di. The extension targets Mago **1.61.0**
 and the kaly-di API with a constructor-argument array in the third position of
 `Definitions::bind()`.
 
@@ -59,7 +59,7 @@ writes PHPDoc for the observed variables, including the view helpers, globals
 and shared capabilities. You can also supply the `@var` annotations by hand.
 Run `vendor/bin/mago analyze`.
 
-Mago 1.60.2 can flag a direct echo of a `Kaly\Tpl\Html` object, even though
+Mago can flag a direct echo of a `Kaly\Tpl\Html` object, even though
 PHP renders it via `__toString()`. An explicit cast keeps the original HTML
 and gives the analyzer a string.
 
