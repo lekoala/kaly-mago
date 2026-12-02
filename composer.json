@@ -1,6 +1,6 @@
 {
     "name": "lekoala/kaly-mago",
-    "description": "Opinionated static analysis and architectural rules for PHP applications, with first-class Kaly support",
+    "description": "Opinionated static analysis and lint rules for PHP applications, with first-class Kaly support",
     "type": "library",
     "license": "MIT",
     "require": {
