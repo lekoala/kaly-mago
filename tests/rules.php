@@ -427,6 +427,616 @@ check(
     ]),
 );
 
+$sourceScan = 'new Kaly\\Mago\\Rule\\NoSourceScanTestRule()';
+
+check(
+    'no-source-scan-test: tokenizers and recursive iterators are reported',
+    [
+        'tests/Architecture/ScanTest.php:9 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+        'tests/Architecture/ScanTest.php:10 kaly/no-source-scan-test: An architecture test may not scan PHP source through PhpToken::tokenize.',
+        'tests/Architecture/ScanTest.php:11 kaly/no-source-scan-test: An architecture test may not scan PHP source through RecursiveDirectoryIterator.',
+        'tests/Architecture/ScanTest.php:12 kaly/no-source-scan-test: An architecture test may not scan PHP source through RecursiveDirectoryIterator.',
+        'tests/Architecture/ScanTest.php:12 kaly/no-source-scan-test: An architecture test may not scan PHP source through RecursiveIteratorIterator.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/ScanTest.php' => <<<'PHP'
+            <?php
+            use RecursiveDirectoryIterator;
+            use RecursiveIteratorIterator;
+
+            final class ScanTest
+            {
+                public function scan(): void
+                {
+                    token_get_all('<?php');
+                    PhpToken::tokenize('<?php');
+                    new RecursiveDirectoryIterator('src');
+                    new RecursiveIteratorIterator(new RecursiveDirectoryIterator('src'));
+                }
+            }
+            PHP,
+    ]),
+);
+
+check(
+    'no-source-scan-test: only a .php path argument is a source scan',
+    [
+        'tests/Architecture/ReadTest.php:7 kaly/no-source-scan-test: An architecture test may not scan PHP source through glob.',
+        'tests/Architecture/ReadTest.php:10 kaly/no-source-scan-test: An architecture test may not scan PHP source through file_get_contents.',
+        'tests/Architecture/ReadTest.php:11 kaly/no-source-scan-test: An architecture test may not scan PHP source through file_get_contents.',
+        'tests/Architecture/ReadTest.php:15 kaly/no-source-scan-test: An architecture test may not scan PHP source through file_get_contents.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/ReadTest.php' => <<<'PHP'
+            <?php
+
+            final class ReadTest
+            {
+                public function scan(): void
+                {
+                    foreach (glob('tests/Db/Web/*Test.php') as $path) {
+                        file_get_contents($path);
+                    }
+                    file_get_contents('src/Kernel.php');
+                    file_get_contents(__DIR__ . '/../src/Kernel.php');
+                    file('compose.yaml');
+                    glob('templates/*.phtml');
+                    scandir('src');
+                    file_get_contents(context: $context, filename: 'src/Named.php');
+                    file_get_contents(sprintf('%s/Kernel.php', dirname(__DIR__)));
+                    file_get_contents(wrap('src/Kernel.php'));
+                }
+            }
+            PHP,
+    ]),
+);
+
+check(
+    'no-source-scan-test: scope is anchored at the workspace root',
+    [
+        'tests/Architecture/Foo.php:2 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/Foo.php' => "<?php\ntoken_get_all('<?php');\n",
+        'tests/ArchitectureSupport/Foo.php' => "<?php\ntoken_get_all('<?php');\n",
+        'src/tests/Architecture/Foo.php' => "<?php\ntoken_get_all('<?php');\n",
+        'tests/Tooling/Foo.php' => "<?php\ntoken_get_all('<?php');\n",
+    ]),
+);
+
+check(
+    'no-source-scan-test: test files and test directories are configured separately',
+    [
+        'modules/Architecture/Foo.php:2 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+        'tests/ArchitectureTest.php:2 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+    ],
+    lint(
+        "new Kaly\\Mago\\Rule\\NoSourceScanTestRule(testFiles: ['tests/ArchitectureTest.php'], testDirectories: ['modules/Architecture'])",
+        'kaly/no-source-scan-test',
+        [
+            'tests/ArchitectureTest.php' => "<?php\ntoken_get_all('<?php');\n",
+            'modules/Architecture/Foo.php' => "<?php\ntoken_get_all('<?php');\n",
+            'tests/Architecture/Foo.php' => "<?php\ntoken_get_all('<?php');\n",
+        ],
+    ),
+);
+
+check(
+    'no-source-scan-test: aliases and fully qualified names resolve',
+    [
+        'tests/Architecture/Aliased.php:9 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+        'tests/Architecture/Aliased.php:10 kaly/no-source-scan-test: An architecture test may not scan PHP source through PhpToken::tokenize.',
+        'tests/Architecture/Aliased.php:11 kaly/no-source-scan-test: An architecture test may not scan PHP source through RecursiveDirectoryIterator.',
+        'tests/Architecture/Aliased.php:12 kaly/no-source-scan-test: An architecture test may not scan PHP source through RecursiveDirectoryIterator.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/Aliased.php' => <<<'PHP'
+            <?php
+
+            namespace App;
+
+            use RecursiveDirectoryIterator as RDI;
+            use PhpToken as Token;
+            use function token_get_all as tokens;
+
+            tokens('<?php');
+            Token::tokenize('<?php');
+            new RDI('src');
+            new \RecursiveDirectoryIterator('src');
+            PHP,
+    ]),
+);
+
+check('no-source-scan-test: local homonyms are not the native scan', [], lint($sourceScan, 'kaly/no-source-scan-test', [
+    'tests/Architecture/Homonyms.php' => <<<'PHP'
+        <?php
+
+        namespace App;
+
+        function token_get_all(string $code): array
+        {
+            return [];
+        }
+
+        final class PhpToken
+        {
+            public static function tokenize(string $code): void {}
+        }
+
+        final class RecursiveDirectoryIterator
+        {
+            public function __construct(string $path) {}
+        }
+
+        token_get_all('<?php');
+        PhpToken::tokenize('<?php');
+        new RecursiveDirectoryIterator('src');
+        PHP,
+]));
+
+check('no-source-scan-test: a local expectation exempts a hybrid test', [], lint($sourceScan, 'kaly/no-source-scan-test', [
+    'tests/Architecture/HybridTest.php' => <<<'PHP'
+        <?php
+        use RecursiveDirectoryIterator;
+
+        final class HybridTest
+        {
+            /** @mago-expect lint:kaly/no-source-scan-test — the container half needs the controller attribute types. */
+            public function scan(): void
+            {
+                new RecursiveDirectoryIterator('src');
+            }
+        }
+        PHP,
+]));
+
+$listHelper = 'new Kaly\\Mago\\Rule\\PreferListHelperRule()';
+
+check(
+    'prefer-list-helper: the re-indexed filter is reported once',
+    [
+        'src/list.php:2 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+        'src/list.php:3 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint($listHelper, 'kaly/prefer-list-helper', [
+        'src/list.php' => <<<'PHP'
+            <?php
+            $names = array_values(array_filter($rows, static fn(array $row): bool => $row['enabled']));
+            $fullyQualified = \array_values(\array_filter($rows, static fn(array $row): bool => $row['enabled']));
+            PHP,
+    ]),
+);
+
+check(
+    'prefer-list-helper: the recommended helper is configurable',
+    [
+        'src/list.php:2 kaly/prefer-list-helper: Consider App\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint("new Kaly\\Mago\\Rule\\PreferListHelperRule(helper: 'App\\Lists')", 'kaly/prefer-list-helper', [
+        'src/list.php' => <<<'PHP'
+            <?php
+            $names = array_values(array_filter($rows, $predicate));
+            PHP,
+    ]),
+);
+
+check('prefer-list-helper: truthy, null, keyed, unpacked, unique and indirect calls are not this pattern', [], lint(
+    $listHelper,
+    'kaly/prefer-list-helper',
+    [
+        'src/ok.php' => <<<'PHP'
+            <?php
+            $truthy = array_values(array_filter($rows));
+            $nullCallback = array_values(array_filter($rows, null));
+            $keyed = array_values(array_filter($rows, static fn(string $row): bool => $row !== '', ARRAY_FILTER_USE_KEY));
+            $unpacked = array_values(array_filter(...$arguments));
+            $unpackedPredicate = array_values(array_filter($rows, ...$callbacks));
+            $unique = array_values(array_unique($ids));
+            $indirect = array_values($filtered);
+            $plain = array_filter($rows, $predicate);
+            PHP,
+    ],
+));
+
+check('prefer-list-helper: local homonyms are not the native functions', [], lint($listHelper, 'kaly/prefer-list-helper', [
+    'src/homonyms.php' => <<<'PHP'
+        <?php
+
+        namespace App;
+
+        function array_values(array $values): array
+        {
+            return $values;
+        }
+
+        function array_filter(array $values, callable $predicate): array
+        {
+            return $values;
+        }
+
+        $names = array_values(array_filter($rows, $predicate));
+        PHP,
+]));
+
+check(
+    'prefer-list-helper: imported native functions resolve',
+    [
+        'src/aliases.php:5 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint($listHelper, 'kaly/prefer-list-helper', [
+        'src/aliases.php' => <<<'PHP'
+            <?php
+            use function array_filter as filter;
+            use function array_values as values;
+
+            $names = values(filter($rows, $predicate));
+            PHP,
+    ]),
+);
+
+$pipeline = 'new Kaly\\Mago\\Rule\\NoNestedArrayPipelineRule()';
+
+check(
+    'no-nested-array-pipeline: three nested steps are reported once',
+    [
+        'src/pipeline.php:2 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+    ],
+    lint($pipeline, 'kaly/no-nested-array-pipeline', [
+        'src/pipeline.php' => <<<'PHP'
+            <?php
+            $names = array_values(array_map(
+                strtoupper(...),
+                array_filter(
+                    array_map(static fn(string $value): string => trim($value), $rows),
+                    is_string(...),
+                ),
+            ));
+            PHP,
+    ]),
+);
+
+check('no-nested-array-pipeline: two steps and transparent wrappers read at a glance', [], lint(
+    $pipeline,
+    'kaly/no-nested-array-pipeline',
+    [
+        'src/ok.php' => <<<'PHP'
+            <?php
+            $values = array_values(array_map(
+                static fn(object $kind): string => $kind->value,
+                array_filter($cases, static fn(object $kind): bool => $kind->enabled),
+            ));
+            $kept = array_values(array_unique(array_filter($rows)));
+            $parallel = array_map(
+                static fn(array $row): array => $row,
+                array_map(trim(...), $left),
+                array_map(trim(...), $right),
+            );
+            $callback = array_map(
+                static fn(array $row): array => array_filter(array_map(trim(...), $row)),
+                $rows,
+            );
+            PHP,
+    ],
+));
+
+check('no-nested-array-pipeline: parallel branches do not accumulate', [], lint($pipeline, 'kaly/no-nested-array-pipeline', [
+    'src/parallel.php' => <<<'PHP'
+        <?php
+        $parallel = array_map(
+            static fn(array $row): array => $row,
+            array_map(trim(...), $left),
+            array_map(trim(...), $right),
+        );
+        PHP,
+]));
+
+check(
+    'no-nested-array-pipeline: a deep pipeline inside a callback is its own chain',
+    [
+        'src/callback.php:3 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+    ],
+    lint($pipeline, 'kaly/no-nested-array-pipeline', [
+        'src/callback.php' => <<<'PHP'
+            <?php
+            $deep = array_map(
+                static fn(array $row): array => array_map(trim(...), array_map(trim(...), array_map(trim(...), $row))),
+                $rows,
+            );
+            PHP,
+    ]),
+);
+
+check(
+    'no-nested-array-pipeline: configured list helpers are steps and unique is transparent',
+    [
+        'src/helpers.php:5 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+        'src/helpers.php:6 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+        'src/helpers.php:7 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+        'src/helpers.php:9 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+    ],
+    lint($pipeline, 'kaly/no-nested-array-pipeline', [
+        'src/helpers.php' => <<<'PHP'
+            <?php
+            use Kaly\Util\Lists;
+            use Kaly\Util\Lists as L;
+
+            $x = array_map(strtoupper(...), Lists::filter(array_map(trim(...), $rows), is_string(...)));
+            $y = array_map(strtoupper(...), L::filter(array_map(trim(...), $rows), is_string(...)));
+            $z = array_map(strtoupper(...), \Kaly\Util\Lists::filter(array_map(trim(...), $rows), is_string(...)));
+            $w = array_map(strtoupper(...), App\Lists::filter(array_map(trim(...), $rows), is_string(...)));
+            $unique = array_map(strtoupper(...), Lists::unique(array_map(trim(...), array_filter($rows, is_string(...)))));
+            PHP,
+    ]),
+);
+
+check(
+    'no-nested-array-pipeline: the list helpers are configurable',
+    [
+        'src/custom.php:4 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+    ],
+    lint("new Kaly\\Mago\\Rule\\NoNestedArrayPipelineRule(listHelpers: ['App\\Lists'])", 'kaly/no-nested-array-pipeline', [
+        'src/custom.php' => <<<'PHP'
+            <?php
+            use App\Lists;
+
+            $x = array_map(strtoupper(...), Lists::filter(array_map(trim(...), $rows), is_string(...)));
+            PHP,
+    ]),
+);
+
+check(
+    'no-nested-array-pipeline: four steps are reported as four, once',
+    [
+        'src/four.php:2 kaly/no-nested-array-pipeline: An array pipeline of 4 nested steps reads inside-out.',
+    ],
+    lint($pipeline, 'kaly/no-nested-array-pipeline', [
+        'src/four.php' => <<<'PHP'
+            <?php
+            $x = array_map(trim(...), array_map(trim(...), array_map(trim(...), array_map(trim(...), $rows))));
+            PHP,
+    ]),
+);
+
+check(
+    'no-source-scan-test: an unqualified native call in a namespace falls back to global',
+    [
+        'tests/Architecture/Namespaced.php:5 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/Namespaced.php' => <<<'PHP'
+            <?php
+
+            namespace App;
+
+            token_get_all('<?php');
+            PHP,
+    ]),
+);
+
+check(
+    'prefer-list-helper: an unqualified native call in a namespace falls back to global',
+    [
+        'src/Namespaced.php:5 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint($listHelper, 'kaly/prefer-list-helper', [
+        'src/Namespaced.php' => <<<'PHP'
+            <?php
+
+            namespace App;
+
+            $names = array_values(array_filter($rows, $predicate));
+            PHP,
+    ]),
+);
+
+check(
+    'no-nested-array-pipeline: an unqualified native call in a namespace falls back to global',
+    [
+        'src/NamespacedPipeline.php:5 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+    ],
+    lint($pipeline, 'kaly/no-nested-array-pipeline', [
+        'src/NamespacedPipeline.php' => <<<'PHP'
+            <?php
+
+            namespace App;
+
+            $names = array_map(trim(...), array_map(trim(...), array_map(trim(...), $rows)));
+            PHP,
+    ]),
+);
+
+check(
+    'prefer-list-helper: named, reordered and mixed arguments are recognized',
+    [
+        'src/named.php:2 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+        'src/named.php:3 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+        'src/named.php:4 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+        'src/named.php:5 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint($listHelper, 'kaly/prefer-list-helper', [
+        'src/named.php' => <<<'PHP'
+            <?php
+            $a = array_values(array_filter(array: $rows, callback: $predicate));
+            $b = array_values(array_filter(callback: $predicate, array: $rows));
+            $c = array_values(array_filter($rows, callback: $predicate));
+            $d = array_values(array_filter(array: $rows, callback: $predicate, mode: 0));
+            PHP,
+    ]),
+);
+
+check('prefer-list-helper: a mode without a callback and unknown forms are not this pattern', [], lint(
+    $listHelper,
+    'kaly/prefer-list-helper',
+    [
+        'src/modes.php' => <<<'PHP'
+            <?php
+            $a = array_values(array_filter($rows, mode: ARRAY_FILTER_USE_KEY));
+            $b = array_values(array_filter(array: $rows, mode: ARRAY_FILTER_USE_BOTH));
+            $c = array_values(array_filter($rows, null, 0));
+            $d = array_values(array_filter($rows, $predicate, ARRAY_FILTER_USE_KEY));
+            $e = array_values(array_filter($rows, $predicate, mode: $mode));
+            $f = array_values(array_filter($rows, cb: $predicate));
+            PHP,
+    ],
+));
+
+check(
+    'prefer-list-helper: a homonym in another namespace does not suppress the native call',
+    [
+        'src/two-namespaces.php:10 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint($listHelper, 'kaly/prefer-list-helper', [
+        'src/two-namespaces.php' => <<<'PHP'
+            <?php
+
+            namespace App\One;
+
+            function array_values(array $values): array { return $values; }
+            function array_filter(array $values, callable $predicate): array { return $values; }
+
+            namespace App\Two;
+
+            $names = array_values(array_filter($rows, $predicate));
+            PHP,
+    ]),
+);
+
+check(
+    'prefer-list-helper: a declaration in another file is outside the per-file resolver',
+    [
+        'src/call.php:4 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint($listHelper, 'kaly/prefer-list-helper', [
+        'src/library.php' => "<?php\nnamespace App;\nfunction array_filter(array \$values, callable \$predicate): array { return \$values; }\nfunction array_values(array \$values): array { return \$values; }\n",
+        'src/call.php' => "<?php\nnamespace App;\n\n\$names = array_values(array_filter(\$rows, \$predicate));\n",
+    ]),
+);
+
+check(
+    'no-source-scan-test: tokenize is case-insensitive',
+    [
+        'tests/Architecture/CaseTest.php:4 kaly/no-source-scan-test: An architecture test may not scan PHP source through PhpToken::tokenize.',
+        'tests/Architecture/CaseTest.php:5 kaly/no-source-scan-test: An architecture test may not scan PHP source through PhpToken::tokenize.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/CaseTest.php' => <<<'PHP'
+            <?php
+            use PhpToken as Token;
+
+            PhpToken::TOKENIZE('<?php');
+            Token::Tokenize('<?php');
+            PHP,
+    ]),
+);
+
+check(
+    'no-source-scan-test: a homonym in another namespace does not suppress the native scan',
+    [
+        'tests/Architecture/TwoNamespaces.php:9 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/TwoNamespaces.php' => <<<'PHP'
+            <?php
+
+            namespace App\One;
+
+            function token_get_all(string $code): array { return []; }
+
+            namespace App\Two;
+
+            token_get_all('<?php');
+            PHP,
+    ]),
+);
+
+check(
+    'no-source-scan-test: a declaration in another file is outside the per-file resolver',
+    [
+        'tests/Architecture/CallTest.php:4 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/Library.php' => "<?php\nnamespace App;\nfunction token_get_all(string \$code): array { return []; }\n",
+        'tests/Architecture/CallTest.php' => "<?php\nnamespace App;\n\ntoken_get_all('<?php');\n",
+    ]),
+);
+
+check(
+    'no-implicit-clock-read: an unqualified time() in a namespace falls back to global',
+    [
+        'src/NamespacedTime.php:5 kaly/no-implicit-clock-read: `time()` reads the wall clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/NamespacedTime.php' => <<<'PHP'
+            <?php
+
+            namespace App;
+
+            time();
+            PHP,
+    ]),
+);
+
+check(
+    'no-implicit-clock-read: a time() homonym in another namespace does not suppress the global call',
+    [
+        'src/TwoNamespaces.php:9 kaly/no-implicit-clock-read: `time()` reads the wall clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/TwoNamespaces.php' => <<<'PHP'
+            <?php
+
+            namespace App\One;
+
+            function time(): int { return 1; }
+
+            namespace App\Two;
+
+            time();
+            PHP,
+    ]),
+);
+
+check(
+    'no-implicit-clock-read: a declaration in another file is outside the per-file resolver',
+    [
+        'src/CallTime.php:4 kaly/no-implicit-clock-read: `time()` reads the wall clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/Library.php' => "<?php\nnamespace App;\nfunction time(): int { return 1; }\n",
+        'src/CallTime.php' => "<?php\nnamespace App;\n\ntime();\n",
+    ]),
+);
+
+check(
+    'no-nested-array-pipeline: a homonym in another namespace does not break the chain',
+    [
+        'src/TwoNamespaces.php:9 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+    ],
+    lint($pipeline, 'kaly/no-nested-array-pipeline', [
+        'src/TwoNamespaces.php' => <<<'PHP'
+            <?php
+
+            namespace App\One;
+
+            function array_map(callable $callback, array $array): array { return $array; }
+
+            namespace App\Two;
+
+            $names = array_map(trim(...), array_map(trim(...), array_map(trim(...), $rows)));
+            PHP,
+    ]),
+);
+
+check('no-nested-array-pipeline: callback arguments do not extend the data chain', [], lint($pipeline, 'kaly/no-nested-array-pipeline', [
+    'src/callback-args.php' => <<<'PHP'
+        <?php
+        $x = array_map(
+            callback: array_map(trim(...), array_map(trim(...), $callbacks)),
+            arrays: array_map(trim(...), $rows),
+        );
+        PHP,
+]));
+
 expectFailure('rule harness: a broken extension is an error, not an empty pass', static function (): void {
     lint(
         'new Kaly\\Mago\\Rule\\NoExitRule()',

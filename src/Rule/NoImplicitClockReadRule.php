@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Mago\Rule;
 
+use Kaly\Mago\Internal\NameResolver;
 use Kaly\Mago\Internal\SourcePath;
 use Mago\Sdk\Linter\LintContext;
 use Mago\Sdk\Linter\Rule;
@@ -75,7 +76,7 @@ final class NoImplicitClockReadRule implements Rule
             description: 'Flags implicit wall-clock reads in configured source roots.',
             defaultLevel: Level::Warning,
             defaultEnabled: true,
-            targets: [NodeKind::Instantiation, NodeKind::FunctionCall],
+            targets: [NodeKind::Instantiation, NodeKind::FunctionCall, NodeKind::Function],
         );
     }
 
@@ -88,6 +89,9 @@ final class NoImplicitClockReadRule implements Rule
         if ($context->node->kind === NodeKind::Instantiation) {
             $this->lintInstantiation($context);
 
+            return;
+        }
+        if ($context->node->kind !== NodeKind::FunctionCall) {
             return;
         }
 
@@ -127,13 +131,7 @@ final class NoImplicitClockReadRule implements Rule
             return;
         }
 
-        $resolved = $file->getResolvedName($class);
-        if ($resolved === null) {
-            $identifier = self::directChild($file, $class, NodeKind::Identifier);
-            $resolved = $identifier === null ? null : $file->getResolvedName($identifier);
-        }
-
-        $class = strtolower(ltrim($resolved?->name ?? '', '\\'));
+        $class = NameResolver::className($file, $class);
         if ($class !== 'datetime' && $class !== 'datetimeimmutable') {
             return;
         }
@@ -221,8 +219,10 @@ final class NoImplicitClockReadRule implements Rule
             return;
         }
 
-        $resolved = $file->getResolvedName($call->callee);
-        $name = strtolower(ltrim($resolved?->name ?? $call->getName($file) ?? '', '\\'));
+        $name = NameResolver::functionName($file, $call);
+        if ($name === null) {
+            return;
+        }
         $forbidden = array_map(static fn(string $function): string => strtolower(ltrim($function, '\\')), $this->forbiddenFunctions);
         if (!in_array($name, $forbidden, true)) {
             return;
