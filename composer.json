@@ -1,11 +1,14 @@
 {
     "name": "lekoala/kaly-mago",
-    "description": "Static analysis for explicit kaly-di bindings in Mago",
+    "description": "Opinionated static analysis and architectural rules for PHP applications, with first-class Kaly support",
     "type": "library",
     "license": "MIT",
     "require": {
         "php": "^8.3",
         "carthage-software/mago": "1.62.0"
+    },
+    "suggest": {
+        "lekoala/kaly-di": "Analyzes explicit kaly-di bindings through the built-in DiPlugin."
     },
     "autoload": {
         "psr-4": {
@@ -13,7 +16,12 @@
         }
     },
     "scripts": {
-        "test": "@php tests/run.php",
-        "test:consumer": "@php tests/run.php --consumer"
+        "test": [
+            "@php tests/run.php",
+            "@php tests/rules.php"
+        ],
+        "test:rules": "@php tests/rules.php",
+        "test:consumer": "@php tests/run.php --consumer",
+        "test:consumer-rules": "@php tests/consumer-rules.php"
     }
 }

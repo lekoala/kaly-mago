@@ -44,3 +44,4 @@ jobs:
       - run: vendor/bin/mago lint --minimum-report-level warning src
       - run: composer test
       - run: composer test:consumer
+      - run: composer test:consumer-rules

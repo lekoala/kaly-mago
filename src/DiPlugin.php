@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Kaly\Mago;
 
-use Kaly\Di\Definitions;
 use Mago\Sdk\Analyzer\FileAnalysisRequirement;
 use Mago\Sdk\Analyzer\Metadata\ClassLikeKind;
 use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
@@ -32,7 +31,7 @@ final class DiPlugin implements Plugin, MethodCallAnalysisHook
 
     public function getTargets(): array
     {
-        return [MethodTarget::exact(Definitions::class, 'bind')];
+        return [MethodTarget::exact('Kaly\Di\Definitions', 'bind')];
     }
 
     public function getRequirements(): array

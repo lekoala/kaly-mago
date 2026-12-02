@@ -3,6 +3,7 @@ php-version = "8.3.0"
 
 [source]
 paths = ["src"]
+includes = ["vendor"]
 
 [formatter]
 print-width = 140
