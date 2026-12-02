@@ -1,6 +1,6 @@
 # Kaly Mago
 
-Optional development tooling for kaly-di. The extension targets Mago **1.61.0**
+Optional development tooling for kaly-di. The extension targets Mago **1.62.0**
 and the kaly-di API with a constructor-argument array in the third position of
 `Definitions::bind()`.
 
