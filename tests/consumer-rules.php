@@ -39,12 +39,21 @@ try {
         throw new RuntimeException('Composer could not install kaly-mago in the rules-only consumer');
     }
 
-    if (is_dir($workspace . '/vendor/lekoala/kaly-di')) {
-        throw new RuntimeException('The rules-only consumer unexpectedly installed lekoala/kaly-di');
+    foreach (['kaly', 'kaly-di', 'kaly-tpl'] as $package) {
+        if (is_dir($workspace . '/vendor/lekoala/' . $package)) {
+            throw new RuntimeException('The rules-only consumer unexpectedly installed lekoala/' . $package);
+        }
     }
 
     mkdir($workspace . '/src');
+    mkdir($workspace . '/tests/Architecture', 0700, true);
     file_put_contents($workspace . '/src/stop.php', "<?php\nexit(0);\n");
+    file_put_contents($workspace . '/src/list.php', "<?php\n\$names = array_values(array_filter(\$rows, \$predicate));\n");
+    file_put_contents(
+        $workspace . '/src/pipeline.php',
+        "<?php\n\$names = array_map(trim(...), array_map(trim(...), array_map(trim(...), \$rows)));\n",
+    );
+    file_put_contents($workspace . '/tests/Architecture/ScanTest.php', "<?php\ntoken_get_all('<?php');\n");
 
     mkdir($workspace . '/.mago');
     file_put_contents(
@@ -53,13 +62,18 @@ try {
         . var_export($workspace . '/vendor/autoload.php', true)
         . ";\n"
         . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(\n"
-        . "    [new Kaly\\Mago\\Rule\\NoExitRule()],\n"
+        . "    [\n"
+        . "        new Kaly\\Mago\\Rule\\NoExitRule(),\n"
+        . "        new Kaly\\Mago\\Rule\\NoSourceScanTestRule(),\n"
+        . "        new Kaly\\Mago\\Rule\\PreferListHelperRule(),\n"
+        . "        new Kaly\\Mago\\Rule\\NoNestedArrayPipelineRule(),\n"
+        . "    ],\n"
         . "    analyzerPlugins: [],\n"
         . ")))->run();\n",
     );
     file_put_contents(
         $workspace . '/mago.toml',
-        "[source]\npaths = [\"src\"]\n" . "[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
+        "[source]\npaths = [\"src\", \"tests\"]\n" . "[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
     );
 
     $process = proc_open(
@@ -71,6 +85,12 @@ try {
             'lint',
             '--only',
             'kaly/no-exit',
+            '--only',
+            'kaly/no-source-scan-test',
+            '--only',
+            'kaly/prefer-list-helper',
+            '--only',
+            'kaly/no-nested-array-pipeline',
             '--reporting-format',
             'json',
         ],
@@ -100,25 +120,38 @@ try {
         throw new RuntimeException("The rules-only consumer did not return a report:\n{$output}\n{$stderr}");
     }
 
+    $codes = [
+        'kaly/no-exit',
+        'kaly/no-source-scan-test',
+        'kaly/prefer-list-helper',
+        'kaly/no-nested-array-pipeline',
+    ];
     $diagnostics = [];
     foreach ($report['issues'] as $issue) {
-        if (($issue['code'] ?? null) !== 'kaly/no-exit') {
+        $code = $issue['code'] ?? null;
+        if (!in_array($code, $codes, true)) {
             continue;
         }
         $annotation = $issue['annotations'][0] ?? [];
         $span = $annotation['span'] ?? [];
         $file = $span['file_id']['name'] ?? '';
         $line = $span['start']['line'] ?? 0;
-        $diagnostics[] = $file . ':' . $line . ' kaly/no-exit: ' . ($issue['message'] ?? '');
+        $diagnostics[] = $file . ':' . $line . ' ' . $code . ': ' . ($issue['message'] ?? '');
     }
+    sort($diagnostics, SORT_NATURAL);
 
-    $expected = ['src/stop.php:2 kaly/no-exit: exit/die ends the surrounding process with its own status.'];
+    $expected = [
+        'src/list.php:2 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+        'src/pipeline.php:2 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+        'src/stop.php:2 kaly/no-exit: exit/die ends the surrounding process with its own status.',
+        'tests/Architecture/ScanTest.php:2 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+    ];
     if ($diagnostics !== $expected) {
         fwrite(STDERR, $stderr . "\n" . $output);
         throw new RuntimeException('The rules-only consumer did not report the expected diagnostic');
     }
 
-    echo "Rules-only consumer reports the expected kaly/no-exit diagnostic without any Kaly package\n";
+    echo "Rules-only consumer reports the expected diagnostics without any Kaly package\n";
 } finally {
     $entries = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($workspace, FilesystemIterator::SKIP_DOTS),
