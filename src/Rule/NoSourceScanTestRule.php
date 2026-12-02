@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Mago\Rule;
 
+use Kaly\Mago\Internal\NameResolver;
 use Kaly\Mago\Internal\SourcePath;
 use Mago\Sdk\Linter\LintContext;
 use Mago\Sdk\Linter\Rule;
@@ -29,9 +30,11 @@ use Mago\Sdk\Syntax\SourceFile;
  * not a test-local parser.
  *
  * Only the path argument of `glob`, `scandir`, `file_get_contents` and `file`
- * is inspected for a `.php` literal. A variable path is not guessed. The same
- * functions are left alone when the path is a template or a fixture that does
- * not name PHP source.
+ * is inspected for a `.php` literal. The path expression is followed through
+ * concatenation and string literals only; a call such as `sprintf()` or a
+ * wrapper function is not explored, and a variable path is not guessed. The
+ * same functions are left alone when the path is a template or a fixture that
+ * does not name PHP source.
  *
  * Paths are anchored at the workspace root: `tests/Architecture` matches
  * `tests/Architecture/Foo.php`, never `tests/ArchitectureSupport/Foo.php` or
@@ -120,7 +123,7 @@ final class NoSourceScanTestRule implements Rule
             return null;
         }
 
-        $name = $this->functionName($file, $call);
+        $name = NameResolver::functionName($file, $call);
         if ($name === 'token_get_all') {
             return 'token_get_all';
         }
@@ -140,11 +143,12 @@ final class NoSourceScanTestRule implements Rule
     {
         $file = $context->file;
         $call = CallExpression::fromNode($file, $context->node);
-        if (!$call->isStaticMethod() || $call->receiver === null || $call->getName($file) !== 'tokenize') {
+        $method = $call->getName($file);
+        if (!$call->isStaticMethod() || $call->receiver === null || $method === null || strtolower($method) !== 'tokenize') {
             return null;
         }
 
-        return $this->className($file, $call->receiver) === 'phptoken' ? 'PhpToken::tokenize' : null;
+        return NameResolver::className($file, $call->receiver) === 'phptoken' ? 'PhpToken::tokenize' : null;
     }
 
     private function iteratorScan(LintContext $context): ?string
@@ -155,67 +159,11 @@ final class NoSourceScanTestRule implements Rule
             return null;
         }
 
-        return match ($this->className($file, $class)) {
+        return match (NameResolver::className($file, $class)) {
             'recursivedirectoryiterator' => 'RecursiveDirectoryIterator',
             'recursiveiteratoriterator' => 'RecursiveIteratorIterator',
             default => null,
         };
-    }
-
-    private function functionName(SourceFile $file, CallExpression $call): ?string
-    {
-        $raw = $call->getName($file);
-        if ($raw === null) {
-            return null;
-        }
-        $raw = strtolower(ltrim($raw, '\\'));
-
-        $resolved = $file->getResolvedName($call->callee);
-        if ($resolved === null) {
-            return $raw;
-        }
-
-        $name = strtolower(ltrim($resolved->name, '\\'));
-        if ($name === $raw || $resolved->imported) {
-            return $name;
-        }
-
-        return self::declaresFunction($file, $raw) ? $name : $raw;
-    }
-
-    private static function declaresFunction(SourceFile $file, string $shortName): bool
-    {
-        foreach ($file->getNodes(NodeKind::Function) as $function) {
-            foreach ($file->getChildren($function) as $child) {
-                if (
-                    ($child->kind === NodeKind::Identifier || $child->kind === NodeKind::LocalIdentifier)
-                    && strtolower($file->getText($child)) === $shortName
-                ) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private function className(SourceFile $file, Node $node): ?string
-    {
-        $resolved = $file->getResolvedName($node)?->name;
-        if ($resolved === null && $node->kind === NodeKind::Expression) {
-            $identifier =
-                self::directChild($file, $node, NodeKind::Identifier)
-                ?? self::directChild($file, $node, NodeKind::LocalIdentifier)
-                ?? self::directChild($file, $node, NodeKind::QualifiedIdentifier)
-                ?? self::directChild($file, $node, NodeKind::FullyQualifiedIdentifier);
-            if ($identifier !== null) {
-                $resolved = $file->getResolvedName($identifier)?->name ?? $file->getText($identifier);
-            }
-        }
-
-        $name = trim($resolved ?? $file->getText($node));
-
-        return strtolower(ltrim($name, '\\'));
     }
 
     /**
@@ -243,23 +191,72 @@ final class NoSourceScanTestRule implements Rule
 
     /**
      * Whether the path expression names a `.php` file, directly or through a
-     * concatenation. Only the path argument is searched.
+     * concatenation. The walk is deliberately bounded to those two forms.
      */
     private function containsPhpLiteral(SourceFile $file, Node $node): bool
     {
-        if ($node->kind === NodeKind::LiteralString) {
-            $literal = $file->getLiteralString($node) ?? trim($file->getText($node), "'\"");
-
-            return str_contains(strtolower($literal), '.php');
+        $node = self::unwrapExpression($file, $node);
+        if ($node === null) {
+            return false;
         }
 
+        if ($node->kind === NodeKind::Binary) {
+            if (!self::isConcatenation($file, $node)) {
+                return false;
+            }
+            foreach ($file->getChildren($node) as $child) {
+                if ($child->kind === NodeKind::Expression && $this->containsPhpLiteral($file, $child)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        $literal = self::literalString($file, $node);
+
+        return $literal !== null && str_contains(strtolower($literal), '.php');
+    }
+
+    private static function isConcatenation(SourceFile $file, Node $node): bool
+    {
         foreach ($file->getChildren($node) as $child) {
-            if ($this->containsPhpLiteral($file, $child)) {
-                return true;
+            if ($child->kind === NodeKind::BinaryOperator) {
+                return trim($file->getText($child)) === '.';
             }
         }
 
         return false;
+    }
+
+    private static function unwrapExpression(SourceFile $file, Node $node): ?Node
+    {
+        while ($node->kind === NodeKind::Expression) {
+            $next = $file->getChildren($node)[0] ?? null;
+            if ($next === null) {
+                return null;
+            }
+            $node = $next;
+        }
+
+        return $node;
+    }
+
+    private static function literalString(SourceFile $file, Node $node): ?string
+    {
+        while ($node->kind === NodeKind::Expression || $node->kind === NodeKind::Literal) {
+            $next = $file->getChildren($node)[0] ?? null;
+            if ($next === null) {
+                return null;
+            }
+            $node = $next;
+        }
+
+        if ($node->kind !== NodeKind::LiteralString) {
+            return null;
+        }
+
+        return $file->getLiteralString($node) ?? trim($file->getText($node), "'\"");
     }
 
     private static function directChild(SourceFile $file, Node $node, NodeKind $kind): ?Node

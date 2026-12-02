@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Mago\Rule;
 
+use Kaly\Mago\Internal\NameResolver;
 use Mago\Sdk\Linter\LintContext;
 use Mago\Sdk\Linter\Rule;
 use Mago\Sdk\Linter\RuleDefinition;
@@ -23,6 +24,10 @@ use Mago\Sdk\Syntax\SourceFile;
  * its syntax tree. Parallel branches of an `array_map` do not accumulate:
  * `array_map($f, array_map($g, $a), array_map($h, $b))` has depth two, not
  * three. A pipeline inside a callback is its own chain.
+ *
+ * Only data arguments form a chain. The callback of `array_map`, the callback
+ * and mode of `array_filter`, and the predicate of the configured helper are
+ * not followed when the argument is a call expression.
  *
  * `array_values`, `array_unique` and the configured helper's `unique()` only
  * re-index or de-duplicate, so they are looked through. `array_map`,
@@ -125,21 +130,66 @@ final class NoNestedArrayPipelineRule implements Rule
         return true;
     }
 
-    /** @return list<CallExpression> pipeline calls passed directly as arguments */
+    /** @return list<CallExpression> pipeline calls passed directly as data arguments */
     private function chained(SourceFile $file, CallExpression $call): array
     {
         $chained = [];
-        foreach ($call->arguments as $argument) {
-            if ($argument->unpacked) {
-                continue;
-            }
-            $inner = CallExpression::fromExpression($file, $argument->value);
+        foreach ($this->dataArguments($file, $call) as $value) {
+            $inner = CallExpression::fromExpression($file, $value);
             if ($inner !== null && $this->kind($file, $inner) !== null) {
                 $chained[] = $inner;
             }
         }
 
         return $chained;
+    }
+
+    /**
+     * The arguments that carry the data through the transformation.
+     *
+     * `array_map` skips its callback and keeps every array; `array_filter`
+     * keeps its array and drops the callback and mode; the helpers keep
+     * `values` and drop the predicate.
+     *
+     * @return list<Node>
+     */
+    private function dataArguments(SourceFile $file, CallExpression $call): array
+    {
+        $name = $call->isFunction() ? NameResolver::functionName($file, $call) : strtolower((string) $call->getName($file));
+        if ($name === null) {
+            return [];
+        }
+
+        $data = [];
+        $positional = 0;
+        foreach ($call->arguments as $argument) {
+            if ($argument->unpacked) {
+                return [];
+            }
+
+            if ($argument->name !== null) {
+                $argumentName = strtolower($argument->name);
+                $isData = match ($name) {
+                    'array_map' => $argumentName === 'array' || $argumentName === 'arrays',
+                    'array_filter', 'array_values', 'array_unique' => $argumentName === 'array',
+                    'filter', 'unique' => $argumentName === 'values',
+                    default => false,
+                };
+            } else {
+                $isData = match ($name) {
+                    'array_map' => $positional >= 1,
+                    'array_filter', 'array_values', 'array_unique', 'filter', 'unique' => $positional === 0,
+                    default => false,
+                };
+                $positional++;
+            }
+
+            if ($isData) {
+                $data[] = $argument->value;
+            }
+        }
+
+        return $data;
     }
 
     /**
@@ -150,7 +200,7 @@ final class NoNestedArrayPipelineRule implements Rule
     private function kind(SourceFile $file, CallExpression $call): ?string
     {
         if ($call->isFunction()) {
-            return match ($this->functionName($file, $call)) {
+            return match (NameResolver::functionName($file, $call)) {
                 'array_map', 'array_filter' => 'step',
                 'array_values', 'array_unique' => 'wrapper',
                 default => null,
@@ -168,50 +218,12 @@ final class NoNestedArrayPipelineRule implements Rule
         };
     }
 
-    private function functionName(SourceFile $file, CallExpression $call): ?string
-    {
-        $raw = $call->getName($file);
-        if ($raw === null) {
-            return null;
-        }
-        $raw = strtolower(ltrim($raw, '\\'));
-
-        $resolved = $file->getResolvedName($call->callee);
-        if ($resolved === null) {
-            return $raw;
-        }
-
-        $name = strtolower(ltrim($resolved->name, '\\'));
-        if ($name === $raw || $resolved->imported) {
-            return $name;
-        }
-
-        return self::declaresFunction($file, $raw) ? $name : $raw;
-    }
-
-    private static function declaresFunction(SourceFile $file, string $shortName): bool
-    {
-        foreach ($file->getNodes(NodeKind::Function) as $function) {
-            foreach ($file->getChildren($function) as $child) {
-                if (
-                    ($child->kind === NodeKind::Identifier || $child->kind === NodeKind::LocalIdentifier)
-                    && strtolower($file->getText($child)) === $shortName
-                ) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
     private function isListHelper(SourceFile $file, Node $receiver): bool
     {
-        $name = $file->getResolvedName($receiver)?->name;
+        $name = NameResolver::className($file, $receiver);
         if ($name === null) {
-            $name = $file->getText($receiver);
+            return false;
         }
-        $name = strtolower(ltrim(trim($name), '\\'));
 
         foreach ($this->listHelpers as $helper) {
             if ($name === strtolower(ltrim($helper, '\\'))) {

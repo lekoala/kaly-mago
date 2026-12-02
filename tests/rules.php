@@ -483,6 +483,8 @@ check(
                     glob('templates/*.phtml');
                     scandir('src');
                     file_get_contents(context: $context, filename: 'src/Named.php');
+                    file_get_contents(sprintf('%s/Kernel.php', dirname(__DIR__)));
+                    file_get_contents(wrap('src/Kernel.php'));
                 }
             }
             PHP,
@@ -842,6 +844,198 @@ check(
             PHP,
     ]),
 );
+
+check(
+    'prefer-list-helper: named, reordered and mixed arguments are recognized',
+    [
+        'src/named.php:2 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+        'src/named.php:3 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+        'src/named.php:4 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+        'src/named.php:5 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint($listHelper, 'kaly/prefer-list-helper', [
+        'src/named.php' => <<<'PHP'
+            <?php
+            $a = array_values(array_filter(array: $rows, callback: $predicate));
+            $b = array_values(array_filter(callback: $predicate, array: $rows));
+            $c = array_values(array_filter($rows, callback: $predicate));
+            $d = array_values(array_filter(array: $rows, callback: $predicate, mode: 0));
+            PHP,
+    ]),
+);
+
+check('prefer-list-helper: a mode without a callback and unknown forms are not this pattern', [], lint(
+    $listHelper,
+    'kaly/prefer-list-helper',
+    [
+        'src/modes.php' => <<<'PHP'
+            <?php
+            $a = array_values(array_filter($rows, mode: ARRAY_FILTER_USE_KEY));
+            $b = array_values(array_filter(array: $rows, mode: ARRAY_FILTER_USE_BOTH));
+            $c = array_values(array_filter($rows, null, 0));
+            $d = array_values(array_filter($rows, $predicate, ARRAY_FILTER_USE_KEY));
+            $e = array_values(array_filter($rows, $predicate, mode: $mode));
+            $f = array_values(array_filter($rows, cb: $predicate));
+            PHP,
+    ],
+));
+
+check(
+    'prefer-list-helper: a homonym in another namespace does not suppress the native call',
+    [
+        'src/two-namespaces.php:10 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint($listHelper, 'kaly/prefer-list-helper', [
+        'src/two-namespaces.php' => <<<'PHP'
+            <?php
+
+            namespace App\One;
+
+            function array_values(array $values): array { return $values; }
+            function array_filter(array $values, callable $predicate): array { return $values; }
+
+            namespace App\Two;
+
+            $names = array_values(array_filter($rows, $predicate));
+            PHP,
+    ]),
+);
+
+check(
+    'prefer-list-helper: a declaration in another file is outside the per-file resolver',
+    [
+        'src/call.php:4 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
+    ],
+    lint($listHelper, 'kaly/prefer-list-helper', [
+        'src/library.php' => "<?php\nnamespace App;\nfunction array_filter(array \$values, callable \$predicate): array { return \$values; }\nfunction array_values(array \$values): array { return \$values; }\n",
+        'src/call.php' => "<?php\nnamespace App;\n\n\$names = array_values(array_filter(\$rows, \$predicate));\n",
+    ]),
+);
+
+check(
+    'no-source-scan-test: tokenize is case-insensitive',
+    [
+        'tests/Architecture/CaseTest.php:4 kaly/no-source-scan-test: An architecture test may not scan PHP source through PhpToken::tokenize.',
+        'tests/Architecture/CaseTest.php:5 kaly/no-source-scan-test: An architecture test may not scan PHP source through PhpToken::tokenize.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/CaseTest.php' => <<<'PHP'
+            <?php
+            use PhpToken as Token;
+
+            PhpToken::TOKENIZE('<?php');
+            Token::Tokenize('<?php');
+            PHP,
+    ]),
+);
+
+check(
+    'no-source-scan-test: a homonym in another namespace does not suppress the native scan',
+    [
+        'tests/Architecture/TwoNamespaces.php:9 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/TwoNamespaces.php' => <<<'PHP'
+            <?php
+
+            namespace App\One;
+
+            function token_get_all(string $code): array { return []; }
+
+            namespace App\Two;
+
+            token_get_all('<?php');
+            PHP,
+    ]),
+);
+
+check(
+    'no-source-scan-test: a declaration in another file is outside the per-file resolver',
+    [
+        'tests/Architecture/CallTest.php:4 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
+    ],
+    lint($sourceScan, 'kaly/no-source-scan-test', [
+        'tests/Architecture/Library.php' => "<?php\nnamespace App;\nfunction token_get_all(string \$code): array { return []; }\n",
+        'tests/Architecture/CallTest.php' => "<?php\nnamespace App;\n\ntoken_get_all('<?php');\n",
+    ]),
+);
+
+check(
+    'no-implicit-clock-read: an unqualified time() in a namespace falls back to global',
+    [
+        'src/NamespacedTime.php:5 kaly/no-implicit-clock-read: `time()` reads the wall clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/NamespacedTime.php' => <<<'PHP'
+            <?php
+
+            namespace App;
+
+            time();
+            PHP,
+    ]),
+);
+
+check(
+    'no-implicit-clock-read: a time() homonym in another namespace does not suppress the global call',
+    [
+        'src/TwoNamespaces.php:9 kaly/no-implicit-clock-read: `time()` reads the wall clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/TwoNamespaces.php' => <<<'PHP'
+            <?php
+
+            namespace App\One;
+
+            function time(): int { return 1; }
+
+            namespace App\Two;
+
+            time();
+            PHP,
+    ]),
+);
+
+check(
+    'no-implicit-clock-read: a declaration in another file is outside the per-file resolver',
+    [
+        'src/CallTime.php:4 kaly/no-implicit-clock-read: `time()` reads the wall clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/Library.php' => "<?php\nnamespace App;\nfunction time(): int { return 1; }\n",
+        'src/CallTime.php' => "<?php\nnamespace App;\n\ntime();\n",
+    ]),
+);
+
+check(
+    'no-nested-array-pipeline: a homonym in another namespace does not break the chain',
+    [
+        'src/TwoNamespaces.php:9 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
+    ],
+    lint($pipeline, 'kaly/no-nested-array-pipeline', [
+        'src/TwoNamespaces.php' => <<<'PHP'
+            <?php
+
+            namespace App\One;
+
+            function array_map(callable $callback, array $array): array { return $array; }
+
+            namespace App\Two;
+
+            $names = array_map(trim(...), array_map(trim(...), array_map(trim(...), $rows)));
+            PHP,
+    ]),
+);
+
+check('no-nested-array-pipeline: callback arguments do not extend the data chain', [], lint($pipeline, 'kaly/no-nested-array-pipeline', [
+    'src/callback-args.php' => <<<'PHP'
+        <?php
+        $x = array_map(
+            callback: array_map(trim(...), array_map(trim(...), $callbacks)),
+            arrays: array_map(trim(...), $rows),
+        );
+        PHP,
+]));
 
 expectFailure('rule harness: a broken extension is an error, not an empty pass', static function (): void {
     lint(
