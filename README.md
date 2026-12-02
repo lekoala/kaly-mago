@@ -61,6 +61,9 @@ Rules are independent objects. Pass the ones you want to the extension:
 use Kaly\Mago\KalyExtension;
 use Kaly\Mago\Rule\NoExitRule;
 use Kaly\Mago\Rule\NoImplicitClockReadRule;
+use Kaly\Mago\Rule\NoNestedArrayPipelineRule;
+use Kaly\Mago\Rule\NoSourceScanTestRule;
+use Kaly\Mago\Rule\PreferListHelperRule;
 
 (new Mago\Sdk\Worker(Kaly\Mago\KalyExtension::create(
     rules: [
@@ -69,6 +72,9 @@ use Kaly\Mago\Rule\NoImplicitClockReadRule;
             sourceRoots: ['src', 'modules'],
             allowedFiles: ['src/Clock/SystemClock.php'],
         ),
+        new NoSourceScanTestRule(),
+        new PreferListHelperRule(),
+        new NoNestedArrayPipelineRule(),
     ],
 )))->run();
 ```
@@ -140,6 +146,102 @@ new NoImplicitClockReadRule(
 
 SQL clock reads are a separate policy. `DEFAULT CURRENT_TIMESTAMP` can be a
 legitimate persistence decision, so it is not part of this rule.
+
+### `kaly/no-source-scan-test`
+
+Architecture tests should not parse, list, read or recursively walk PHP source.
+Mago already parses the tree once; a source invariant belongs in a lint rule,
+or in the Guard perimeter, where the editor and the lint gate see it.
+
+The rule reports tokenizers, recursive directory iterators, and `.php` file
+listing or reading inside the configured architecture tests:
+
+```php
+token_get_all('<?php');
+PhpToken::tokenize('<?php');
+new RecursiveDirectoryIterator('src');
+new RecursiveIteratorIterator(new RecursiveDirectoryIterator('src'));
+glob('tests/*Test.php');
+file_get_contents('src/Kernel.php');
+```
+
+Recursive iterators are refused even when their argument points at a tree
+without PHP: in an architecture test, owning a recursive walk is the scan the
+rule exists to keep out. Only the path argument of `glob`, `scandir`,
+`file_get_contents` and `file` is inspected for a `.php` literal; a variable
+path is not guessed, and a template or fixture path is left alone.
+
+The default scope is `tests/Architecture`. Files and directories are configured
+separately, and paths are anchored at the workspace root:
+
+```php
+new NoSourceScanTestRule(
+    testFiles: ['tests/ArchitectureTest.php'],
+    testDirectories: ['tests/Architecture', 'modules/Architecture/Tests'],
+);
+```
+
+A genuinely hybrid test can carry a local exception with its reason:
+
+```php
+/** @mago-expect lint:kaly/no-source-scan-test — the container half needs the attribute types. */
+```
+
+### `kaly/prefer-list-helper`
+
+`array_values(array_filter($values, $predicate))` repeats the re-indexing
+plumbing. A list helper takes the predicate and owns the mechanism:
+
+```php
+array_values(array_filter($rows, $predicate));
+```
+
+The recommended helper is configurable and defaults to `Kaly\Util\Lists`:
+
+```php
+new PreferListHelperRule(helper: 'App\Lists');
+```
+
+The rule is deliberately filter-only. `array_values(array_unique(...))` is not
+equivalent to a strict list helper: native uniqueness compares loosely and
+accepts flags, while `Kaly\Util\Lists::unique()` accepts only int, string and
+enum values. A one-argument `array_filter`, a `null` callback, a key or flag
+variant, and unpacked arguments are not this pattern.
+
+The rule reports a preference, not an equivalence proof. It cannot know the
+predicate type, so it offers no automatic fix; check that the predicate is a
+bool-returning callable before switching.
+
+### `kaly/no-nested-array-pipeline`
+
+Two array steps still read at a glance. From the third step the reader unwinds
+the calls to find the intent; the chain needs a name (a domain helper, a
+private method) or a `foreach`.
+
+```php
+// Reported: three steps.
+array_values(array_map(
+    strtoupper(...),
+    array_filter(
+        array_map(trim(...), $rows),
+        is_string(...),
+    ),
+));
+```
+
+The rule measures the deepest path of a chain, not the number of calls in its
+syntax tree. Parallel `array_map` branches do not accumulate, and a pipeline
+inside a callback is its own chain.
+
+`array_values`, `array_unique` and the configured helper's `unique()` are
+looked through. `array_map`, `array_filter` and the configured helper's
+`filter()` are steps. The list helper classes are configurable:
+
+```php
+new NoNestedArrayPipelineRule(
+    listHelpers: ['Kaly\Util\Lists', 'App\Lists'],
+);
+```
 
 ## Analyze kaly-tpl views with Mago
 
