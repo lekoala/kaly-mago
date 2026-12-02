@@ -194,7 +194,10 @@ check(
         '7: Relative date literal \'now\' reads an unstated clock.',
         '8: Relative date literal \'+1 day\' reads an unstated clock.',
         '9: Relative date literal \'today\' reads an unstated clock.',
-        '10: `time()` reads the wall clock.',
+        '10: Relative date literal \'next monday\' reads an unstated clock.',
+        '11: Relative date literal \'1 day\' reads an unstated clock.',
+        '12: Relative date literal \'first day of next month\' reads an unstated clock.',
+        '13: `time()` reads the wall clock.',
     ],
     lint($clock, 'kaly/no-implicit-clock-read', [
         'src/Now.php' => <<<'PHP'
@@ -207,6 +210,9 @@ check(
                 new DateTimeImmutable('now');
                 new DateTimeImmutable('+1 day');
                 new \DateTimeImmutable('today');
+                new DateTimeImmutable('next monday');
+                new DateTimeImmutable('1 day');
+                new DateTimeImmutable('first day of next month');
                 time();
             }
             PHP,
@@ -246,6 +252,18 @@ check(
 check('no-implicit-clock-read: tests are not a source root', [], lint($clock, 'kaly/no-implicit-clock-read', [
     'tests/NowTest.php' => "<?php\nfunction now(): DateTimeImmutable { return new DateTimeImmutable(); }\n",
 ]));
+
+$clockDb = "new Kaly\\Mago\\Rule\\NoImplicitClockReadRule(sourceRoots: ['tests/Db'])";
+
+check(
+    'no-implicit-clock-read: configured test roots are checked',
+    [
+        '2: A bare `new DateTime*()` reads the wall clock.',
+    ],
+    lint($clockDb, 'kaly/no-implicit-clock-read', [
+        'tests/Db/Fixture.php' => "<?php\nfunction now(): DateTimeImmutable { return new DateTimeImmutable(); }\n",
+    ]),
+);
 
 check(
     'no-implicit-clock-read: the first literal is read even with a timezone argument',

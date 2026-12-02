@@ -33,7 +33,8 @@ final class NoImplicitClockReadRule implements Rule
     private const string BARE = '/^new\s+\\\\?(?:DateTime|DateTimeImmutable)\s*\(\s*\)$/';
     private const string FIRST_LITERAL = '/^new\s+\\\\?(?:DateTime|DateTimeImmutable)\s*\(\s*[\'"]([^\'"]*)[\'"]\s*(?:,|\))/';
     private const string RELATIVE_WORDS = '/^(?:now|today|tomorrow|yesterday|midnight|noon)$/i';
-    private const string RELATIVE_OFFSET = '/^[+-]\d+\s+(?:second|minute|hour|day|week|month|year)s?$/i';
+    private const string RELATIVE_PHRASE = '/^(?:(?:first|last) day of )?(?:next|last|this)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|month|year)$/i';
+    private const string RELATIVE_OFFSET = '/^[+-]?\d+\s+(?:second|minute|hour|day|week|month|year)s?$/i';
 
     /**
      * @param list<string> $sourceRoots Roots whose PHP code must receive time
@@ -104,7 +105,11 @@ final class NoImplicitClockReadRule implements Rule
         }
 
         $literal = $matches[1];
-        if (preg_match(self::RELATIVE_WORDS, $literal) === 1 || preg_match(self::RELATIVE_OFFSET, $literal) === 1) {
+        if (
+            preg_match(self::RELATIVE_WORDS, $literal) === 1
+            || preg_match(self::RELATIVE_PHRASE, $literal) === 1
+            || preg_match(self::RELATIVE_OFFSET, $literal) === 1
+        ) {
             $this->report($context, "Relative date literal '{$literal}' reads an unstated clock.");
         }
     }
