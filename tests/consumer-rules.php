@@ -52,10 +52,10 @@ try {
         "<?php\nrequire "
         . var_export($workspace . '/vendor/autoload.php', true)
         . ";\n"
-        . "new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(\n"
+        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(\n"
         . "    [new Kaly\\Mago\\Rule\\NoExitRule()],\n"
         . "    analyzerPlugins: [],\n"
-        . "))->run();\n",
+        . ")))->run();\n",
     );
     file_put_contents(
         $workspace . '/mago.toml',

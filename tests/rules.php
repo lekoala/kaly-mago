@@ -44,7 +44,7 @@ function lint(string $rule, string $code, array $files): array
             "<?php\nrequire "
             . var_export($package . '/vendor/autoload.php', true)
             . ";\n"
-            . "new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create([{$rule}], analyzerPlugins: []))->run();\n",
+            . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create([{$rule}], analyzerPlugins: [])))->run();\n",
         );
         file_put_contents(
             $workspace . '/mago.toml',
