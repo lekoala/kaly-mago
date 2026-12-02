@@ -85,18 +85,40 @@ try {
     fclose($pipes[1]);
     $status = proc_close($process);
 
+    $stderr = (string) file_get_contents($workspace . '/mago.log');
+    foreach (['ERROR', 'Fatal error', 'worker failed', 'disconnected', 'Parse error'] as $marker) {
+        if (str_contains($stderr, $marker)) {
+            throw new RuntimeException("The rules-only consumer hit an engine or extension error:\n{$stderr}");
+        }
+    }
+    if ($status !== 0 && $status !== 1) {
+        throw new RuntimeException("The rules-only consumer exited with status {$status}:\n{$output}\n{$stderr}");
+    }
+
     $report = json_decode((string) $output, true);
-    $codes = [];
-    foreach ($report['issues'] ?? [] as $issue) {
-        $codes[] = $issue['code'] ?? '';
+    if (!is_array($report) || !is_array($report['issues'] ?? null)) {
+        throw new RuntimeException("The rules-only consumer did not return a report:\n{$output}\n{$stderr}");
     }
 
-    if ($codes !== ['kaly/no-exit']) {
-        fwrite(STDERR, file_get_contents($workspace . '/mago.log') . "\n" . $output);
-        throw new RuntimeException('The rules-only consumer did not report exactly one kaly/no-exit issue');
+    $diagnostics = [];
+    foreach ($report['issues'] as $issue) {
+        if (($issue['code'] ?? null) !== 'kaly/no-exit') {
+            continue;
+        }
+        $annotation = $issue['annotations'][0] ?? [];
+        $span = $annotation['span'] ?? [];
+        $file = $span['file_id']['name'] ?? '';
+        $line = $span['start']['line'] ?? 0;
+        $diagnostics[] = $file . ':' . $line . ' kaly/no-exit: ' . ($issue['message'] ?? '');
     }
 
-    echo "Rules-only consumer reports kaly/no-exit without any Kaly package\n";
+    $expected = ['src/stop.php:2 kaly/no-exit: exit/die ends the surrounding process with its own status.'];
+    if ($diagnostics !== $expected) {
+        fwrite(STDERR, $stderr . "\n" . $output);
+        throw new RuntimeException('The rules-only consumer did not report the expected diagnostic');
+    }
+
+    echo "Rules-only consumer reports the expected kaly/no-exit diagnostic without any Kaly package\n";
 } finally {
     $entries = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($workspace, FilesystemIterator::SKIP_DOTS),

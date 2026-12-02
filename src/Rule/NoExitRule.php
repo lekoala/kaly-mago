@@ -20,19 +20,22 @@ use Mago\Sdk\Syntax\NodeKind;
  * boundaries may do it: a test bootstrap, a CLI entry point, or a script with
  * a shebang that owns its process.
  *
- * This rule is intentionally process-boundary aware rather than absolute:
- * `bin/console` and `tests/bootstrap.php` are legitimate owners of an exit
- * status.
+ * Files and directories are configured separately. Paths are anchored at the
+ * workspace root, so a `bin` directory does not legitimize `src/Module/bin`.
  */
 final class NoExitRule implements Rule
 {
     public const string CODE = 'kaly/no-exit';
 
     /**
-     * @param list<string> $allowedPaths Files or directories that own their process
+     * @param list<string> $allowedFiles Exact files that own their process
+     * @param list<string> $allowedDirectories Directories that own their process
+     * @param bool $allowShebang Whether a shebang script owns its process
      */
     public function __construct(
-        private readonly array $allowedPaths = ['tests/bootstrap.php', 'bin'],
+        private readonly array $allowedFiles = ['tests/bootstrap.php'],
+        private readonly array $allowedDirectories = ['bin'],
+        private readonly bool $allowShebang = true,
     ) {}
 
     public function getDefinition(): RuleDefinition
@@ -50,13 +53,18 @@ final class NoExitRule implements Rule
     public function lint(LintContext $context): void
     {
         $path = SourcePath::normalize($context->file->path);
-        foreach ($this->allowedPaths as $allowed) {
-            if (SourcePath::isWithin($path, $allowed)) {
+        foreach ($this->allowedFiles as $file) {
+            if (SourcePath::isFile($path, $file)) {
+                return;
+            }
+        }
+        foreach ($this->allowedDirectories as $directory) {
+            if (SourcePath::isInDirectory($path, $directory)) {
                 return;
             }
         }
 
-        if (str_starts_with($context->file->contents, '#!')) {
+        if ($this->allowShebang && str_starts_with($context->file->contents, '#!')) {
             return;
         }
 

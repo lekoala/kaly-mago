@@ -7,10 +7,15 @@ namespace Kaly\Mago\Internal;
 /**
  * Path normalization shared by the path-scoped rules.
  *
- * Mago reports workspace-relative paths, but tests and editor integrations can
- * hand an absolute path to the same rule. Matching therefore works on path
- * segments, never on raw string prefixes: `bin` matches `bin/console` and
- * never `bindings.php`.
+ * Mago reports workspace-relative paths to lint rules. Matching is therefore
+ * anchored at the start of the path: `bin` matches `bin/console`, never
+ * `src/Module/bin/console` and never `bindings.php`. An absolute configured
+ * path only matches an identical absolute path; the rule does not guess a
+ * workspace root.
+ *
+ * File and directory entries are separate arguments. The helper never infers
+ * the kind from an extension: a directory named `Clock.php` is still a
+ * directory, and `bin` is a directory even without a slash.
  *
  * @internal
  */
@@ -29,47 +34,33 @@ final class SourcePath
     }
 
     /**
-     * The path below a source root such as `src` or `tests`, null outside it.
+     * The path below a source root, null outside it.
      */
     public static function relative(string $path, string $root): ?string
     {
         $path = self::normalize($path);
-        $root = trim(self::normalize($root), '/');
+        $root = rtrim(self::normalize($root), '/');
         if ($root === '') {
-            return $path;
+            return null;
         }
 
-        $needle = '/' . $root . '/';
-        $position = strpos($path, $needle);
-        if ($position !== false) {
-            return substr($path, $position + strlen($needle));
+        if ($path === $root) {
+            return '';
         }
 
-        if (str_starts_with($path, $root . '/')) {
-            return substr($path, strlen($root) + 1);
-        }
-
-        return null;
+        return str_starts_with($path, $root . '/') ? substr($path, strlen($root) + 1) : null;
     }
 
-    /**
-     * Whether a path is the allowed file or lives below the allowed directory.
-     *
-     * An allowed path ending in `.php` is an exact file. Every other value is a
-     * directory matched on a path boundary.
-     */
-    public static function isWithin(string $path, string $allowed): bool
+    public static function isFile(string $path, string $file): bool
     {
-        $path = '/' . trim(self::normalize($path), '/');
-        $allowed = trim(self::normalize($allowed), '/');
-        if ($allowed === '') {
-            return false;
-        }
+        return self::normalize($path) === self::normalize($file);
+    }
 
-        if (str_ends_with($allowed, '.php')) {
-            return $path === '/' . $allowed || str_ends_with($path, '/' . $allowed);
-        }
+    public static function isInDirectory(string $path, string $directory): bool
+    {
+        $path = self::normalize($path);
+        $directory = rtrim(self::normalize($directory), '/');
 
-        return $path === '/' . $allowed || str_starts_with($path, '/' . $allowed . '/') || str_contains($path, '/' . $allowed . '/');
+        return $directory !== '' && str_starts_with($path, $directory . '/');
     }
 }

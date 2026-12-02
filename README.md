@@ -1,15 +1,13 @@
 # Kaly Mago
 
-Opinionated static analysis and architectural rules for PHP applications.
+Opinionated static analysis and lint rules for PHP applications.
 
 Built for the Kaly ecosystem, usable with any PHP framework — or none.
 
 Kaly Mago extends Mago with independently configurable rules for deterministic
-code, runtime portability, testability and explicit architectural boundaries,
-alongside dedicated integrations for Kaly libraries.
+code and testability, alongside a dedicated kaly-di integration.
 
-Adopt individual rules or curated profiles. No Kaly framework dependency is
-required.
+Adopt the rules individually. No Kaly framework dependency is required.
 
 ## Installation
 
@@ -69,7 +67,7 @@ use Kaly\Mago\Rule\NoImplicitClockReadRule;
         new NoExitRule(),
         new NoImplicitClockReadRule(
             sourceRoots: ['src', 'modules'],
-            allowedPaths: ['src/Clock/SystemClock.php'],
+            allowedFiles: ['src/Clock/SystemClock.php'],
         ),
     ],
 )))->run();
@@ -95,13 +93,17 @@ not fit:
 
 ```php
 new NoExitRule(
-    allowedPaths: ['tests/bootstrap.php', 'bin'],
+    allowedFiles: ['tests/bootstrap.php'],
+    allowedDirectories: ['bin'],
+    allowShebang: true,
 );
 ```
 
-An allowed path ending in `.php` is an exact file. Any other value is a
-directory matched on a path boundary, so `bin` matches `bin/console` and never
-`bindings.php`. A script with a shebang also owns its process.
+Files and directories are configured separately, so a directory named
+`Clock.php` is never mistaken for a file. Paths are anchored at the workspace
+root: `bin` matches `bin/console`, never `src/Module/bin/console` or
+`bindings.php`. A script with a shebang also owns its process; set
+`allowShebang: false` to require an explicit file or directory entry instead.
 
 ### `kaly/no-implicit-clock-read`
 
@@ -126,12 +128,12 @@ DateTimeImmutable::createFromFormat('Y-m-d', '2026-01-01');
 ```
 
 A clock implementation is allowed to read the system clock through
-`allowedPaths`:
+`allowedFiles` or `allowedDirectories`:
 
 ```php
 new NoImplicitClockReadRule(
     sourceRoots: ['src', 'modules'],
-    allowedPaths: ['src/Clock/SystemClock.php'],
+    allowedFiles: ['src/Clock/SystemClock.php'],
     forbiddenFunctions: ['time'],
 );
 ```
@@ -181,10 +183,3 @@ outside the ecosystem.
 The binding corpus uses a kaly-di checkout that supports the third argument to
 `bind()`. The default source directory is `../kaly-di/src`. Set `KALY_DI_PATH`
 to use a different checkout.
-
-## Roadmap
-
-The rule catalogue grows only when an application demonstrates the need. The
-next candidates are transaction boundaries, runtime portability and an optional
-PHPUnit profile. Each rule is added with its own configuration, fixtures and a
-path-exclusion test.

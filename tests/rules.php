@@ -6,9 +6,9 @@ declare(strict_types=1);
  * Behaviour corpus for the linter rules.
  *
  * Each case runs Mago in a throwaway workspace through the same extension host
- * a consumer uses. The expected value is `line: message`; Mago's JSON report
- * carries the source line, and the rule's message is the stable part of the
- * diagnostic.
+ * a consumer uses. The result is `path:line code: message`; the harness treats
+ * an invalid report, an engine error or an extension crash as a failure, never
+ * as an empty green run.
  */
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -21,7 +21,7 @@ $failures = 0;
  * @param array<string, string> $files path => source
  * @return list<string>
  */
-function lint(string $rule, string $code, array $files): array
+function lint(string $rule, string $code, array $files, bool $brokenWorker = false): array
 {
     global $package, $mago;
 
@@ -39,31 +39,34 @@ function lint(string $rule, string $code, array $files): array
         }
 
         mkdir($workspace . '/.mago');
-        file_put_contents(
-            $workspace . '/.mago/worker.php',
-            "<?php\nrequire "
+        $worker = $brokenWorker
+            ? "<?php\nthis is not valid php\n"
+            : "<?php\nrequire "
             . var_export($package . '/vendor/autoload.php', true)
             . ";\n"
-            . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create([{$rule}], analyzerPlugins: [])))->run();\n",
-        );
+            . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create([{$rule}], analyzerPlugins: [])))->run();\n";
+        file_put_contents($workspace . '/.mago/worker.php', $worker);
         file_put_contents(
             $workspace . '/mago.toml',
             "[source]\npaths = [\".\"]\nexcludes = [\".mago\", \"vendor\"]\n"
             . "[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
         );
 
-        $command = [
-            PHP_BINARY,
-            $mago,
-            '--workspace',
-            $workspace,
-            'lint',
-            '--only',
-            $code,
-            '--reporting-format',
-            'json',
-        ];
-        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $process = proc_open(
+            [
+                PHP_BINARY,
+                $mago,
+                '--workspace',
+                $workspace,
+                'lint',
+                '--only',
+                $code,
+                '--reporting-format',
+                'json',
+            ],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
         if ($process === false) {
             throw new RuntimeException('Unable to start Mago');
         }
@@ -74,18 +77,37 @@ function lint(string $rule, string $code, array $files): array
         fclose($pipes[2]);
         $status = proc_close($process);
 
+        foreach (['ERROR', 'Fatal error', 'worker failed', 'disconnected', 'Parse error'] as $marker) {
+            if (str_contains($stderr, $marker)) {
+                throw new RuntimeException("Mago reported an engine or extension error:\n{$stderr}");
+            }
+        }
+        if ($status !== 0 && $status !== 1) {
+            throw new RuntimeException("Mago exited with status {$status}:\n{$stdout}\n{$stderr}");
+        }
+
         $report = json_decode((string) $stdout, true);
-        if (!is_array($report)) {
-            throw new RuntimeException("Mago did not return JSON (exit {$status}):\n{$stdout}\n{$stderr}");
+        if (!is_array($report) || !is_array($report['issues'] ?? null)) {
+            throw new RuntimeException("Mago did not return a report (exit {$status}):\n{$stdout}\n{$stderr}");
         }
 
         $issues = [];
-        foreach ($report['issues'] ?? [] as $issue) {
+        foreach ($report['issues'] as $issue) {
             if (($issue['code'] ?? null) !== $code) {
                 continue;
             }
-            $line = $issue['annotations'][0]['span']['start']['line'] ?? 0;
-            $issues[] = $line . ': ' . ($issue['message'] ?? '');
+            $annotation = $issue['annotations'][0] ?? null;
+            if (!is_array($annotation)) {
+                throw new RuntimeException("A {$code} issue has no location");
+            }
+            $span = $annotation['span'] ?? [];
+            $file = $span['file_id']['name'] ?? null;
+            $line = $span['start']['line'] ?? null;
+            $message = $issue['message'] ?? null;
+            if (!is_string($file) || !is_int($line) || !is_string($message)) {
+                throw new RuntimeException("A {$code} issue has an incomplete location");
+            }
+            $issues[] = $file . ':' . $line . ' ' . $code . ': ' . $message;
         }
         sort($issues, SORT_NATURAL);
 
@@ -132,13 +154,29 @@ function check(string $name, array $expected, array $actual): void
     echo "Actual:\n  " . implode("\n  ", $actual) . "\n";
 }
 
+function expectFailure(string $name, callable $callback): void
+{
+    global $failures;
+
+    try {
+        $callback();
+    } catch (RuntimeException) {
+        echo "PASSED  {$name}\n";
+
+        return;
+    }
+
+    $failures++;
+    echo "FAILED  {$name}: the broken worker produced a green result\n";
+}
+
 $noExit = 'new Kaly\\Mago\\Rule\\NoExitRule()';
 
 check(
     'no-exit: exit and die are reported',
     [
-        '7: exit/die ends the surrounding process with its own status.',
-        '8: exit/die ends the surrounding process with its own status.',
+        'src/stop.php:7 kaly/no-exit: exit/die ends the surrounding process with its own status.',
+        'src/stop.php:8 kaly/no-exit: exit/die ends the surrounding process with its own status.',
     ],
     lint($noExit, 'kaly/no-exit', [
         'src/stop.php' => <<<'PHP'
@@ -175,29 +213,43 @@ check('no-exit: process boundaries and a method named exit pass', [], lint($noEx
 ]));
 
 check(
-    'no-exit: a path prefix matches a segment, not a string prefix',
+    'no-exit: directory and file exemptions are anchored at the workspace root',
     [
-        '2: exit/die ends the surrounding process with its own status.',
+        'src/Module/bin/tool.php:2 kaly/no-exit: exit/die ends the surrounding process with its own status.',
+        'src/tests/bootstrap.php:2 kaly/no-exit: exit/die ends the surrounding process with its own status.',
     ],
     lint($noExit, 'kaly/no-exit', [
-        'src/bindings.php' => "<?php\nexit(0);\n",
+        'src/Module/bin/tool.php' => "<?php\nexit(0);\n",
+        'src/tests/bootstrap.php' => "<?php\nexit(0);\n",
     ]),
 );
 
-$clock = "new Kaly\\Mago\\Rule\\NoImplicitClockReadRule(allowedPaths: ['src/Clock'])";
+check('no-exit: a shebang script is a process boundary by default', [], lint($noExit, 'kaly/no-exit', [
+    'src/script.php' => "#!/usr/bin/env php\n<?php\nexit(2);\n",
+]));
+
+check(
+    'no-exit: the shebang exemption is configurable',
+    [
+        'src/script.php:3 kaly/no-exit: exit/die ends the surrounding process with its own status.',
+    ],
+    lint('new Kaly\\Mago\\Rule\\NoExitRule(allowShebang: false)', 'kaly/no-exit', [
+        'src/script.php' => "#!/usr/bin/env php\n<?php\nexit(2);\n",
+    ]),
+);
+
+$clock = 'new Kaly\\Mago\\Rule\\NoImplicitClockReadRule()';
 
 check(
     'no-implicit-clock-read: bare, relative and time() calls are reported',
     [
-        '5: A bare `new DateTime*()` reads the wall clock.',
-        '6: A bare `new DateTime*()` reads the wall clock.',
-        '7: Relative date literal \'now\' reads an unstated clock.',
-        '8: Relative date literal \'+1 day\' reads an unstated clock.',
-        '9: Relative date literal \'today\' reads an unstated clock.',
-        '10: Relative date literal \'next monday\' reads an unstated clock.',
-        '11: Relative date literal \'1 day\' reads an unstated clock.',
-        '12: Relative date literal \'first day of next month\' reads an unstated clock.',
-        '13: `time()` reads the wall clock.',
+        'src/Now.php:6 kaly/no-implicit-clock-read: A `new DateTime*()` without a datetime argument reads the wall clock.',
+        'src/Now.php:7 kaly/no-implicit-clock-read: Relative date literal \'now\' reads an unstated clock.',
+        'src/Now.php:8 kaly/no-implicit-clock-read: Relative date literal \'+1 day\' reads an unstated clock.',
+        'src/Now.php:9 kaly/no-implicit-clock-read: Relative date literal \'next monday\' reads an unstated clock.',
+        'src/Now.php:10 kaly/no-implicit-clock-read: Relative date literal \'1 day\' reads an unstated clock.',
+        'src/Now.php:11 kaly/no-implicit-clock-read: Relative date literal \'first day of next month\' reads an unstated clock.',
+        'src/Now.php:12 kaly/no-implicit-clock-read: `time()` reads the wall clock.',
     ],
     lint($clock, 'kaly/no-implicit-clock-read', [
         'src/Now.php' => <<<'PHP'
@@ -205,15 +257,15 @@ check(
 
             function now(): array
             {
-                new DateTimeImmutable();
-                new DateTime();
-                new DateTimeImmutable('now');
-                new DateTimeImmutable('+1 day');
-                new \DateTimeImmutable('today');
-                new DateTimeImmutable('next monday');
-                new DateTimeImmutable('1 day');
-                new DateTimeImmutable('first day of next month');
-                time();
+                return [
+                    new DateTimeImmutable(),
+                    new DateTimeImmutable('now'),
+                    new DateTimeImmutable('+1 day'),
+                    new DateTimeImmutable('next monday'),
+                    new DateTimeImmutable('1 day'),
+                    new DateTimeImmutable('first day of next month'),
+                    time(),
+                ];
             }
             PHP,
     ]),
@@ -235,44 +287,155 @@ check('no-implicit-clock-read: parsing and injected values are not clock reads',
         PHP,
 ]));
 
-check('no-implicit-clock-read: a configured clock implementation is allowed', [], lint($clock, 'kaly/no-implicit-clock-read', [
+check(
+    'no-implicit-clock-read: empty literals and no-parentheses instantiations are reported',
+    [
+        'src/Empty.php:2 kaly/no-implicit-clock-read: An empty datetime string reads the wall clock.',
+        'src/Empty.php:3 kaly/no-implicit-clock-read: A `new DateTime*()` without a datetime argument reads the wall clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/Empty.php' => "<?php\nnew DateTimeImmutable('');\nnew DateTimeImmutable;\n",
+    ]),
+);
+
+check(
+    'no-implicit-clock-read: named arguments follow the constructor contract',
+    [
+        'src/Named.php:3 kaly/no-implicit-clock-read: Relative date literal \'now\' reads an unstated clock.',
+        'src/Named.php:4 kaly/no-implicit-clock-read: A `new DateTime*()` without a datetime argument reads the wall clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/Named.php' => <<<'PHP'
+            <?php
+
+            new DateTimeImmutable(datetime: 'now');
+            new DateTimeImmutable(timezone: new DateTimeZone('UTC'));
+            new DateTimeImmutable(datetime: $value);
+            new DateTimeImmutable(datetime: '2026-01-01');
+            PHP,
+    ]),
+);
+
+check(
+    'no-implicit-clock-read: aliases and fully qualified names resolve to DateTime',
+    [
+        'src/Alias.php:5 kaly/no-implicit-clock-read: A `new DateTime*()` without a datetime argument reads the wall clock.',
+        'src/Fqn.php:2 kaly/no-implicit-clock-read: Relative date literal \'now\' reads an unstated clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/Alias.php' => <<<'PHP'
+            <?php
+
+            use DateTimeImmutable as DT;
+
+            new DT();
+            PHP,
+        'src/Fqn.php' => "<?php\nnew \\DateTimeImmutable('now');\n",
+    ]),
+);
+
+check('no-implicit-clock-read: local and imported homonyms are not DateTime', [], lint($clock, 'kaly/no-implicit-clock-read', [
+    'src/Homonym.php' => <<<'PHP'
+        <?php
+
+        namespace App\Clock;
+
+        final class DateTimeImmutable {}
+
+        new DateTimeImmutable();
+        PHP,
+    'src/Imported.php' => <<<'PHP'
+        <?php
+
+        use App\Fake\DateTimeImmutable;
+
+        new DateTimeImmutable();
+        PHP,
+]));
+
+check('no-implicit-clock-read: dynamic class names are left alone', [], lint($clock, 'kaly/no-implicit-clock-read', [
+    'src/Dynamic.php' => "<?php\nnew \$class();\n",
+]));
+
+check(
+    'no-implicit-clock-read: time() is resolved, not matched textually',
+    [
+        'src/Time.php:2 kaly/no-implicit-clock-read: `time()` reads the wall clock.',
+        'src/Time.php:3 kaly/no-implicit-clock-read: `time()` reads the wall clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/Time.php' => "<?php\ntime();\n\\\\time();\n",
+        'src/LocalTime.php' => <<<'PHP'
+            <?php
+
+            namespace App\Clock;
+
+            function time(): int
+            {
+                return 1;
+            }
+
+            time();
+            PHP,
+        'src/ImportedTime.php' => <<<'PHP'
+            <?php
+
+            use function App\Clock\time;
+
+            time();
+            PHP,
+    ]),
+);
+
+$clockDir = "new Kaly\\Mago\\Rule\\NoImplicitClockReadRule(allowedDirectories: ['src/Clock'])";
+
+check('no-implicit-clock-read: a configured clock directory is allowed', [], lint($clockDir, 'kaly/no-implicit-clock-read', [
     'src/Clock/SystemClock.php' => "<?php\nfunction now(): DateTimeImmutable { return new DateTimeImmutable(); }\n",
 ]));
 
 check(
+    'no-implicit-clock-read: a configured clock file is exact',
+    [
+        'src/Module/Clock.php:2 kaly/no-implicit-clock-read: A `new DateTime*()` without a datetime argument reads the wall clock.',
+    ],
+    lint("new Kaly\\Mago\\Rule\\NoImplicitClockReadRule(allowedFiles: ['src/Clock.php'])", 'kaly/no-implicit-clock-read', [
+        'src/Module/Clock.php' => "<?php\nnew DateTimeImmutable();\n",
+    ]),
+);
+
+check(
     'no-implicit-clock-read: modules are a source root by default',
     [
-        '2: A bare `new DateTime*()` reads the wall clock.',
+        'modules/Foo/Now.php:2 kaly/no-implicit-clock-read: A `new DateTime*()` without a datetime argument reads the wall clock.',
     ],
     lint($clock, 'kaly/no-implicit-clock-read', [
         'modules/Foo/Now.php' => "<?php\nfunction now(): DateTimeImmutable { return new DateTimeImmutable(); }\n",
     ]),
 );
 
-check('no-implicit-clock-read: tests are not a source root', [], lint($clock, 'kaly/no-implicit-clock-read', [
+check('no-implicit-clock-read: tests are not a source root unless configured', [], lint($clock, 'kaly/no-implicit-clock-read', [
     'tests/NowTest.php' => "<?php\nfunction now(): DateTimeImmutable { return new DateTimeImmutable(); }\n",
 ]));
-
-$clockDb = "new Kaly\\Mago\\Rule\\NoImplicitClockReadRule(sourceRoots: ['tests/Db'])";
 
 check(
     'no-implicit-clock-read: configured test roots are checked',
     [
-        '2: A bare `new DateTime*()` reads the wall clock.',
+        'tests/Db/Fixture.php:2 kaly/no-implicit-clock-read: A `new DateTime*()` without a datetime argument reads the wall clock.',
     ],
-    lint($clockDb, 'kaly/no-implicit-clock-read', [
+    lint("new Kaly\\Mago\\Rule\\NoImplicitClockReadRule(sourceRoots: ['tests/Db'])", 'kaly/no-implicit-clock-read', [
         'tests/Db/Fixture.php' => "<?php\nfunction now(): DateTimeImmutable { return new DateTimeImmutable(); }\n",
     ]),
 );
 
-check(
-    'no-implicit-clock-read: the first literal is read even with a timezone argument',
-    [
-        '2: Relative date literal \'now\' reads an unstated clock.',
-    ],
-    lint($clock, 'kaly/no-implicit-clock-read', [
-        'src/Now.php' => "<?php\nnew DateTimeImmutable('now', new DateTimeZone('UTC'));\n",
-    ]),
-);
+expectFailure('rule harness: a broken extension is an error, not an empty pass', static function (): void {
+    lint(
+        'new Kaly\\Mago\\Rule\\NoExitRule()',
+        'kaly/no-exit',
+        [
+            'src/stop.php' => "<?php\nexit(0);\n",
+        ],
+        brokenWorker: true,
+    );
+});
 
 exit($failures === 0 ? 0 : 1);
