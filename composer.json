@@ -5,7 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.3",
-        "carthage-software/mago": "1.62.0"
+        "carthage-software/mago": "1.63.2"
     },
     "suggest": {
         "lekoala/kaly-di": "Analyzes explicit kaly-di bindings through the built-in DiPlugin."
