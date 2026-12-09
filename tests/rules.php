@@ -19,9 +19,10 @@ $failures = 0;
 
 /**
  * @param array<string, string> $files path => source
+ * @param list<string> $extensions
  * @return list<string>
  */
-function lint(string $rule, string $code, array $files, bool $brokenWorker = false): array
+function lint(string $rule, string $code, array $files, bool $brokenWorker = false, array $extensions = ['php']): array
 {
     global $package, $mago;
 
@@ -46,9 +47,10 @@ function lint(string $rule, string $code, array $files, bool $brokenWorker = fal
             . ";\n"
             . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create([{$rule}], analyzerPlugins: [])))->run();\n";
         file_put_contents($workspace . '/.mago/worker.php', $worker);
+        $extensionList = implode(', ', array_map(static fn(string $extension): string => '"' . $extension . '"', $extensions));
         file_put_contents(
             $workspace . '/mago.toml',
-            "[source]\npaths = [\".\"]\nexcludes = [\".mago\", \"vendor\"]\n"
+            "[source]\npaths = [\".\"]\nextensions = [{$extensionList}]\nexcludes = [\".mago\", \"vendor\"]\n"
             . "[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
         );
 
@@ -1036,6 +1038,234 @@ check('no-nested-array-pipeline: callback arguments do not extend the data chain
         );
         PHP,
 ]));
+
+$tpl = 'new Kaly\\Mago\\Rule\\TplEscapedOutputRule()';
+$tplCode = 'kaly/tpl-escaped-output';
+$tplMsg = 'Unescaped template output.';
+$tplExtensions = ['php', 'phtml'];
+
+check(
+    'tpl-escaped-output: minimal blog case reports raw post title and accepts each() layout',
+    ["modules/App/templates/post.phtml:7 {$tplCode}: {$tplMsg}"],
+    lint(
+        $tpl,
+        $tplCode,
+        [
+            'modules/App/templates/post.phtml' => <<<'PHTML'
+                <?php
+                /**
+                 * @var \Kaly\Tpl\HtmlView $v
+                 * @var array $item
+                 */
+                ?>
+                <?= $item['title'] ?>
+                PHTML,
+            'modules/App/templates/layout.phtml' => <<<'PHTML'
+                <?php
+                /**
+                 * @var \Kaly\Tpl\HtmlView $v
+                 * @var array $posts
+                 */
+                ?>
+                <h2>Posts</h2>
+                <?= $v->each($posts, "post") ?>
+                PHTML,
+        ],
+        extensions: $tplExtensions,
+    ),
+);
+
+check(
+    'tpl-escaped-output: echo, print, property access and function calls are reported; escapers pass',
+    [
+        "templates/a.phtml:2 {$tplCode}: {$tplMsg}",
+        "templates/a.phtml:3 {$tplCode}: {$tplMsg}",
+        "templates/a.phtml:4 {$tplCode}: {$tplMsg}",
+        "templates/a.phtml:5 {$tplCode}: {$tplMsg}",
+    ],
+    lint(
+        $tpl,
+        $tplCode,
+        [
+            'templates/a.phtml' => <<<'PHTML'
+                <?php /** @var \Kaly\Tpl\HtmlView $v */ ?>
+                <?= $post->title ?>
+                <?php echo strtoupper($post->title); ?>
+                <?php print $post->title; ?>
+                <?= $other->e($post->title) ?>
+                <?= $v->e($post->title) ?>
+                <?= $v->attr($post->title) ?>
+                <?= $v->url($post->slug) ?>
+                <?= $v->classes('btn', $state) ?>
+                PHTML,
+        ],
+        extensions: $tplExtensions,
+    ),
+);
+
+check(
+    'tpl-escaped-output: literals, numeric casts, comparisons and safe branches pass',
+    [],
+    lint(
+        $tpl,
+        $tplCode,
+        [
+            'templates/ok.phtml' => <<<'PHTML'
+                <?php /** @var \Kaly\Tpl\HtmlView $v */ ?>
+                <?= 'literal' ?>
+                <?= 42 ?>
+                <?= true ?>
+                <?= null ?>
+                <?= (int) $count ?>
+                <?= $count + 1 ?>
+                <?= $a ? $v->e($b) : 'none' ?>
+                <?= $flag ?: 'none' ?>
+                <?= $v->e($x) ?? '' ?>
+                <?= 'a' . $v->e($x) ?>
+                <?= (string) $v->e($x) ?>
+                <?= htmlspecialchars($x) ?>
+                <?= "Hi {$v->e($name)}!" ?>
+                <?php $m = match (true) { $flag => $v->e($x), default => 'n/a' }; ?>
+                <?= $m ?>
+                PHTML,
+        ],
+        extensions: $tplExtensions,
+    ),
+);
+
+check(
+    'tpl-escaped-output: unsafe branches, casts, coalesce, concat and interpolation are reported',
+    [
+        "templates/bad.phtml:2 {$tplCode}: {$tplMsg}",
+        "templates/bad.phtml:3 {$tplCode}: {$tplMsg}",
+        "templates/bad.phtml:4 {$tplCode}: {$tplMsg}",
+        "templates/bad.phtml:5 {$tplCode}: {$tplMsg}",
+        "templates/bad.phtml:6 {$tplCode}: {$tplMsg}",
+        "templates/bad.phtml:7 {$tplCode}: {$tplMsg}",
+    ],
+    lint(
+        $tpl,
+        $tplCode,
+        [
+            'templates/bad.phtml' => <<<'PHTML'
+                <?php /** @var \Kaly\Tpl\HtmlView $v */ ?>
+                <?= $a ? $b : 'none' ?>
+                <?= $x ?? '' ?>
+                <?= 'a' . $x ?>
+                <?= (string) $x ?>
+                <?= "Hi {$x}!" ?>
+                <?= "Hi $x!" ?>
+                PHTML,
+        ],
+        extensions: $tplExtensions,
+    ),
+);
+
+check(
+    'tpl-escaped-output: trusted Html via docblock, instantiation and trusted() passes; string and title() do not',
+    [
+        "templates/t.phtml:13 {$tplCode}: {$tplMsg}",
+        "templates/t.phtml:14 {$tplCode}: {$tplMsg}",
+    ],
+    lint(
+        $tpl,
+        $tplCode,
+        [
+            'templates/t.phtml' => <<<'PHTML'
+                <?php
+                /**
+                 * @var \Kaly\Tpl\HtmlView $v
+                 * @var \Kaly\Tpl\Html $content
+                 * @var string $label
+                 * @var int $count
+                 */
+                ?>
+                <?= $content ?>
+                <?= $count ?>
+                <?= new \Kaly\Tpl\Html('<b>x</b>') ?>
+                <?= \Kaly\Tpl\Html::trusted($content) ?>
+                <?= $label ?>
+                <?= $v->title() ?>
+                PHTML,
+        ],
+        extensions: $tplExtensions,
+    ),
+);
+
+check(
+    'tpl-escaped-output: local assignments are followed in source order',
+    [
+        "templates/l.phtml:5 {$tplCode}: {$tplMsg}",
+        "templates/l.phtml:7 {$tplCode}: {$tplMsg}",
+    ],
+    lint(
+        $tpl,
+        $tplCode,
+        [
+            'templates/l.phtml' => <<<'PHTML'
+                <?php /** @var \Kaly\Tpl\HtmlView $v */ ?>
+                <?php $safe = $v->e($x); ?>
+                <?= $safe ?>
+                <?php $raw = $x; ?>
+                <?= $raw ?>
+                <?php $flip = $v->e($x); $flip = $x; ?>
+                <?= $flip ?>
+                <?php $joined = $v->e($x); $joined .= '!'; ?>
+                <?= $joined ?>
+                PHTML,
+        ],
+        extensions: $tplExtensions,
+    ),
+);
+
+check(
+    'tpl-escaped-output: view documented under another name passes; foreach targets do not',
+    [
+        "templates/f.phtml:6 {$tplCode}: {$tplMsg}",
+    ],
+    lint(
+        $tpl,
+        $tplCode,
+        [
+            'templates/f.phtml' => <<<'PHTML'
+                <?php
+                /** @var \Kaly\Tpl\HtmlView $view */
+                ?>
+                <?= $view->e($x) ?>
+                <?php foreach ($rows as $row): ?>
+                <?= $row['title'] ?>
+                <?php endforeach; ?>
+                PHTML,
+        ],
+        extensions: $tplExtensions,
+    ),
+);
+
+check(
+    'tpl-escaped-output: non-template extensions are left alone by default',
+    [],
+    lint(
+        $tpl,
+        $tplCode,
+        [
+            'src/page.php' => "<?php\n/** @var string \$x */\n?>\n<?= \$x ?>\n",
+        ],
+        extensions: $tplExtensions,
+    ),
+);
+
+check(
+    'tpl-escaped-output: configured extensions include .php templates',
+    ["src/page.php:4 {$tplCode}: {$tplMsg}"],
+    lint(
+        'new Kaly\\Mago\\Rule\\TplEscapedOutputRule(extensions: [\'php\', \'phtml\'])',
+        $tplCode,
+        [
+            'src/page.php' => "<?php\n/** @var string \$x */\n?>\n<?= \$x ?>\n",
+        ],
+        extensions: $tplExtensions,
+    ),
+);
 
 expectFailure('rule harness: a broken extension is an error, not an empty pass', static function (): void {
     lint(
