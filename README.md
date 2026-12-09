@@ -64,6 +64,7 @@ use Kaly\Mago\Rule\NoImplicitClockReadRule;
 use Kaly\Mago\Rule\NoNestedArrayPipelineRule;
 use Kaly\Mago\Rule\NoSourceScanTestRule;
 use Kaly\Mago\Rule\PreferListHelperRule;
+use Kaly\Mago\Rule\TplEscapedOutputRule;
 
 (new Mago\Sdk\Worker(Kaly\Mago\KalyExtension::create(
     rules: [
@@ -259,30 +260,120 @@ new NoNestedArrayPipelineRule(
 );
 ```
 
+### `kaly/tpl-escaped-output`
+
+Plain PHP templates render `<?= $x ?>` raw. This rule reports every dynamic
+output expression (`<?= … ?>`, `echo`, `print`) that is not explicitly
+escaped or trusted HTML, so accidental unescaped output shows up in the
+editor and in CI instead of in production.
+
+```php
+<?= $item['title'] ?>            // reported
+<?= $v->e($item['title']) ?>     // accepted
+<?= $v->each($posts, 'post') ?>  // accepted
+```
+
+Safe output is:
+
+- literals, `(int)`/`(float)`/`(bool)` casts, and bool/int/float results
+  (comparisons, logic, arithmetic);
+- concatenation, `??`, ternaries, matches and interpolated strings whose
+  output parts are all safe;
+- `htmlspecialchars()` / `htmlentities()` (configurable);
+- calls on the known view variable (`$v` by default, or any variable
+  documented `@var` as `\Kaly\Tpl\HtmlView` in the same file): the string
+  escapers `e()`, `attr()`, `url()`, `classes()` and the Html-returning
+  `attrs()`, `json()`, `styleVars()`, `html()`, `raw()`, `date()`, `time()`,
+  `datetime()`, `money()`, `number()`, `percent()`, `duration()`, `inc()`,
+  `each()`, `block()`, `stack()`, `content()`;
+- values documented `@var` as `\Kaly\Tpl\Html` (or int/float/bool),
+  `new Html(...)`, `Html::trusted(...)`;
+- local variables whose latest preceding assignment in the same file is
+  itself safe.
+
+`$v->title()` is deliberately **not** accepted: it returns the stored
+title unescaped. The void helpers `layout()`, `start()`, `push()`, `end()`
+are not output helpers.
+
+Limits, by design:
+
+- A lint rule sees one file at a time. An `Html` value returned by an
+  application helper in another file cannot be traced; document it with a
+  local `@var \Kaly\Tpl\Html $x`, or it is reported.
+- `foreach` targets and parameters are unsafe unless reassigned safely.
+- Escaping is context-dependent. This rule does not claim XSS protection
+  and does not distinguish HTML text, attribute, URL, JS or CSS contexts:
+  `e()` inside `href="…"` does not validate the scheme — use `url()`.
+
+Only `.phtml` files are checked by default:
+
+```php
+new TplEscapedOutputRule(
+    extensions: ['phtml'],                 // templates; [] checks every file
+    // trustedHtmlClass: 'Kaly\\Tpl\\Html',
+    // escapingFunctions: ['htmlspecialchars', 'htmlentities'],
+    // viewVariable: 'v',
+)
+```
+
+The rule's method lists are the shared kaly-tpl output policy; a future
+debug-time runtime check in kaly-tpl should reuse the same vocabulary.
+
 ## Analyze kaly-tpl views with Mago
 
 Mago can read `.phtml` files using its native PHP analyzer. Include the
-directories that hold your templates and add `phtml` to the source extensions.
+directories that hold your templates and add `phtml` to the source
+extensions. The full consumer setup — worker, extension host, template
+extensions, and the two exclusions templates need — is:
+
+```php
+// .mago/worker.php
+<?php
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+(new Mago\Sdk\Worker(Kaly\Mago\KalyExtension::create(
+    rules: [new Kaly\Mago\Rule\TplEscapedOutputRule()],
+)))->run();
+```
 
 ```toml
+version = "1.65"
+php-version = "8.4"
+
 [source]
 paths = ["src", "modules", "templates"]
+includes = ["vendor"]
 extensions = ["php", "phtml"]
+# kaly scaffold stubs under vendor are templates, not PHP: parsing them
+# only produces noise.
+excludes = ["**/scaffold/**"]
+
+[extension-hosts.kaly]
+command = ["php", ".mago/worker.php"]
+
+[linter.rules.strict-types]
+exclude = ["**/*.phtml"]
 ```
+
+That configuration is the price of entry for the lint track: a worker
+file, an extension-host entry, `.phtml` in `extensions`, a `strict-types`
+exclusion for templates, and a scaffold exclusion under `vendor`. A
+runtime check inside kaly-tpl would need none of it, but would only cover
+templates that actually render.
 
 In a development environment, enable `ViewEngine::debug()` and
 `ViewEngine::autoDocblock()`, then render the views you want to analyze. kaly-tpl
 writes PHPDoc for the observed variables, including the view helpers, globals
 and shared capabilities. You can also supply the `@var` annotations by hand.
-Run `vendor/bin/mago analyze`.
+Run `vendor/bin/mago analyze` and `vendor/bin/mago lint`.
 
-Mago can flag a direct echo of a `Kaly\Tpl\Html` object, even though
-PHP renders it via `__toString()`. An explicit cast keeps the original HTML
-and gives the analyzer a string.
-
-```php
-<?= (string) $v->inc('partials/summary', ['order' => $order]) ?>
-```
+Since Mago 1.65 the analyzer accepts a direct echo of a `Kaly\Tpl\Html`
+value (`Stringable`), which older versions rejected; the `(string)` cast
+workaround is no longer needed. Note that type analysis is not an escaping
+check: with `@var array{title: string} $item`, `<?= $item['title'] ?>`
+analyzes cleanly while remaining unescaped — that is what
+`kaly/tpl-escaped-output` reports.
 
 ## Development
 
