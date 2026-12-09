@@ -2,6 +2,13 @@
     "name": "lekoala/kaly-mago",
     "description": "Opinionated static analysis and lint rules for PHP applications, with first-class Kaly support",
     "type": "library",
+    "keywords": [
+        "static analysis",
+        "lint",
+        "mago",
+        "kaly",
+        "php"
+    ],
     "license": "MIT",
     "require": {
         "php": "^8.3",
