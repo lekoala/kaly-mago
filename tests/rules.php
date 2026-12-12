@@ -322,6 +322,117 @@ check('no-direct-environment-access: imported homonyms are not environment acces
     ],
 ));
 
+$ambient = 'new Kaly\\Mago\\Rule\\NoAmbientStateMutationRule()';
+
+check(
+    'no-ambient-state-mutation: process-wide mutators are reported',
+    [
+        'src/Mutation.php:2 kaly/no-ambient-state-mutation: `putenv()` mutates process-wide runtime state.',
+        'src/Mutation.php:3 kaly/no-ambient-state-mutation: `date_default_timezone_set()` mutates process-wide runtime state.',
+        'src/Mutation.php:4 kaly/no-ambient-state-mutation: `setlocale()` mutates process-wide runtime state.',
+        'src/Mutation.php:5 kaly/no-ambient-state-mutation: `chdir()` mutates process-wide runtime state.',
+        'src/Mutation.php:6 kaly/no-ambient-state-mutation: `ini_set()` mutates process-wide runtime state.',
+        'src/Mutation.php:7 kaly/no-ambient-state-mutation: `ini_alter()` mutates process-wide runtime state.',
+        'src/Mutation.php:8 kaly/no-ambient-state-mutation: `ini_restore()` mutates process-wide runtime state.',
+    ],
+    lint($ambient, 'kaly/no-ambient-state-mutation', [
+        'src/Mutation.php' => <<<'PHP'
+            <?php
+            putenv('FEATURE_ENABLED=1');
+            date_default_timezone_set('UTC');
+            setlocale(LC_ALL, 'C');
+            chdir('/tmp');
+            ini_set('memory_limit', '-1');
+            ini_alter('memory_limit', '-1');
+            ini_restore('memory_limit');
+            PHP,
+    ]),
+);
+
+check(
+    'no-ambient-state-mutation: accessors are reported only with mutating arguments',
+    [
+        'src/Accessors.php:5 kaly/no-ambient-state-mutation: `error_reporting()` mutates process-wide runtime state.',
+        'src/Accessors.php:6 kaly/no-ambient-state-mutation: `umask()` mutates process-wide runtime state.',
+        'src/Accessors.php:7 kaly/no-ambient-state-mutation: `mb_internal_encoding()` mutates process-wide runtime state.',
+    ],
+    lint($ambient, 'kaly/no-ambient-state-mutation', [
+        'src/Accessors.php' => <<<'PHP'
+            <?php
+            error_reporting();
+            umask();
+            mb_internal_encoding();
+            error_reporting(E_ALL);
+            umask(0);
+            mb_internal_encoding('UTF-8');
+            error_reporting(...$levels);
+            error_reporting(null);
+            umask(null);
+            mb_internal_encoding(null);
+            PHP,
+    ]),
+);
+
+check(
+    'no-ambient-state-mutation: bootstrap exemptions and source roots are anchored',
+    [
+        'modules/Foo/Bootstrap.php:2 kaly/no-ambient-state-mutation: `putenv()` mutates process-wide runtime state.',
+        'src/Module/Bootstrap/init.php:2 kaly/no-ambient-state-mutation: `putenv()` mutates process-wide runtime state.',
+    ],
+    lint(
+        "new Kaly\\Mago\\Rule\\NoAmbientStateMutationRule(allowedFiles: ['src/bootstrap.php'], allowedDirectories: ['src/Bootstrap'])",
+        'kaly/no-ambient-state-mutation',
+        [
+            'src/bootstrap.php' => "<?php\nputenv('X=1');\n",
+            'src/Bootstrap/init.php' => "<?php\nputenv('X=1');\n",
+            'tests/bootstrap.php' => "<?php\nputenv('X=1');\n",
+            'modules/Foo/Bootstrap.php' => "<?php\nputenv('X=1');\n",
+            'src/Module/Bootstrap/init.php' => "<?php\nputenv('X=1');\n",
+        ],
+    ),
+);
+
+check('no-ambient-state-mutation: imported homonyms are not ambient mutation', [], lint($ambient, 'kaly/no-ambient-state-mutation', [
+    'src/ImportedMutation.php' => <<<'PHP'
+        <?php
+
+        use function App\Runtime\putenv;
+
+        putenv('X=1');
+        PHP,
+    'src/LocalMutation.php' => <<<'PHP'
+        <?php
+
+        namespace App\Runtime;
+
+        function putenv(string $value): bool
+        {
+            return true;
+        }
+
+        putenv('X=1');
+        PHP,
+]));
+
+check(
+    'no-ambient-state-mutation: the mutation lists are configurable',
+    [
+        'src/CustomMutation.php:2 kaly/no-ambient-state-mutation: `opcache_reset()` mutates process-wide runtime state.',
+    ],
+    lint(
+        "new Kaly\\Mago\\Rule\\NoAmbientStateMutationRule(mutatingFunctions: ['opcache_reset'], accessorFunctions: [])",
+        'kaly/no-ambient-state-mutation',
+        [
+            'src/CustomMutation.php' => <<<'PHP'
+                <?php
+                opcache_reset();
+                putenv('X=1');
+                error_reporting(E_ALL);
+                PHP,
+        ],
+    ),
+);
+
 $clock = 'new Kaly\\Mago\\Rule\\NoImplicitClockReadRule()';
 
 check(
