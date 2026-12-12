@@ -59,6 +59,7 @@ Rules are independent objects. Pass the ones you want to the extension:
 
 ```php
 use Kaly\Mago\KalyExtension;
+use Kaly\Mago\Rule\NoDirectEnvironmentAccessRule;
 use Kaly\Mago\Rule\NoExitRule;
 use Kaly\Mago\Rule\NoImplicitClockReadRule;
 use Kaly\Mago\Rule\NoNestedArrayPipelineRule;
@@ -69,6 +70,7 @@ use Kaly\Mago\Rule\TplEscapedOutputRule;
 (new Mago\Sdk\Worker(Kaly\Mago\KalyExtension::create(
     rules: [
         new NoExitRule(),
+        new NoDirectEnvironmentAccessRule(),
         new NoImplicitClockReadRule(
             sourceRoots: ['src', 'modules'],
             allowedFiles: ['src/Clock/SystemClock.php'],
@@ -119,6 +121,34 @@ root: `bin` matches `bin/console`, never `src/Module/bin/console` or
 `bindings.php`. A script with a shebang also owns its process; set
 `allowShebang: false` to require an explicit file or directory entry instead.
 
+### `kaly/no-direct-environment-access`
+
+Production code receives configuration as an input; it does not read process
+environment state implicitly. The rule reports:
+
+```php
+getenv();
+getenv('DATABASE_URL');
+$secret = $_ENV['APP_SECRET'];
+```
+
+`$_SERVER` mixes server-provided environment values with HTTP request data, so
+only configured keys are reported:
+
+```php
+new NoDirectEnvironmentAccessRule(
+    sourceRoots: ['src', 'modules'],
+    allowedDirectories: ['src/Configuration'],
+    serverKeys: ['APP_ENV', 'DATABASE_URL'],
+);
+```
+
+With that configuration, `$_SERVER['APP_ENV']` is reported while
+`$_SERVER['HTTP_HOST']` is not. A dynamic server key is not guessed. Function
+names follow the same resolution rules as the other rules, including aliases
+and local homonyms. The access functions are configurable through `functions`
+and default to `['getenv']`.
+
 ### `kaly/no-implicit-clock-read`
 
 Production code receives time as an input; it does not read the wall clock
@@ -130,6 +160,8 @@ new DateTime();
 new DateTimeImmutable('now');
 new DateTimeImmutable('+1 day');
 time();
+date('Y-m-d');
+strtotime('+1 day');
 ```
 
 It does not report parsing (`createFromFormat`, an absolute date string) or a
@@ -139,7 +171,16 @@ value passed from outside, because those do not prove a clock read:
 new DateTimeImmutable($value);
 new DateTimeImmutable('2026-01-01');
 DateTimeImmutable::createFromFormat('Y-m-d', '2026-01-01');
+date('Y-m-d', $timestamp);
+strtotime('+1 day', $timestamp);
+strtotime('2026-01-01');
 ```
+
+`date()` and `gmdate()` format the current time unless their `timestamp`
+argument is present and non-null. `strtotime()` is reported only when a
+relative datetime literal has no explicit non-null `baseTimestamp`; a variable
+input is not guessed. The function lists are configurable through
+`formattingFunctions` and `relativeTimeFunctions`.
 
 A clock implementation is allowed to read the system clock through
 `allowedFiles` or `allowedDirectories`:
@@ -149,8 +190,14 @@ new NoImplicitClockReadRule(
     sourceRoots: ['src', 'modules'],
     allowedFiles: ['src/Clock/SystemClock.php'],
     forbiddenFunctions: ['time'],
+    formattingFunctions: ['date', 'gmdate'],
+    relativeTimeFunctions: ['strtotime'],
 );
 ```
+
+`forbiddenFunctions` reports every call to the configured function, with or
+without arguments. Add `microtime` there only if measurement helpers are part
+of the same application clock policy.
 
 SQL clock reads are a separate policy. `DEFAULT CURRENT_TIMESTAMP` can be a
 legitimate persistence decision, so it is not part of this rule.

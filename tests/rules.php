@@ -240,6 +240,88 @@ check(
     ]),
 );
 
+$environment = 'new Kaly\\Mago\\Rule\\NoDirectEnvironmentAccessRule()';
+
+check(
+    'no-direct-environment-access: getenv and $_ENV are reported',
+    [
+        'src/Environment.php:2 kaly/no-direct-environment-access: `getenv()` accesses process environment state directly.',
+        'src/Environment.php:3 kaly/no-direct-environment-access: `getenv()` accesses process environment state directly.',
+        'src/Environment.php:4 kaly/no-direct-environment-access: `$_ENV` accesses process environment state directly.',
+    ],
+    lint($environment, 'kaly/no-direct-environment-access', [
+        'src/Environment.php' => <<<'PHP'
+            <?php
+            getenv();
+            getenv('DATABASE_URL');
+            $secret = $_ENV['APP_SECRET'];
+            $env = $_SERVER['APP_ENV'];
+            putenv('APP_ENV=test');
+            PHP,
+    ]),
+);
+
+check(
+    'no-direct-environment-access: configured server keys are exact',
+    [
+        "src/Server.php:2 kaly/no-direct-environment-access: `\$_SERVER['APP_ENV']` accesses configured environment state through the server bag.",
+    ],
+    lint("new Kaly\\Mago\\Rule\\NoDirectEnvironmentAccessRule(serverKeys: ['APP_ENV'])", 'kaly/no-direct-environment-access', [
+        'src/Server.php' => <<<'PHP'
+            <?php
+            $env = $_SERVER['APP_ENV'];
+            $host = $_SERVER['HTTP_HOST'];
+            $unknown = $_SERVER[$key];
+            $case = $_SERVER['app_env'];
+            PHP,
+    ]),
+);
+
+check(
+    'no-direct-environment-access: source roots and exemptions are anchored',
+    [
+        'modules/Foo/Env.php:2 kaly/no-direct-environment-access: `getenv()` accesses process environment state directly.',
+        'src/Module/Configuration/Env.php:2 kaly/no-direct-environment-access: `getenv()` accesses process environment state directly.',
+    ],
+    lint(
+        "new Kaly\\Mago\\Rule\\NoDirectEnvironmentAccessRule(allowedFiles: ['src/Config.php'], allowedDirectories: ['src/Configuration'])",
+        'kaly/no-direct-environment-access',
+        [
+            'src/Config.php' => "<?php\ngetenv();\n",
+            'src/Configuration/Env.php' => "<?php\ngetenv();\n",
+            'tests/Env.php' => "<?php\ngetenv();\n",
+            'modules/Foo/Env.php' => "<?php\ngetenv();\n",
+            'src/Module/Configuration/Env.php' => "<?php\ngetenv();\n",
+        ],
+    ),
+);
+
+check('no-direct-environment-access: imported homonyms are not environment access', [], lint(
+    $environment,
+    'kaly/no-direct-environment-access',
+    [
+        'src/ImportedEnv.php' => <<<'PHP'
+            <?php
+
+            use function App\Env\getenv;
+
+            getenv();
+            PHP,
+        'src/LocalEnv.php' => <<<'PHP'
+            <?php
+
+            namespace App\Env;
+
+            function getenv(): string
+            {
+                return 'local';
+            }
+
+            getenv();
+            PHP,
+    ],
+));
+
 $clock = 'new Kaly\\Mago\\Rule\\NoImplicitClockReadRule()';
 
 check(
@@ -288,6 +370,79 @@ check('no-implicit-clock-read: parsing and injected values are not clock reads',
         }
         PHP,
 ]));
+
+check(
+    'no-implicit-clock-read: formatting and relative parser calls without explicit timestamps are reported',
+    [
+        'src/ClockFunctions.php:2 kaly/no-implicit-clock-read: `date()` formats the current time when no explicit timestamp is provided.',
+        'src/ClockFunctions.php:3 kaly/no-implicit-clock-read: `gmdate()` formats the current time when no explicit timestamp is provided.',
+        'src/ClockFunctions.php:4 kaly/no-implicit-clock-read: `strtotime()` resolves a relative datetime against the current time when no explicit base timestamp is provided.',
+        'src/ClockFunctions.php:5 kaly/no-implicit-clock-read: `strtotime()` resolves a relative datetime against the current time when no explicit base timestamp is provided.',
+        'src/ClockFunctions.php:6 kaly/no-implicit-clock-read: Relative date literal \'2 days ago\' reads an unstated clock.',
+        'src/ClockFunctions.php:7 kaly/no-implicit-clock-read: Relative date literal \'next monday 09:00\' reads an unstated clock.',
+        'src/ClockFunctions.php:8 kaly/no-implicit-clock-read: Relative date literal \'tomorrow noon\' reads an unstated clock.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/ClockFunctions.php' => <<<'PHP'
+            <?php
+            date('Y-m-d');
+            gmdate('c');
+            strtotime('+1 day');
+            strtotime('2 days ago');
+            new DateTimeImmutable('2 days ago');
+            new DateTimeImmutable('next monday 09:00');
+            new DateTimeImmutable('tomorrow noon');
+            PHP,
+    ]),
+);
+
+check('no-implicit-clock-read: explicit timestamps and uncertain parser input are not clock reads', [], lint(
+    $clock,
+    'kaly/no-implicit-clock-read',
+    [
+        'src/ExplicitClock.php' => <<<'PHP'
+            <?php
+            date('Y-m-d', $timestamp);
+            gmdate('c', 1767225600);
+            strtotime('+1 day', $timestamp);
+            strtotime('2026-01-01');
+            strtotime($value);
+            microtime(true);
+            PHP,
+    ],
+));
+
+check(
+    'no-implicit-clock-read: named timestamp arguments follow the native contracts',
+    [
+        'src/NamedClock.php:2 kaly/no-implicit-clock-read: `date()` formats the current time when no explicit timestamp is provided.',
+        'src/NamedClock.php:4 kaly/no-implicit-clock-read: `strtotime()` resolves a relative datetime against the current time when no explicit base timestamp is provided.',
+        'src/NamedClock.php:6 kaly/no-implicit-clock-read: `date()` formats the current time when no explicit timestamp is provided.',
+        'src/NamedClock.php:7 kaly/no-implicit-clock-read: `strtotime()` resolves a relative datetime against the current time when no explicit base timestamp is provided.',
+    ],
+    lint($clock, 'kaly/no-implicit-clock-read', [
+        'src/NamedClock.php' => <<<'PHP'
+            <?php
+            date(format: 'c');
+            date(format: 'c', timestamp: $timestamp);
+            strtotime(datetime: '+1 day');
+            strtotime(datetime: '+1 day', baseTimestamp: $timestamp);
+            date('c', timestamp: null);
+            strtotime('+1 day', baseTimestamp: null);
+            PHP,
+    ]),
+);
+
+check(
+    'no-implicit-clock-read: configured measurement functions are reported with arguments',
+    [
+        'src/Measure.php:2 kaly/no-implicit-clock-read: `microtime()` reads the wall clock.',
+        'src/Measure.php:3 kaly/no-implicit-clock-read: `microtime()` reads the wall clock.',
+    ],
+    lint('new Kaly\\Mago\\Rule\\NoImplicitClockReadRule(forbiddenFunctions: [\'microtime\'])', 'kaly/no-implicit-clock-read', [
+        'src/Measure.php' => "<?php\nmicrotime();\nmicrotime(true);\n",
+    ]),
+);
 
 check(
     'no-implicit-clock-read: empty literals and no-parentheses instantiations are reported',
