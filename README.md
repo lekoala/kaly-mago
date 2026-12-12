@@ -59,6 +59,7 @@ Rules are independent objects. Pass the ones you want to the extension:
 
 ```php
 use Kaly\Mago\KalyExtension;
+use Kaly\Mago\Rule\NoAmbientStateMutationRule;
 use Kaly\Mago\Rule\NoDirectEnvironmentAccessRule;
 use Kaly\Mago\Rule\NoExitRule;
 use Kaly\Mago\Rule\NoImplicitClockReadRule;
@@ -71,6 +72,7 @@ use Kaly\Mago\Rule\TplEscapedOutputRule;
     rules: [
         new NoExitRule(),
         new NoDirectEnvironmentAccessRule(),
+        new NoAmbientStateMutationRule(),
         new NoImplicitClockReadRule(
             sourceRoots: ['src', 'modules'],
             allowedFiles: ['src/Clock/SystemClock.php'],
@@ -148,6 +150,45 @@ With that configuration, `$_SERVER['APP_ENV']` is reported while
 names follow the same resolution rules as the other rules, including aliases
 and local homonyms. The access functions are configurable through `functions`
 and default to `['getenv']`.
+
+### `kaly/no-ambient-state-mutation`
+
+Process-wide runtime state belongs to an explicit bootstrap boundary. The rule
+reports mutations such as:
+
+```php
+putenv('FEATURE_ENABLED=1');
+date_default_timezone_set('Europe/Brussels');
+setlocale(LC_ALL, 'fr_BE');
+chdir('/tmp');
+ini_set('memory_limit', '-1');
+```
+
+Unlike a broad disallowed-function list, the rule understands accessors whose
+first argument decides whether they mutate state:
+
+```php
+error_reporting();          // read: accepted
+error_reporting(null);      // read: accepted
+error_reporting(E_ALL);     // mutation: reported
+umask();                    // read: accepted
+umask(0);                   // mutation: reported
+mb_internal_encoding();     // read: accepted
+mb_internal_encoding('UTF-8'); // mutation: reported
+```
+
+Unpacked arguments are left alone because a lint rule cannot prove their
+arity. Configure bootstrap boundaries and adapt the function lists when the
+application has a different process-boundary policy:
+
+```php
+new NoAmbientStateMutationRule(
+    sourceRoots: ['src', 'modules'],
+    allowedDirectories: ['src/Bootstrap'],
+    mutatingFunctions: ['putenv', 'date_default_timezone_set', 'setlocale', 'chdir', 'ini_set', 'ini_alter', 'ini_restore'],
+    accessorFunctions: ['error_reporting', 'umask', 'mb_internal_encoding'],
+);
+```
 
 ### `kaly/no-implicit-clock-read`
 
