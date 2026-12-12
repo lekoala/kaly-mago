@@ -49,6 +49,7 @@ try {
     mkdir($workspace . '/tests/Architecture', 0700, true);
     file_put_contents($workspace . '/src/stop.php', "<?php\nexit(0);\n");
     file_put_contents($workspace . '/src/list.php', "<?php\n\$names = array_values(array_filter(\$rows, \$predicate));\n");
+    file_put_contents($workspace . '/src/env.php', "<?php\ngetenv('DATABASE_URL');\n");
     file_put_contents(
         $workspace . '/src/pipeline.php',
         "<?php\n\$names = array_map(trim(...), array_map(trim(...), array_map(trim(...), \$rows)));\n",
@@ -64,6 +65,7 @@ try {
         . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(\n"
         . "    [\n"
         . "        new Kaly\\Mago\\Rule\\NoExitRule(),\n"
+        . "        new Kaly\\Mago\\Rule\\NoDirectEnvironmentAccessRule(),\n"
         . "        new Kaly\\Mago\\Rule\\NoSourceScanTestRule(),\n"
         . "        new Kaly\\Mago\\Rule\\PreferListHelperRule(),\n"
         . "        new Kaly\\Mago\\Rule\\NoNestedArrayPipelineRule(),\n"
@@ -85,6 +87,8 @@ try {
             'lint',
             '--only',
             'kaly/no-exit',
+            '--only',
+            'kaly/no-direct-environment-access',
             '--only',
             'kaly/no-source-scan-test',
             '--only',
@@ -122,6 +126,7 @@ try {
 
     $codes = [
         'kaly/no-exit',
+        'kaly/no-direct-environment-access',
         'kaly/no-source-scan-test',
         'kaly/prefer-list-helper',
         'kaly/no-nested-array-pipeline',
@@ -141,6 +146,7 @@ try {
     sort($diagnostics, SORT_NATURAL);
 
     $expected = [
+        'src/env.php:2 kaly/no-direct-environment-access: `getenv()` accesses process environment state directly.',
         'src/list.php:2 kaly/prefer-list-helper: Consider Kaly\\Util\\Lists::filter() for this re-indexed filter.',
         'src/pipeline.php:2 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
         'src/stop.php:2 kaly/no-exit: exit/die ends the surrounding process with its own status.',
