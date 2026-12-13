@@ -196,6 +196,11 @@ caller name and therefore cannot satisfy class-based authorization.
 
 The following are outside the guaranteed perimeter:
 
+- trait-alias visibility adaptations (`method as private alias` or `method as
+  public alias`): Mago exposes the original trait declaration visibility, not
+  the adaptation, so inheritance semantics involving a visibility-changing
+  alias remain outside the guaranteed perimeter. Aliases that preserve the
+  original visibility are supported;
 - dynamically constructed method names, class names or callables;
 - array/string callable construction and `Closure::fromCallable()`; a literal
   array does not by itself prove callable acquisition, while first-class `...`
