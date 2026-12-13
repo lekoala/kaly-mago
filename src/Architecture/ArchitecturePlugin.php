@@ -455,12 +455,23 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, BeforeAnal
 
         $names = [];
         foreach ($type->atomicTypes as $atomicType) {
-            if ($atomicType instanceof NamedObjectType) {
-                $names[strtolower($atomicType->name)] = $atomicType->name;
-            }
+            $this->collectObjectNames($atomicType, $names);
         }
 
         return array_values($names);
+    }
+
+    /** @param array<string, string> $names */
+    private function collectObjectNames(Type\AtomicType $atomicType, array &$names): void
+    {
+        if (!$atomicType instanceof NamedObjectType) {
+            return;
+        }
+
+        $names[strtolower($atomicType->name)] = $atomicType->name;
+        foreach ($atomicType->intersections ?? [] as $intersection) {
+            $this->collectObjectNames($intersection, $names);
+        }
     }
 
     private function lexicalClassName(LifecycleContext $context, SourceFile $source, Node $node): ?string

@@ -347,6 +347,52 @@ checkArchitecture(
     ]),
 );
 
+checkArchitecture(
+    'restricted-to: intersection receivers include every object type',
+    [
+        'src/Intersection.php:33 kaly/restricted-access: Fixture\Intersection\RestrictedBoundary::act() cannot be used from Fixture\Intersection\Intruder. [Authorized caller: Fixture\Intersection\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/Intersection.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\Intersection;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            interface PlainBoundary
+            {
+                public function act(): void;
+            }
+
+            interface RestrictedBoundary
+            {
+                #[RestrictedTo(Owner::class)]
+                public function act(): void;
+            }
+
+            final class Service implements PlainBoundary, RestrictedBoundary
+            {
+                public function act(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class Intruder
+            {
+                public function run(PlainBoundary&RestrictedBoundary $service): void
+                {
+                    $service->act();
+                }
+            }
+            PHP,
+    ]),
+);
+
 checkArchitecture('restricted-to: array callables are outside the documented static perimeter', [], analyzeArchitecture($defaultExtension, [
     'src/ArrayCallable.php' => <<<'PHP'
         <?php
