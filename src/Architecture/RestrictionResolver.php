@@ -8,6 +8,7 @@ use Kaly\Mago\Attribute\RestrictedTo;
 use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\Metadata\AttributeMetadata;
 use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
+use Mago\Sdk\Analyzer\Type\Visibility;
 
 /**
  * Resolves local and external restrictions into one effective contract.
@@ -44,6 +45,10 @@ final class RestrictionResolver
         $restrictions = [];
         $invalid = [];
         $candidates = $this->hierarchyCandidates($codebase, $class);
+        $rootDeclaration = $codebase->getDeclaringMethod($class, $method);
+        $rootDeclarationKey = $rootDeclaration?->identifier->class === null
+            ? null
+            : strtolower($rootDeclaration->identifier->class) . "\0" . strtolower($rootDeclaration->identifier->name);
         $declarations = [];
         foreach ($candidates as $candidate) {
             $declaration = $codebase->getDeclaringMethod($candidate, $method);
@@ -55,7 +60,11 @@ final class RestrictionResolver
             $declarations[$declarationKey] = $declaration;
         }
 
-        foreach ($declarations as $declaration) {
+        foreach ($declarations as $declarationKey => $declaration) {
+            if ($declaration->visibility === Visibility::Private && $declarationKey !== $rootDeclarationKey) {
+                continue;
+            }
+
             $scan = $this->scanAttributes($declaration);
             foreach ($scan['restrictions'] as $restriction) {
                 $restrictions[] = $restriction;

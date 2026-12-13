@@ -348,6 +348,80 @@ checkArchitecture(
 );
 
 checkArchitecture(
+    'restricted-to: private method contracts still apply to their declaring class',
+    [
+        'src/PrivateDirect.php:16 kaly/restricted-access: Fixture\PrivateDirect\Service::execute() cannot be used from Fixture\PrivateDirect\Service. [Authorized caller: Fixture\PrivateDirect\Collaborator]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/PrivateDirect.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\PrivateDirect;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class Service
+            {
+                #[RestrictedTo(Collaborator::class)]
+                private function execute(): void
+                {
+                }
+
+                public function internal(): void
+                {
+                    $this->execute();
+                }
+            }
+
+            final class Collaborator
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: private parent methods do not restrict unrelated child methods',
+    [],
+    analyzeArchitecture($defaultExtension, [
+        'src/PrivateParent.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\PrivateParent;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class ParentService
+            {
+                #[RestrictedTo(Collaborator::class)]
+                private function execute(): void
+                {
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+                public function execute(): void
+                {
+                }
+            }
+
+            final class Collaborator
+            {
+            }
+
+            final class Caller
+            {
+                public function run(ChildService $service): void
+                {
+                    $service->execute();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
     'restricted-to: intersection receivers include every object type',
     [
         'src/Intersection.php:33 kaly/restricted-access: Fixture\Intersection\RestrictedBoundary::act() cannot be used from Fixture\Intersection\Intruder. [Authorized caller: Fixture\Intersection\Owner]',
