@@ -499,6 +499,47 @@ checkArchitecture('restricted-to: array callables are outside the documented sta
 ]));
 
 checkArchitecture(
+    'restricted-to: parent calls in anonymous classes are not dropped',
+    [
+        'src/AnonymousParent.php:26 kaly/restricted-access: Fixture\AnonymousParent\Document::seal() cannot be used from <no class>. [Authorized caller: Fixture\AnonymousParent\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/AnonymousParent.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\AnonymousParent;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class Document
+            {
+                #[RestrictedTo(Owner::class)]
+                public function seal(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class Factory
+            {
+                public function anonymous(): object
+                {
+                    return new class extends Document {
+                        public function run(): void
+                        {
+                            parent::seal();
+                        }
+                    };
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
     'restricted-to: anonymous classes and closures are not implicit callers',
     [
         'src/Anonymous.php:26 kaly/restricted-access: Fixture\AnonymousAccess\Document::seal() cannot be used from <no class>. [Authorized caller: Fixture\AnonymousAccess\Owner]',

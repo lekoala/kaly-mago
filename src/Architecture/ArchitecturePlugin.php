@@ -476,14 +476,48 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, BeforeAnal
 
     private function lexicalClassName(LifecycleContext $context, SourceFile $source, Node $node): ?string
     {
-        if ($context instanceof NodeAnalysisContext) {
-            return $this->callerClass($context, $node);
+        $classNode = $this->lexicalClassNode($context, $source, $node);
+        if ($classNode === null || $classNode->kind === NodeKind::AnonymousClass) {
+            return null;
         }
 
-        return LexicalCaller::className($source, $node);
+        $declarationSource = $context instanceof NodeAnalysisContext ? $context->analysis->getSourceFile() : $source;
+
+        return $this->classLikeName($declarationSource, $classNode);
+    }
+
+    private function lexicalClassNode(LifecycleContext $context, SourceFile $source, Node $node): ?Node
+    {
+        if ($context instanceof NodeAnalysisContext) {
+            return $this->callerClassNode($context, $node);
+        }
+
+        foreach ($source->getAncestors($node) as $ancestor) {
+            if (
+                $ancestor->kind === NodeKind::Class_
+                || $ancestor->kind === NodeKind::AnonymousClass
+                || $ancestor->kind === NodeKind::Trait
+                || $ancestor->kind === NodeKind::Enum
+                || $ancestor->kind === NodeKind::Interface
+            ) {
+                return $ancestor;
+            }
+        }
+
+        return null;
     }
 
     private function callerClass(NodeAnalysisContext $context, Node $node): ?string
+    {
+        $classNode = $this->callerClassNode($context, $node);
+        if ($classNode === null || $classNode->kind === NodeKind::AnonymousClass) {
+            return null;
+        }
+
+        return $this->classLikeName($context->analysis->getSourceFile(), $classNode);
+    }
+
+    private function callerClassNode(NodeAnalysisContext $context, Node $node): ?Node
     {
         $source = $context->analysis->getSourceFile();
         $index = $this->lexicalClassIndexes[$source->path] ?? null;
@@ -518,11 +552,13 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, BeforeAnal
                 $innermost = $candidate;
             }
         }
-        if ($innermost === null || $innermost->kind === NodeKind::AnonymousClass) {
-            return null;
-        }
 
-        foreach ($source->getChildren($innermost) as $child) {
+        return $innermost;
+    }
+
+    private function classLikeName(SourceFile $source, Node $classNode): ?string
+    {
+        foreach ($source->getChildren($classNode) as $child) {
             if ($child->kind !== NodeKind::LocalIdentifier && $child->kind !== NodeKind::Identifier) {
                 continue;
             }
@@ -545,7 +581,19 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, BeforeAnal
             return $caller === null ? [] : [$caller];
         }
         if ($text === 'parent') {
-            $caller = $this->lexicalClassName($context, $source, $node);
+            $classNode = $this->lexicalClassNode($context, $source, $node);
+            if ($classNode === null) {
+                return [];
+            }
+
+            $declarationSource = $context instanceof NodeAnalysisContext ? $context->analysis->getSourceFile() : $source;
+            if ($classNode->kind === NodeKind::AnonymousClass) {
+                $parent = $this->anonymousParentClassName($declarationSource, $classNode);
+
+                return $parent === null ? [] : [$parent];
+            }
+
+            $caller = $this->classLikeName($declarationSource, $classNode);
             $parent = $caller === null ? null : $context->codebase->getClassLike($caller)?->directParentClass;
 
             return $parent === null ? [] : [$parent];
@@ -559,6 +607,30 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, BeforeAnal
         $resolvedNames = $source->getResolvedNames($node);
 
         return $resolvedNames === [] ? [] : [$resolvedNames[0]->name];
+    }
+
+    private function anonymousParentClassName(SourceFile $source, Node $classNode): ?string
+    {
+        foreach ($source->getChildren($classNode) as $child) {
+            if ($child->kind !== NodeKind::Extends) {
+                continue;
+            }
+
+            foreach ($source->getChildren($child) as $parent) {
+                if ($parent->kind !== NodeKind::Identifier && $parent->kind !== NodeKind::LocalIdentifier) {
+                    continue;
+                }
+
+                $resolved = $source->getResolvedName($parent);
+                if ($resolved !== null) {
+                    return $resolved->name;
+                }
+
+                return $source->getText($parent);
+            }
+        }
+
+        return null;
     }
 
     private function memberName(SourceFile $source, Node $member): ?string
