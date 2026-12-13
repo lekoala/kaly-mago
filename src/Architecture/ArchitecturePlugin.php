@@ -759,7 +759,7 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, BeforeAnal
         ];
 
         $path = $reportPath;
-        if (!str_starts_with($path, '/') && !preg_match('/^[A-Za-z]:[\\\/]/', $path)) {
+        if (!str_starts_with($path, '/') && !preg_match('~^[A-Za-z]:[\\\\/]~', $path)) {
             $path = rtrim((string) getcwd(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $path;
         }
         $directory = dirname($path);
