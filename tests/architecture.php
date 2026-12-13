@@ -422,6 +422,46 @@ checkArchitecture(
 );
 
 checkArchitecture(
+    'restricted-to: private parent scope selects the parent method on child receivers',
+    [
+        'src/PrivateScope.php:16 kaly/restricted-access: Fixture\PrivateScope\ParentService::execute() cannot be used from Fixture\PrivateScope\ParentService. [Authorized caller: Fixture\PrivateScope\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/PrivateScope.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\PrivateScope;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class ParentService
+            {
+                #[RestrictedTo(Owner::class)]
+                private function execute(): void
+                {
+                }
+
+                public function passThrough(ChildService $service): void
+                {
+                    $service->execute();
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+                public function execute(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
     'restricted-to: intersection receivers include every object type',
     [
         'src/Intersection.php:33 kaly/restricted-access: Fixture\Intersection\RestrictedBoundary::act() cannot be used from Fixture\Intersection\Intruder. [Authorized caller: Fixture\Intersection\Owner]',
@@ -534,6 +574,69 @@ checkArchitecture(
                         }
                     };
                 }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: anonymous constructor arguments use the enclosing parent scope',
+    [
+        'src/AnonymousConstructor.php:40 kaly/restricted-access: Fixture\AnonymousConstructor\OuterParent::outerSeed() cannot be used from Fixture\AnonymousConstructor\Outer. [Authorized caller: Fixture\AnonymousConstructor\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/AnonymousConstructor.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\AnonymousConstructor;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class OuterParent
+            {
+                #[RestrictedTo(Owner::class)]
+                protected static function outerSeed(): int
+                {
+                    return 1;
+                }
+
+                protected static function anonymousSeed(): int
+                {
+                    return 2;
+                }
+            }
+
+            class AnonymousBase
+            {
+                protected static function outerSeed(): int
+                {
+                    return 3;
+                }
+
+                #[RestrictedTo(Owner::class)]
+                protected static function anonymousSeed(): int
+                {
+                    return 4;
+                }
+            }
+
+            final class Outer extends OuterParent
+            {
+                public function create(): void
+                {
+                    new class(
+                        parent::outerSeed(),
+                        parent::anonymousSeed(),
+                    ) extends AnonymousBase {
+                        public function __construct(int $outerSeed, int $anonymousSeed)
+                        {
+                        }
+                    };
+                }
+            }
+
+            final class Owner
+            {
             }
             PHP,
     ]),
@@ -672,9 +775,17 @@ checkArchitecture(
 
             final class Intruder
             {
-                public function run(Document $document): void
+                public function run(Document $document, IndependentDocument $independent): void
                 {
                     $document->sealInternal();
+                    $independent->sealInternal();
+                }
+            }
+
+            final class IndependentDocument
+            {
+                public function sealInternal(): void
+                {
                 }
             }
             PHP,
@@ -1067,6 +1178,105 @@ checkArchitecture(
             }
             PHP,
     ]),
+);
+
+checkArchitecture(
+    'restricted-call: external private parent contracts preserve PHP private scope',
+    [
+        'src/ExternalPrivate.php:13 kaly/restricted-access: Fixture\ExternalPrivate\ParentService::execute() cannot be used from Fixture\ExternalPrivate\ParentService. [Authorized caller: Fixture\ExternalPrivate\Owner]',
+    ],
+    analyzeArchitecture(
+        'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ExternalPrivate\ParentService::class, "execute"], [Fixture\ExternalPrivate\Owner::class])]))',
+        [
+            'src/ExternalPrivate.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\ExternalPrivate;
+
+                class ParentService
+                {
+                    private function execute(): void
+                    {
+                    }
+
+                    public function passThrough(ChildService $service): void
+                    {
+                        $service->execute();
+                    }
+                }
+
+                final class ChildService extends ParentService
+                {
+                    public function execute(): void
+                    {
+                    }
+                }
+
+                final class Caller
+                {
+                    public function run(ChildService $service): void
+                    {
+                        $service->execute();
+                    }
+                }
+
+                final class Owner
+                {
+                }
+                PHP,
+        ],
+    ),
+);
+
+checkArchitecture(
+    'restricted-call: external trait contracts apply to aliases without affecting homonyms',
+    [
+        'src/ExternalTraitAlias.php:27 kaly/restricted-access: Fixture\ExternalTraitAlias\Document::sealInternal() cannot be used from Fixture\ExternalTraitAlias\Intruder. [Authorized caller: Fixture\ExternalTraitAlias\Owner]',
+    ],
+    analyzeArchitecture(
+        'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ExternalTraitAlias\DocumentOperations::class, "seal"], [Fixture\ExternalTraitAlias\Owner::class])]))',
+        [
+            'src/ExternalTraitAlias.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\ExternalTraitAlias;
+
+                trait DocumentOperations
+                {
+                    public function seal(): void
+                    {
+                    }
+                }
+
+                final class Document
+                {
+                    use DocumentOperations {
+                        seal as sealInternal;
+                    }
+                }
+
+                final class Owner
+                {
+                }
+
+                final class Intruder
+                {
+                    public function run(Document $document, IndependentDocument $independent): void
+                    {
+                        $document->sealInternal();
+                        $independent->sealInternal();
+                    }
+                }
+
+                final class IndependentDocument
+                {
+                    public function sealInternal(): void
+                    {
+                    }
+                }
+                PHP,
+        ],
+    ),
 );
 
 checkArchitecture(

@@ -47,8 +47,9 @@ final class CallTargetResolver
         $classes = $call->isStaticMethod()
             ? $this->staticClassNames($context, $source, $call->callee)
             : $this->objectNames($call->receiver === null ? null : $analysis->getExpressionType($call->receiver));
+        $targets = array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
 
-        return array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
+        return $this->applyPrivateMethodScope($context, $source, $node, $targets);
     }
 
     /** @return list<array{class: string, method: string}> */
@@ -79,7 +80,93 @@ final class CallTargetResolver
             ? $this->staticClassNames($context, $source, $receiver)
             : $this->objectNames($analysis->getExpressionType($receiver));
 
-        return array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
+        $targets = array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
+
+        return $this->applyPrivateMethodScope($context, $source, $node, $targets);
+    }
+
+    /**
+     * @param list<array{class: string, method: string}> $targets
+     * @return list<array{class: string, method: string}>
+     */
+    private function applyPrivateMethodScope(LifecycleContext $context, SourceFile $source, Node $node, array $targets): array
+    {
+        if ($targets === []) {
+            return [];
+        }
+
+        $scopeNode = $this->lexicalClassNode($context, $source, $node);
+        if ($scopeNode === null || $scopeNode->kind === NodeKind::AnonymousClass) {
+            return $targets;
+        }
+
+        $declarationSource = $context instanceof NodeAnalysisContext ? $context->analysis->getSourceFile() : $source;
+        $scope = $this->classLikeName($declarationSource, $scopeNode);
+        if ($scope === null) {
+            return $targets;
+        }
+
+        $scoped = [];
+        foreach ($targets as $target) {
+            if (
+                $this->lexicalScopeDeclaresPrivateMethod($declarationSource, $scopeNode, $target['method'])
+                && $this->isSameOrDescendant($context, $target['class'], $scope)
+            ) {
+                $target['class'] = $scope;
+            }
+            $scoped[strtolower($target['class']) . "\0" . strtolower($target['method'])] = $target;
+        }
+
+        return array_values($scoped);
+    }
+
+    private function lexicalScopeDeclaresPrivateMethod(SourceFile $source, Node $classNode, string $method): bool
+    {
+        foreach ($source->getChildren($classNode) as $member) {
+            if ($member->kind !== NodeKind::ClassLikeMember) {
+                continue;
+            }
+            foreach ($source->getChildren($member) as $declaration) {
+                if ($declaration->kind !== NodeKind::Method) {
+                    continue;
+                }
+
+                $private = false;
+                $name = null;
+                foreach ($source->getChildren($declaration) as $part) {
+                    if ($part->kind === NodeKind::Modifier && strtolower(trim($source->getText($part))) === 'private') {
+                        $private = true;
+                    }
+                    if ($name === null && $part->kind === NodeKind::LocalIdentifier) {
+                        $name = $source->getText($part);
+                    }
+                }
+                if ($private && $name !== null && strcasecmp($name, $method) === 0) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function isSameOrDescendant(LifecycleContext $context, string $class, string $ancestor): bool
+    {
+        if (strcasecmp($class, $ancestor) === 0) {
+            return true;
+        }
+
+        $metadata = $context->codebase->getClassLike($class);
+        if ($metadata === null) {
+            return false;
+        }
+        foreach ($metadata->parentClasses as $parent) {
+            if (strcasecmp($parent, $ancestor) === 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @return list<string> */
@@ -136,6 +223,13 @@ final class CallTargetResolver
                 || $ancestor->kind === NodeKind::Enum
                 || $ancestor->kind === NodeKind::Interface
             ) {
+                if (
+                    $ancestor->kind === NodeKind::AnonymousClass
+                    && LexicalCaller::isWithinAnonymousConstructorArguments($source, $ancestor, $node->span->start)
+                ) {
+                    continue;
+                }
+
                 return $ancestor;
             }
         }
@@ -182,6 +276,12 @@ final class CallTargetResolver
         $offset = $node->span->start;
         foreach ($classNodes as $candidate) {
             if ($candidate->span->start > $offset || $candidate->span->end < $offset) {
+                continue;
+            }
+            if (
+                $candidate->kind === NodeKind::AnonymousClass
+                && LexicalCaller::isWithinAnonymousConstructorArguments($source, $candidate, $offset)
+            ) {
                 continue;
             }
             if ($innermost === null || $candidate->span->start > $innermost->span->start) {
@@ -231,6 +331,9 @@ final class CallTargetResolver
 
             $caller = $this->classLikeName($declarationSource, $classNode);
             $parent = $caller === null ? null : $context->codebase->getClassLike($caller)?->directParentClass;
+            if ($parent !== null) {
+                $parent = $context->codebase->getClassLike($parent)?->originalName ?? $parent;
+            }
 
             return $parent === null ? [] : [$parent];
         }

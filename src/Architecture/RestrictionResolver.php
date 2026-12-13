@@ -50,6 +50,7 @@ final class RestrictionResolver
             ? null
             : strtolower($rootDeclaration->identifier->class) . "\0" . strtolower($rootDeclaration->identifier->name);
         $declarations = [];
+        $declarationCandidates = [];
         foreach ($candidates as $candidate) {
             $declaration = $codebase->getDeclaringMethod($candidate, $method);
             if ($declaration === null || $declaration->identifier->class === null) {
@@ -58,6 +59,7 @@ final class RestrictionResolver
 
             $declarationKey = strtolower($declaration->identifier->class) . "\0" . strtolower($declaration->identifier->name);
             $declarations[$declarationKey] = $declaration;
+            $declarationCandidates[$declarationKey][] = $candidate;
         }
 
         foreach ($declarations as $declarationKey => $declaration) {
@@ -74,12 +76,39 @@ final class RestrictionResolver
             }
         }
 
+        foreach ($this->externalRestrictionsFor($declarations, $declarationCandidates, $rootDeclarationKey, $method) as $restriction) {
+            $restrictions[] = $restriction;
+        }
+
+        return $this->cache[$key] = [
+            'restrictions' => $restrictions,
+            'invalid' => $invalid,
+        ];
+    }
+
+    /**
+     * @param array<string, FunctionLikeMetadata> $declarations
+     * @param array<string, list<string>> $declarationCandidates
+     * @return list<Restriction>
+     */
+    private function externalRestrictionsFor(
+        array $declarations,
+        array $declarationCandidates,
+        ?string $rootDeclarationKey,
+        string $method,
+    ): array {
+        $restrictions = [];
         foreach ($this->externalRestrictions as $externalRestriction) {
-            if (strcasecmp($externalRestriction->method, $method) !== 0) {
-                continue;
-            }
-            foreach ($candidates as $candidate) {
-                if (strcasecmp($candidate, $externalRestriction->class) !== 0) {
+            foreach ($declarations as $declarationKey => $declaration) {
+                if ($declaration->visibility === Visibility::Private && $declarationKey !== $rootDeclarationKey) {
+                    continue;
+                }
+                if (!$this->externalRestrictionMatches(
+                    $declarationCandidates[$declarationKey] ?? [],
+                    $declaration,
+                    $method,
+                    $externalRestriction,
+                )) {
                     continue;
                 }
 
@@ -93,10 +122,31 @@ final class RestrictionResolver
             }
         }
 
-        return $this->cache[$key] = [
-            'restrictions' => $restrictions,
-            'invalid' => $invalid,
-        ];
+        return $restrictions;
+    }
+
+    /** @param list<string> $candidates */
+    private function externalRestrictionMatches(
+        array $candidates,
+        FunctionLikeMetadata $declaration,
+        string $visibleMethod,
+        RestrictedCall $externalRestriction,
+    ): bool {
+        if (strcasecmp($externalRestriction->method, $visibleMethod) === 0) {
+            foreach ($candidates as $candidate) {
+                if (strcasecmp($candidate, $externalRestriction->class) === 0) {
+                    return true;
+                }
+            }
+        }
+
+        $declarationClass = $declaration->identifier->class;
+
+        return (
+            $declarationClass !== null
+            && strcasecmp($declarationClass, $externalRestriction->class) === 0
+            && strcasecmp($declaration->identifier->name, $externalRestriction->method) === 0
+        );
     }
 
     /**

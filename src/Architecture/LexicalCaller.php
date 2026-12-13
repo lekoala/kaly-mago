@@ -17,37 +17,6 @@ use Mago\Sdk\Syntax\SourceFile;
  */
 final class LexicalCaller
 {
-    public static function className(SourceFile $source, Node $node): ?string
-    {
-        foreach ($source->getAncestors($node) as $ancestor) {
-            if ($ancestor->kind === NodeKind::AnonymousClass) {
-                return null;
-            }
-            if (
-                $ancestor->kind !== NodeKind::Class_
-                && $ancestor->kind !== NodeKind::Trait
-                && $ancestor->kind !== NodeKind::Enum
-                && $ancestor->kind !== NodeKind::Interface
-            ) {
-                continue;
-            }
-
-            foreach ($source->getChildren($ancestor) as $child) {
-                if ($child->kind !== NodeKind::LocalIdentifier && $child->kind !== NodeKind::Identifier) {
-                    continue;
-                }
-
-                $resolved = $source->getResolvedName($child);
-
-                return $resolved === null ? $source->getText($child) : $resolved->name;
-            }
-
-            return null;
-        }
-
-        return null;
-    }
-
     /**
      * Returns the closest named function-like declaration and named class-like declaration.
      *
@@ -83,6 +52,9 @@ final class LexicalCaller
                 continue;
             }
             if ($ancestor->kind === NodeKind::AnonymousClass) {
+                if (self::isWithinAnonymousConstructorArguments($source, $ancestor, $node->span->start)) {
+                    continue;
+                }
                 $class = null;
                 $insideAnonymousClass = true;
                 continue;
@@ -117,6 +89,19 @@ final class LexicalCaller
             'class' => $class,
             'function' => $function,
         ];
+    }
+
+    public static function isWithinAnonymousConstructorArguments(SourceFile $source, Node $classNode, int $offset): bool
+    {
+        foreach ($source->getChildren($classNode) as $child) {
+            if ($child->kind !== NodeKind::PartialArgumentList) {
+                continue;
+            }
+
+            return $child->span->start <= $offset && $offset <= $child->span->end;
+        }
+
+        return false;
     }
 
     private static function functionLikeName(SourceFile $source, Node $function): ?string
