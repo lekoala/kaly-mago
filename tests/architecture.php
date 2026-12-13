@@ -509,6 +509,45 @@ checkArchitecture(
 );
 
 checkArchitecture(
+    'restricted-to: inherited private static methods use the parent scope',
+    [
+        'src/InheritedStaticPrivateScope.php:16 kaly/restricted-access: Fixture\InheritedStaticPrivateScope\ParentService::execute() cannot be used from Fixture\InheritedStaticPrivateScope\ParentService. [Authorized caller: Fixture\InheritedStaticPrivateScope\ParentCollaborator]',
+        'src/InheritedStaticPrivateScope.php:17 kaly/restricted-access: Fixture\InheritedStaticPrivateScope\ParentService::execute() cannot be referenced from Fixture\InheritedStaticPrivateScope\ParentService. [Authorized caller: Fixture\InheritedStaticPrivateScope\ParentCollaborator]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/InheritedStaticPrivateScope.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\InheritedStaticPrivateScope;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class ParentService
+            {
+                #[RestrictedTo(ParentCollaborator::class)]
+                private static function execute(): void
+                {
+                }
+
+                public function callChild(): void
+                {
+                    ChildService::execute();
+                    ChildService::execute(...);
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+            }
+
+            final class ParentCollaborator
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
     'restricted-to: intersection receivers include every object type',
     [
         'src/Intersection.php:33 kaly/restricted-access: Fixture\Intersection\RestrictedBoundary::act() cannot be used from Fixture\Intersection\Intruder. [Authorized caller: Fixture\Intersection\Owner]',

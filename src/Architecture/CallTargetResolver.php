@@ -49,7 +49,7 @@ final class CallTargetResolver
             : $this->objectNames($call->receiver === null ? null : $analysis->getExpressionType($call->receiver));
         $targets = array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
 
-        return $call->isStaticMethod() ? $targets : $this->applyPrivateMethodScope($context, $source, $node, $targets);
+        return $this->applyPrivateMethodScope($context, $source, $node, $targets, $call->isStaticMethod());
     }
 
     /** @return list<array{class: string, method: string}> */
@@ -82,17 +82,20 @@ final class CallTargetResolver
 
         $targets = array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
 
-        return $node->kind === NodeKind::StaticMethodPartialApplication
-            ? $targets
-            : $this->applyPrivateMethodScope($context, $source, $node, $targets);
+        return $this->applyPrivateMethodScope($context, $source, $node, $targets, $node->kind === NodeKind::StaticMethodPartialApplication);
     }
 
     /**
      * @param list<array{class: string, method: string}> $targets
      * @return list<array{class: string, method: string}>
      */
-    private function applyPrivateMethodScope(LifecycleContext $context, SourceFile $source, Node $node, array $targets): array
-    {
+    private function applyPrivateMethodScope(
+        LifecycleContext $context,
+        SourceFile $source,
+        Node $node,
+        array $targets,
+        bool $staticTarget = false,
+    ): array {
         if ($targets === []) {
             return [];
         }
@@ -110,8 +113,10 @@ final class CallTargetResolver
 
         $scoped = [];
         foreach ($targets as $target) {
+            $targetIsOverridden = $staticTarget && $context->codebase->getDeclaringMethod($target['class'], $target['method']) !== null;
             if (
-                $this->lexicalScopeDeclaresPrivateMethod($declarationSource, $scopeNode, $target['method'])
+                !$targetIsOverridden
+                && $this->lexicalScopeDeclaresPrivateMethod($declarationSource, $scopeNode, $target['method'])
                 && $this->isSameOrDescendant($context, $target['class'], $scope)
             ) {
                 $target['class'] = $scope;
