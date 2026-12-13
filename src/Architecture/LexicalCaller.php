@@ -9,7 +9,7 @@ use Mago\Sdk\Syntax\NodeKind;
 use Mago\Sdk\Syntax\SourceFile;
 
 /**
- * Resolves the lexically enclosing named class-like declaration.
+ * Resolves the lexically enclosing named class-like declaration in a complete file syntax tree.
  *
  * @internal
  * @mago-expect lint:cyclomatic-complexity — one branch per lexical declaration form.

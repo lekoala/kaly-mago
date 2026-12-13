@@ -59,6 +59,20 @@ function runIncrementalAnalysis(string $workspace): array
     return $issues;
 }
 
+function writeIncrementalWorker(string $workspace, string $extension): void
+{
+    global $package;
+
+    file_put_contents(
+        $workspace . '/.mago/worker.php',
+        "<?php\nrequire "
+        . var_export($package . '/vendor/autoload.php', true)
+        . ";\n(new Mago\\Sdk\\Worker("
+        . $extension
+        . "))->run();\n",
+    );
+}
+
 function writeIncrementalWorkspace(string $workspace, string $extension, ?string $attributeLine): void
 {
     global $package;
@@ -69,14 +83,7 @@ function writeIncrementalWorkspace(string $workspace, string $extension, ?string
     if (!is_dir($workspace . '/.mago')) {
         mkdir($workspace . '/.mago', 0700, true);
     }
-    file_put_contents(
-        $workspace . '/.mago/worker.php',
-        "<?php\nrequire "
-        . var_export($package . '/vendor/autoload.php', true)
-        . ";\n(new Mago\\Sdk\\Worker("
-        . $extension
-        . "))->run();\n",
-    );
+    writeIncrementalWorker($workspace, $extension);
     file_put_contents(
         $workspace . '/mago.toml',
         "[source]\npaths = [\"src\"]\n[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
@@ -194,7 +201,8 @@ try {
     assertIncrementalIssues('Removing an authorized caller must affect unchanged callers', $restricted, runIncrementalAnalysis($workspace));
 
     $restrictedExternal = 'Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(restrictedCalls: [new Kaly\\Mago\\Architecture\\RestrictedCall([Fixture\\Incremental\\Target::class, "act"], [Fixture\\Incremental\\Owner::class])]))';
-    writeIncrementalWorkspace($workspace, $restrictedExternal, null);
+    writeIncrementalTarget($workspace, null);
+    writeIncrementalWorker($workspace, $restrictedExternal);
     assertIncrementalIssues(
         'Adding an external restriction must affect unchanged callers',
         $restricted,
@@ -202,7 +210,7 @@ try {
     );
 
     $allowedExternal = 'Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(restrictedCalls: [new Kaly\\Mago\\Architecture\\RestrictedCall([Fixture\\Incremental\\Target::class, "act"], [Fixture\\Incremental\\Intruder::class])]))';
-    writeIncrementalWorkspace($workspace, $allowedExternal, null);
+    writeIncrementalWorker($workspace, $allowedExternal);
     assertIncrementalIssues('Changing external restrictions must affect unchanged callers', [], runIncrementalAnalysis($workspace));
 
     echo "Incremental architecture corpus passed\n";

@@ -177,8 +177,9 @@ caller name and therefore cannot satisfy class-based authorization.
 The following are outside the guaranteed perimeter:
 
 - dynamically constructed method names, class names or callables;
-- array/string callable construction and `Closure::fromCallable()`; first-class
-  `...` acquisition is the supported callable form;
+- array/string callable construction and `Closure::fromCallable()`; a literal
+  array does not by itself prove callable acquisition, while first-class `...`
+  acquisition is unambiguous and is the supported callable form;
 - runtime reflection;
 - invocation of a callable after it crosses an untracked boundary;
 - runtime subclass resolution behind an interface or parent type;
