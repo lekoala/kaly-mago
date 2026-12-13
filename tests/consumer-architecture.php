@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Architectural consumer proof: analysis works in a real Composer consumer,
+ * while production code keeps executing when the development-only package is absent.
+ */
+
+$package = dirname(__DIR__);
+$workspace = sys_get_temp_dir() . '/kaly-mago-arch-consumer-' . bin2hex(random_bytes(6));
+mkdir($workspace, 0700, true);
+
+function runConsumerCommand(array $command, string $cwd, string $failure): string
+{
+    $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd);
+    if ($process === false) {
+        throw new RuntimeException('Unable to start ' . implode(' ', $command));
+    }
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $status = proc_close($process);
+    if ($status !== 0) {
+        throw new RuntimeException("{$failure}:\n{$stdout}\n{$stderr}");
+    }
+
+    return (string) $stdout;
+}
+
+try {
+    file_put_contents($workspace . '/composer.json', json_encode(
+        [
+            'name' => 'kaly-mago/architectural-consumer',
+            'require-dev' => ['lekoala/kaly-mago' => 'dev-fixture'],
+            'repositories' => [[
+                'type' => 'path',
+                'url' => $package,
+                'options' => [
+                    'symlink' => true,
+                    'versions' => ['lekoala/kaly-mago' => 'dev-fixture'],
+                ],
+            ]],
+        ],
+        JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
+    ));
+    mkdir($workspace . '/src', 0700, true);
+    mkdir($workspace . '/public', 0700, true);
+    file_put_contents($workspace . '/src/Account.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        namespace ArchitecturalConsumer;
+
+        use Kaly\Mago\Attribute\RestrictedTo;
+
+        final class Account
+        {
+            #[RestrictedTo(ChangeAccountEmail::class)]
+            public function replaceEmail(): void
+            {
+            }
+        }
+
+        final class ChangeAccountEmail
+        {
+        }
+        PHP);
+    file_put_contents($workspace . '/public/run.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        use ArchitecturalConsumer\Account;
+
+        require dirname(__DIR__) . '/src/Account.php';
+
+        $reflection = new ReflectionMethod(Account::class, 'replaceEmail');
+        if (count($reflection->getAttributes()) !== 1) {
+            throw new RuntimeException('The architectural attribute metadata is unavailable.');
+        }
+
+        echo "runtime-ok\n";
+        PHP);
+
+    runConsumerCommand(
+        ['composer', 'install', '--no-interaction', '--no-progress', '--prefer-dist'],
+        $workspace,
+        'Composer could not install the architectural consumer',
+    );
+
+    mkdir($workspace . '/.mago');
+    file_put_contents(
+        $workspace . '/.mago/worker.php',
+        "<?php\nrequire "
+        . var_export($workspace . '/vendor/autoload.php', true)
+        . ";\n"
+        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: true)))->run();\n",
+    );
+    file_put_contents(
+        $workspace . '/mago.toml',
+        "[source]\npaths = [\"src\"]\n[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
+    );
+
+    $analysis = proc_open(
+        [PHP_BINARY, $workspace . '/vendor/bin/mago', '--workspace', $workspace, 'analyze', '--reporting-format', 'json'],
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+    );
+    if ($analysis === false) {
+        throw new RuntimeException('Unable to start Mago in the architectural consumer');
+    }
+    $analysisOutput = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $analysisStatus = proc_close($analysis);
+    if ($analysisStatus !== 0 || !str_contains((string) $analysisOutput, '"issues": []')) {
+        throw new RuntimeException("Architectural consumer analysis failed:\n{$analysisOutput}");
+    }
+
+    if (runConsumerCommand([PHP_BINARY, 'public/run.php'], $workspace, 'Development runtime failed') !== "runtime-ok\n") {
+        throw new RuntimeException('The development runtime did not execute the attributed production class');
+    }
+
+    runConsumerCommand(
+        ['composer', 'install', '--no-dev', '--optimize-autoloader', '--no-interaction', '--no-progress'],
+        $workspace,
+        'Composer could not install the consumer without development dependencies',
+    );
+    if (is_dir($workspace . '/vendor/lekoala/kaly-mago')) {
+        throw new RuntimeException('kaly-mago is still installed after composer install --no-dev');
+    }
+    if (runConsumerCommand([PHP_BINARY, 'public/run.php'], $workspace, 'Production runtime failed') !== "runtime-ok\n") {
+        throw new RuntimeException('The production runtime did not execute without kaly-mago');
+    }
+
+    echo "Architectural attributes analyze in development and run without the dev package\n";
+} finally {
+    $entries = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($workspace, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST,
+    );
+    foreach ($entries as $entry) {
+        $path = $entry->getPathname();
+        if ($entry->isDir() && !$entry->isLink()) {
+            rmdir($path);
+        } else {
+            unlink($path);
+        }
+    }
+    rmdir($workspace);
+}

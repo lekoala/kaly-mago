@@ -25,10 +25,15 @@
     "scripts": {
         "test": [
             "@php tests/run.php",
-            "@php tests/rules.php"
+            "@php tests/rules.php",
+            "@php tests/architecture.php",
+            "@php tests/inventory.php"
         ],
         "test:rules": "@php tests/rules.php",
         "test:consumer": "@php tests/run.php --consumer",
-        "test:consumer-rules": "@php tests/consumer-rules.php"
+        "test:consumer-rules": "@php tests/consumer-rules.php",
+        "test:architecture": "@php tests/architecture.php",
+        "test:inventory": "@php tests/inventory.php",
+        "test:consumer-architecture": "@php tests/consumer-architecture.php"
     }
 }
