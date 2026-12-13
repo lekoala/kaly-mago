@@ -49,7 +49,7 @@ final class CallTargetResolver
             : $this->objectNames($call->receiver === null ? null : $analysis->getExpressionType($call->receiver));
         $targets = array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
 
-        return $this->applyPrivateMethodScope($context, $source, $node, $targets);
+        return $call->isStaticMethod() ? $targets : $this->applyPrivateMethodScope($context, $source, $node, $targets);
     }
 
     /** @return list<array{class: string, method: string}> */
@@ -82,7 +82,9 @@ final class CallTargetResolver
 
         $targets = array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
 
-        return $this->applyPrivateMethodScope($context, $source, $node, $targets);
+        return $node->kind === NodeKind::StaticMethodPartialApplication
+            ? $targets
+            : $this->applyPrivateMethodScope($context, $source, $node, $targets);
     }
 
     /**
