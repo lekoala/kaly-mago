@@ -292,10 +292,10 @@ per-file inventory state. The extra traversal happens only when
 
 Indicative local measurement, not a guarantee: on this project's PHP 8.4 /
 Mago 1.65.1 development VM, a synthetic warm workspace of 150 files and 8,850
-lines had median wall times around 0.30s without architectural analysis, 0.59s
-with `RestrictedTo` enforcement, and 0.93s when one inventory target was
+lines had median wall times around 0.30s without architectural analysis, 0.60s
+with `RestrictedTo` enforcement, and 0.9-1.1s when one inventory target was
 exported. On the same workspace with no architectural declarations at all,
-enabling enforcement cost about 0.10s. The small workspace means process
+enabling enforcement cost about 0.13s. The small workspace means process
 startup dominates, individual runs vary widely, and these numbers must not be
 extrapolated linearly.
 
