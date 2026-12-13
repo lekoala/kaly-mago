@@ -91,6 +91,26 @@ $policy = new ArchitecturePolicy(
 )))->run();
 ```
 
+### Activation cadence
+
+Architectural analysis is independent of the other rules. When it is disabled,
+the plugin is not registered and there is no architectural overhead. When it is
+enabled, every declared local and external contract is enforced; there is no
+partial mode. Inventory export is independent and happens only when
+`inventoryReportPath` is configured.
+
+A practical setup is therefore to keep the fast, non-architectural analysis in
+the tightest feedback loop and run architectural analysis in a pre-push,
+pull-request, or CI job. Prefer reliability over speculative performance
+shortcuts. If incremental guarantees are ever in doubt for a critical gate, run
+a clean complete analysis there.
+
+The useful comparison is not only wall-clock overhead versus Mago alone. Also
+consider the time needed to detect a violation, review time avoided,
+regressions prevented, architectural instructions that become mechanically
+checkable, and hand-written architectural tests that become unnecessary. A few
+seconds of analysis can be inexpensive when it prevents a long investigation.
+
 ### `#[RestrictedTo]`
 
 `RestrictedTo` declares the exact class-like callers authorized to use a method,
@@ -283,8 +303,8 @@ Enforcement uses Mago's targeted node hooks. A method-name prefilter was
 evaluated and rejected: trait aliases can expose a restricted implementation
 under another visible method name, so name-only filtering is unsound. The
 inventory scan is opt-in and its cost grows with project size and syntax
-volume. Measure the real consumer workspace before making the inventory part of
-a tight feedback loop.
+volume. Measure the real consumer workspace before deciding whether enforcement
+belongs in every local run or in a pre-push/PR gate.
 
 ### Representative use cases
 
