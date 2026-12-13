@@ -639,6 +639,49 @@ checkArchitecture(
 );
 
 checkArchitecture(
+    'restricted-to: trait aliases preserve the implementation contract',
+    [
+        'src/TraitAlias.php:30 kaly/restricted-access: Fixture\TraitAlias\Document::sealInternal() cannot be used from Fixture\TraitAlias\Intruder. [Authorized caller: Fixture\TraitAlias\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/TraitAlias.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TraitAlias;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            trait DocumentOperations
+            {
+                #[RestrictedTo(Owner::class)]
+                public function seal(): void
+                {
+                }
+            }
+
+            final class Document
+            {
+                use DocumentOperations {
+                    seal as sealInternal;
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class Intruder
+            {
+                public function run(Document $document): void
+                {
+                    $document->sealInternal();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
     'restricted-to: traits are exact lexical callers',
     [
         'src/Traits.php:27 kaly/restricted-access: Fixture\TraitAccess\Document::seal() cannot be used from Fixture\TraitAccess\IntruderTrait. [Authorized caller: Fixture\TraitAccess\SealDocument]',
