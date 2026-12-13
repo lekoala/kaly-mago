@@ -259,9 +259,11 @@ only as an interface is not attributed to every possible implementation of that
 interface; select the interface itself to review those polymorphic access paths.
 
 Enforcement does not keep cross-run contract state; each analyzer run resolves
-the current metadata again. Inventory collection scans the final merged project
-analysis, so callers in unchanged files remain present after a partial source
-change. This complete merged-project strategy is deliberate and avoids stale
+the current metadata again. The integration corpus covers adding a restriction,
+removing an authorized caller, and changing an external restriction without
+touching the caller file, then compares warm diagnostics with a fresh analysis.
+Inventory collection scans the final merged project analysis, so callers in
+unchanged files remain present after a partial source change. This complete merged-project strategy is deliberate and avoids stale
 per-file inventory state. The extra traversal happens only when
 `inventoryReportPath` is configured.
 
@@ -269,11 +271,17 @@ per-file inventory state. The extra traversal happens only when
 
 Indicative local measurement, not a guarantee: on this project's PHP 8.4 /
 Mago 1.65.1 development VM, a synthetic warm workspace of 150 files and 8,850
-lines had median wall times of 0.284s without architectural analysis, 0.558s
-with `RestrictedTo` enforcement, and 0.925s when one inventory target was
-exported. The small workspace means process startup dominates and these numbers
-must not be extrapolated linearly. Enforcement uses Mago's targeted node hooks;
-the inventory scan is opt-in and its cost grows with project size and syntax
+lines had median wall times around 0.30s without architectural analysis, 0.59s
+with `RestrictedTo` enforcement, and 0.93s when one inventory target was
+exported. On the same workspace with no architectural declarations at all,
+enabling enforcement cost about 0.10s. The small workspace means process
+startup dominates, individual runs vary widely, and these numbers must not be
+extrapolated linearly.
+
+Enforcement uses Mago's targeted node hooks. A method-name prefilter was
+evaluated and rejected: trait aliases can expose a restricted implementation
+under another visible method name, so name-only filtering is unsound. The
+inventory scan is opt-in and its cost grows with project size and syntax
 volume. Measure the real consumer workspace before making the inventory part of
 a tight feedback loop.
 
