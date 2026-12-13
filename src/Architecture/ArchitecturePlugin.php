@@ -145,48 +145,76 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, BeforeAnal
 
     private function analyzeMethodCall(NodeAnalysisContext $context, SourceFile $source, Node $node): void
     {
-        $call = CallExpression::fromNode($source, $node);
-        $method = $call->getName($source);
-        if ($method === null) {
-            return;
-        }
-
-        $classes = $call->isStaticMethod()
-            ? $this->staticClassNames($context, $source, $call->callee)
-            : $this->objectNames($call->receiver === null ? null : $context->analysis->getExpressionType($call->receiver));
-
-        foreach ($classes as $class) {
-            $this->enforceRestrictions($context, $source, $node, $class, $method, false);
+        foreach ($this->methodCallTargets($context, $source, $context->analysis, $node) as $target) {
+            $this->enforceRestrictions($context, $source, $node, $target['class'], $target['method'], false);
         }
     }
 
     private function analyzeInstantiation(NodeAnalysisContext $context, SourceFile $source, Node $node): void
     {
-        foreach ($this->objectNames($context->analysis->getExpressionType($node)) as $class) {
-            $this->enforceRestrictions($context, $source, $node, $class, '__construct', false);
+        foreach ($this->instantiationTargets($context->analysis, $node) as $target) {
+            $this->enforceRestrictions($context, $source, $node, $target['class'], $target['method'], false);
         }
     }
 
     private function analyzePartialApplication(NodeAnalysisContext $context, SourceFile $source, Node $node): void
     {
+        foreach ($this->partialApplicationTargets($context, $source, $context->analysis, $node) as $target) {
+            $this->enforceRestrictions($context, $source, $node, $target['class'], $target['method'], true);
+        }
+    }
+
+    /**
+     * @return list<array{class: string, method: string}>
+     */
+    private function methodCallTargets(LifecycleContext $context, SourceFile $source, FileAnalysis $analysis, Node $node): array
+    {
+        $call = CallExpression::fromNode($source, $node);
+        $method = $call->getName($source);
+        if ($method === null) {
+            return [];
+        }
+
+        $classes = $call->isStaticMethod()
+            ? $this->staticClassNames($context, $source, $call->callee)
+            : $this->objectNames($call->receiver === null ? null : $analysis->getExpressionType($call->receiver));
+
+        return array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
+    }
+
+    /**
+     * @return list<array{class: string, method: string}>
+     */
+    private function instantiationTargets(FileAnalysis $analysis, Node $node): array
+    {
+        return array_map(static fn(string $class): array => [
+            'class' => $class,
+            'method' => '__construct',
+        ], $this->objectNames($analysis->getExpressionType($node)));
+    }
+
+    /**
+     * @return list<array{class: string, method: string}>
+     */
+    private function partialApplicationTargets(LifecycleContext $context, SourceFile $source, FileAnalysis $analysis, Node $node): array
+    {
         $children = $source->getChildren($node);
         $receiver = $children[0] ?? null;
         $member = $children[1] ?? null;
         if ($receiver === null || $member === null) {
-            return;
+            return [];
         }
 
         $method = $this->memberName($source, $member);
         if ($method === null) {
-            return;
+            return [];
         }
 
         $classes = $node->kind === NodeKind::StaticMethodPartialApplication
             ? $this->staticClassNames($context, $source, $receiver)
-            : $this->objectNames($context->analysis->getExpressionType($receiver));
-        foreach ($classes as $class) {
-            $this->enforceRestrictions($context, $source, $node, $class, $method, true);
-        }
+            : $this->objectNames($analysis->getExpressionType($receiver));
+
+        return array_map(static fn(string $class): array => ['class' => $class, 'method' => $method], $classes);
     }
 
     private function scanInventoryFile(AfterAnalysisContext $context, FileAnalysis $analysis): void
@@ -198,24 +226,22 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, BeforeAnal
                 || $node->kind === NodeKind::NullSafeMethodCall
                 || $node->kind === NodeKind::StaticMethodCall
             ) {
-                $call = CallExpression::fromNode($source, $node);
-                $method = $call->getName($source);
-                if ($method === null) {
-                    continue;
-                }
-
-                $classes = $call->isStaticMethod()
-                    ? $this->staticClassNames($context, $source, $call->callee)
-                    : $this->objectNames($call->receiver === null ? null : $analysis->getExpressionType($call->receiver));
-                foreach ($classes as $class) {
-                    $this->collectInventoryCall($context, $source, $node, $class, $method, $this->inventoryAccessKind($node));
+                foreach ($this->methodCallTargets($context, $source, $analysis, $node) as $target) {
+                    $this->collectInventoryCall(
+                        $context,
+                        $source,
+                        $node,
+                        $target['class'],
+                        $target['method'],
+                        $this->inventoryAccessKind($node),
+                    );
                 }
                 continue;
             }
 
             if ($node->kind === NodeKind::Instantiation) {
-                foreach ($this->objectNames($analysis->getExpressionType($node)) as $class) {
-                    $this->collectInventoryCall($context, $source, $node, $class, '__construct', 'constructor');
+                foreach ($this->instantiationTargets($analysis, $node) as $target) {
+                    $this->collectInventoryCall($context, $source, $node, $target['class'], $target['method'], 'constructor');
                 }
                 continue;
             }
@@ -224,21 +250,15 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, BeforeAnal
                 continue;
             }
 
-            $children = $source->getChildren($node);
-            $receiver = $children[0] ?? null;
-            $member = $children[1] ?? null;
-            if ($receiver === null || $member === null) {
-                continue;
-            }
-            $method = $this->memberName($source, $member);
-            if ($method === null) {
-                continue;
-            }
-            $classes = $node->kind === NodeKind::StaticMethodPartialApplication
-                ? $this->staticClassNames($context, $source, $receiver)
-                : $this->objectNames($analysis->getExpressionType($receiver));
-            foreach ($classes as $class) {
-                $this->collectInventoryCall($context, $source, $node, $class, $method, $this->inventoryAccessKind($node));
+            foreach ($this->partialApplicationTargets($context, $source, $analysis, $node) as $target) {
+                $this->collectInventoryCall(
+                    $context,
+                    $source,
+                    $node,
+                    $target['class'],
+                    $target['method'],
+                    $this->inventoryAccessKind($node),
+                );
             }
         }
     }
