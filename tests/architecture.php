@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require dirname(__DIR__) . '/vendor/autoload.php';
+
 /**
  * Behaviour corpus for the architectural analyzer.
  *
@@ -140,6 +142,22 @@ function checkArchitecture(string $name, array $expected, array $actual): void
     echo "FAILED  {$name}\n";
     echo "Expected:\n  " . implode("\n  ", $expected) . "\n";
     echo "Actual:\n  " . implode("\n  ", $actual) . "\n";
+}
+
+function checkBuildTimeOnlyRejection(string $name, callable $factory): void
+{
+    global $failures;
+
+    try {
+        $factory();
+    } catch (InvalidArgumentException) {
+        echo "PASSED  {$name}\n";
+
+        return;
+    }
+
+    $failures++;
+    echo "FAILED  {$name}: invalid configuration was accepted\n";
 }
 
 $defaultExtension = 'Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: true)';
@@ -2614,6 +2632,384 @@ checkArchitecture(
             }
             PHP,
     ]),
+);
+
+$buildTimePolicy = <<<'PHP'
+    Kaly\Mago\KalyExtension::create(
+        analyzerPlugins: [],
+        architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
+            buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(
+                methods: [
+                    [Fixture\BuildTime\RouteProvider::class, 'getRoutes'],
+                    [Fixture\BuildTime\BaseScanner::class, 'scan'],
+                    [Fixture\BuildTime\StaticScanner::class, 'scan'],
+                ],
+                allowedDirectories: ['src/Infrastructure/CacheWarmer', 'tests'],
+                allowedFiles: ['src/Build/compile.php'],
+            ),
+        ),
+    )
+    PHP;
+
+checkBuildTimeOnlyRejection(
+    'build-time-only: an empty method list is rejected',
+    static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: []),
+);
+checkBuildTimeOnlyRejection(
+    'build-time-only: malformed method targets are rejected',
+    static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: ['Fixture\\BuildTime\\RouteProvider']),
+);
+checkBuildTimeOnlyRejection(
+    'build-time-only: wildcard method targets are rejected',
+    static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: [['Fixture\\BuildTime\\RouteProvider', '*']]),
+);
+checkBuildTimeOnlyRejection(
+    'build-time-only: non-string method targets are rejected',
+    static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: [['Fixture\\BuildTime\\RouteProvider', 42]]),
+);
+checkBuildTimeOnlyRejection(
+    'build-time-only: empty path exemptions are rejected',
+    static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: [
+        [Fixture\BuildTime\RouteProvider::class, 'getRoutes'],
+    ], allowedDirectories: ['']),
+);
+
+$buildTimeDeclarations = [
+    'src/Routing.php' => <<<'PHP'
+        <?php
+
+        namespace Fixture\BuildTime;
+
+        interface RouteProvider
+        {
+            public function getRoutes(): array;
+        }
+
+        final class Router implements RouteProvider
+        {
+            public function getRoutes(): array
+            {
+                return [];
+            }
+        }
+
+        interface ExtendedRouteProvider extends RouteProvider
+        {
+        }
+
+        final class IndirectRouter implements ExtendedRouteProvider
+        {
+            public function getRoutes(): array
+            {
+                return [];
+            }
+        }
+
+        interface OtherProvider
+        {
+            public function getRoutes(): array;
+        }
+
+        final class OtherRouter implements OtherProvider
+        {
+            public function getRoutes(): array
+            {
+                return [];
+            }
+        }
+
+        class BaseScanner
+        {
+            public function scan(): array
+            {
+                return [];
+            }
+        }
+
+        final class ChildScanner extends BaseScanner
+        {
+        }
+
+        final class StaticScanner
+        {
+            public static function scan(): array
+            {
+                return [];
+            }
+        }
+        PHP,
+];
+
+checkArchitecture(
+    'build-time-only: resolved instance, null-safe, inherited and static calls are reported',
+    [
+        'src/Runtime/Aliased.php:10 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Aliased.php:11 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Use.php:14 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Use.php:15 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Use.php:16 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Use.php:17 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Use.php:18 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Use.php:19 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Use.php:20 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+    ],
+    analyzeArchitecture(
+        $buildTimePolicy,
+        $buildTimeDeclarations
+        + [
+            'src/Runtime/Use.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\BuildTime\Runtime;
+
+                use Fixture\BuildTime\BaseScanner;
+                use Fixture\BuildTime\ChildScanner;
+                use Fixture\BuildTime\OtherProvider;
+                use Fixture\BuildTime\RouteProvider;
+                use Fixture\BuildTime\Router;
+                use Fixture\BuildTime\StaticScanner;
+
+                function run(RouteProvider $provider, ?RouteProvider $nullableProvider, Router $router, OtherProvider $other, string $method): void
+                {
+                    $provider->getRoutes();
+                    $nullableProvider?->getRoutes();
+                    $router->getRoutes();
+                    $provider->GETROUTES();
+                    (new ChildScanner())->scan();
+                    (new BaseScanner())->scan();
+                    StaticScanner::scan();
+                    $other->getRoutes();
+                    $provider->{$method}();
+                    $provider->getRoutes(...);
+                }
+                PHP,
+            'src/Runtime/Aliased.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\BuildTime\Runtime;
+
+                use Fixture\BuildTime\Router as AliasedRouter;
+                use Fixture\BuildTime\StaticScanner as AliasedStaticScanner;
+
+                function runAliased(AliasedRouter $router): void
+                {
+                    $router->getRoutes();
+                    AliasedStaticScanner::scan();
+                }
+                PHP,
+        ],
+    ),
+);
+
+checkArchitecture(
+    'build-time-only: leading fully qualified class separators are normalized',
+    [
+        'src/Runtime/LeadingSeparator.php:5 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+    ],
+    analyzeArchitecture(<<<'PHP'
+        Kaly\Mago\KalyExtension::create(
+            analyzerPlugins: [],
+            architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
+                buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(
+                    methods: [['\\Fixture\\BuildTime\\StaticScanner', 'scan']],
+                ),
+            ),
+        )
+        PHP, $buildTimeDeclarations
+    + [
+        'src/Runtime/LeadingSeparator.php' => <<<'PHP'
+            <?php
+
+            use Fixture\BuildTime\StaticScanner;
+
+            StaticScanner::scan();
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'build-time-only: union, indirect, parent and overlapping targets resolve without duplicates',
+    [
+        'src/Runtime/ParentCall.php:11 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Resolution.php:13 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Resolution.php:18 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Resolution.php:19 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Resolution.php:24 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+    ],
+    analyzeArchitecture(<<<'PHP'
+        Kaly\Mago\KalyExtension::create(
+            analyzerPlugins: [],
+            architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
+                buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: [
+                    [Fixture\BuildTime\RouteProvider::class, 'getRoutes'],
+                    [Fixture\BuildTime\Router::class, 'getRoutes'],
+                    [Fixture\BuildTime\BaseScanner::class, 'scan'],
+                ]),
+            ),
+        )
+        PHP, $buildTimeDeclarations
+    + [
+        'src/Runtime/Resolution.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\BuildTime\Runtime;
+
+            use Fixture\BuildTime\ExtendedRouteProvider;
+            use Fixture\BuildTime\IndirectRouter;
+            use Fixture\BuildTime\OtherRouter;
+            use Fixture\BuildTime\RouteProvider;
+            use Fixture\BuildTime\Router;
+
+            function unionReceiver(RouteProvider|OtherRouter $provider): void
+            {
+                $provider->getRoutes();
+            }
+
+            function indirectReceivers(ExtendedRouteProvider $extended, IndirectRouter $indirect): void
+            {
+                $extended->getRoutes();
+                $indirect->getRoutes();
+            }
+
+            function duplicate(Router $router): void
+            {
+                $router->getRoutes();
+            }
+            PHP,
+        'src/Runtime/ParentCall.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\BuildTime\Runtime;
+
+            use Fixture\BuildTime\BaseScanner;
+
+            final class ParentCallingScanner extends BaseScanner
+            {
+                public function scanParent(): array
+                {
+                    return parent::scan();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'build-time-only: file and directory exceptions are anchored at the workspace root',
+    [
+        'src/Build/other.php:5 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Module/tests/Use.php:5 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Nested/Infrastructure/CacheWarmer/warm.php:5 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+    ],
+    analyzeArchitecture(
+        $buildTimePolicy,
+        $buildTimeDeclarations
+        + [
+            'src/Infrastructure/CacheWarmer/warm.php' => <<<'PHP'
+                <?php
+
+                use Fixture\BuildTime\StaticScanner;
+
+                StaticScanner::scan();
+                PHP,
+            'src/Infrastructure/CacheWarmer/Nested/warm.php' => <<<'PHP'
+                <?php
+
+                use Fixture\BuildTime\StaticScanner;
+
+                StaticScanner::scan();
+                PHP,
+            'src/Nested/Infrastructure/CacheWarmer/warm.php' => <<<'PHP'
+                <?php
+
+                use Fixture\BuildTime\StaticScanner;
+
+                StaticScanner::scan();
+                PHP,
+            'src/Module/tests/Use.php' => <<<'PHP'
+                <?php
+
+                use Fixture\BuildTime\StaticScanner;
+
+                StaticScanner::scan();
+                PHP,
+            'tests/Runtime/Use.php' => <<<'PHP'
+                <?php
+
+                use Fixture\BuildTime\StaticScanner;
+
+                StaticScanner::scan();
+                PHP,
+            'src/Build/compile.php' => <<<'PHP'
+                <?php
+
+                use Fixture\BuildTime\StaticScanner;
+
+                StaticScanner::scan();
+                PHP,
+            'src/Build/other.php' => <<<'PHP'
+                <?php
+
+                use Fixture\BuildTime\StaticScanner;
+
+                StaticScanner::scan();
+                PHP,
+        ],
+    ),
+);
+
+checkArchitecture(
+    'build-time-only: receiver-specific inherited targets do not widen to the parent',
+    [
+        'src/Runtime/ReceiverSpecific.php:10 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+    ],
+    analyzeArchitecture(<<<'PHP'
+        Kaly\Mago\KalyExtension::create(
+            analyzerPlugins: [],
+            architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
+                buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(
+                    methods: [[Fixture\BuildTime\ChildScanner::class, 'scan']],
+                ),
+            ),
+        )
+        PHP, $buildTimeDeclarations
+    + [
+        'src/Runtime/ReceiverSpecific.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\BuildTime\Runtime;
+
+            use Fixture\BuildTime\BaseScanner;
+            use Fixture\BuildTime\ChildScanner;
+
+            function scan(BaseScanner $base): void
+            {
+                (new ChildScanner())->scan();
+                $base->scan();
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'build-time-only: unknown configured targets are diagnosed',
+    [
+        'src/Routing.php:1 kaly/invalid-build-time-only-target: Build-time-only target `Fixture\BuildTime\MissingRouter::getRoutes` names an unknown class-like.',
+        'src/Routing.php:1 kaly/invalid-build-time-only-target: Build-time-only target `Fixture\BuildTime\RouteProvider::missing` names an unknown method.',
+    ],
+    analyzeArchitecture(<<<'PHP'
+        Kaly\Mago\KalyExtension::create(
+            analyzerPlugins: [],
+            architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
+                buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(
+                    methods: [
+                        [Fixture\BuildTime\MissingRouter::class, 'getRoutes'],
+                        [Fixture\BuildTime\RouteProvider::class, 'missing'],
+                    ],
+                ),
+            ),
+        )
+        PHP, $buildTimeDeclarations),
 );
 
 if ($failures > 0) {

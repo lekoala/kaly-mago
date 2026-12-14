@@ -26,6 +26,8 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
 {
     private readonly RestrictionResolver $restrictionResolver;
 
+    private readonly ?BuildTimeOnlyEnforcer $buildTimeOnlyEnforcer;
+
     private readonly InventoryReporter $inventoryReporter;
 
     private readonly TestOnlyResolver $testOnlyResolver;
@@ -36,6 +38,7 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
 
     public function __construct(ArchitecturePolicy $policy = new ArchitecturePolicy())
     {
+        $this->buildTimeOnlyEnforcer = $policy->buildTimeOnly === null ? null : new BuildTimeOnlyEnforcer($policy->buildTimeOnly);
         $this->restrictionResolver = new RestrictionResolver($policy->restrictedCalls);
         $this->inventoryReporter = new InventoryReporter($policy, $this->restrictionResolver);
         $this->testOnlyResolver = new TestOnlyResolver($this->restrictionResolver);
@@ -52,6 +55,9 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
     public function register(PluginRegistry $registry): void
     {
         $registry->registerInitializationHook($this);
+        if ($this->buildTimeOnlyEnforcer !== null) {
+            $registry->registerMethodCallAnalysisHook($this->buildTimeOnlyEnforcer);
+        }
         $registry->registerAfterAnalysisHook($this);
     }
 
@@ -90,6 +96,7 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
         foreach ($resolved['invalid'] as $invalid) {
             $this->reportInvalidContract($context, $invalid->message, $invalid->location);
         }
+        $this->buildTimeOnlyEnforcer?->validateTargets($context, $configurationLocation);
 
         $this->enforceRestrictions($context, $resolved['targets'], $configurationLocation);
         $this->testOnlyEnforcer->enforce($context, $this->testOnlyResolver->resolve($context->codebase), $configurationLocation);

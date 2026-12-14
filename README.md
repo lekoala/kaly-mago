@@ -73,6 +73,7 @@ in a pull request or in CI.
 | `#[RestrictedTo]` | Exact class-like callers allowed to reference a method, constructor or static method |
 | `#[TestOnly]` | Methods, functions and class-likes restricted to authorized test source categories |
 | `#[Sealed]` | A strict allowlist of direct implementers or subclasses, narrower than native `@sealed` semantics |
+| `BuildTimeOnlyRule` | Explicit method calls restricted to compilation, warmup or other build-time source boundaries |
 
 Examples:
 
@@ -116,7 +117,10 @@ target cannot carry the attribute. `TestOnly` uses explicit source categories:
 categories are never inferred from file or class names, and test code receives
 no exemption from other contracts. `Sealed` does not replace native
 `@sealed`/`@inheritors` type semantics; prefer the native form when it already
-expresses the needed contract.
+expresses the needed contract. `BuildTimeOnlyRule` is consumer-owned policy for
+operations such as Symfony's `RouterInterface::getRouteCollection()`: the
+framework-specific example stays in configuration, while the enforced invariant
+remains framework-independent.
 
 The complete semantics, composition rules, inventory format, supported
 reference kinds and limitations live in

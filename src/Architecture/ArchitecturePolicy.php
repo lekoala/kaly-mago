@@ -25,12 +25,16 @@ final class ArchitecturePolicy
     /** @var list<string> */
     public readonly array $testSourceCategories;
 
+    public readonly ?BuildTimeOnlyRule $buildTimeOnly;
+
     /**
      * @param list<RestrictedCall> $restrictedCalls External method restrictions owned by the consuming application
      * @param list<InventoryTarget> $inventoryTargets Explicitly selected methods included in the reference inventory
      * @param non-empty-string|null $inventoryReportPath JSON inventory destination, relative to the analyzed workspace when not absolute
      * @param array<string, list<string>> $sourceCategories Ordered source category names mapped to relative path prefixes or glob patterns; the first match wins
      * @param list<string> $testSourceCategories Source category names explicitly authorized to use TestOnly symbols
+     * @param BuildTimeOnlyRule|null $buildTimeOnly Explicit method calls reserved for build-time phases
+     * @mago-expect lint:excessive-parameter-list — this object is the architecture configuration boundary.
      * @mago-expect analysis:impossible-condition — array-shape validation guards runtime consumers.
      * @mago-expect analysis:docblock-type-contradiction — array-shape validation guards runtime consumers.
      * @mago-expect analysis:redundant-condition-given-docblock-type — array-shape validation guards runtime consumers.
@@ -41,6 +45,7 @@ final class ArchitecturePolicy
         ?string $inventoryReportPath = null,
         array $sourceCategories = [],
         array $testSourceCategories = [],
+        ?BuildTimeOnlyRule $buildTimeOnly = null,
     ) {
         foreach ($restrictedCalls as $restrictedCall) {
             if (!$restrictedCall instanceof RestrictedCall) {
@@ -62,5 +67,6 @@ final class ArchitecturePolicy
         $this->inventoryReportPath = $inventoryReportPath;
         $this->sourceCategories = $sourceCategories;
         $this->testSourceCategories = array_values(array_unique($testSourceCategories));
+        $this->buildTimeOnly = $buildTimeOnly;
     }
 }

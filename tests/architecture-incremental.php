@@ -340,6 +340,31 @@ try {
     writeIncrementalWorker($workspace, $allowedExternal);
     assertIncrementalIssues('Changing external restrictions must affect unchanged callers', [], runIncrementalAnalysis($workspace));
 
+    $buildTimeAct = 'Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(buildTimeOnly: new Kaly\\Mago\\Architecture\\BuildTimeOnlyRule(methods: [[Fixture\\Incremental\\Target::class, "act"]])))';
+    writeIncrementalWorker($workspace, $buildTimeAct);
+    assertIncrementalIssues(
+        'Adding a build-time-only configuration must affect unchanged callers',
+        [
+            'src/Caller.php:13 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        ],
+        runIncrementalAnalysis($workspace),
+    );
+
+    $buildTimeAllowed = 'Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(buildTimeOnly: new Kaly\\Mago\\Architecture\\BuildTimeOnlyRule(methods: [[Fixture\\Incremental\\Target::class, "act"]], allowedDirectories: ["src"])))';
+    writeIncrementalWorker($workspace, $buildTimeAllowed);
+    assertIncrementalIssues(
+        'Changing build-time-only path exemptions must affect unchanged callers',
+        [],
+        runIncrementalAnalysis($workspace),
+    );
+
+    writeIncrementalWorker($workspace, $attributeExtension);
+    assertIncrementalIssues(
+        'Removing the build-time-only configuration must affect unchanged callers',
+        [],
+        runIncrementalAnalysis($workspace),
+    );
+
     writeIncrementalTarget($workspace, '#[\\Kaly\\Mago\\Attribute\\TestOnly]');
     $testOnly = runIncrementalAnalysis($workspace);
     assertIncrementalIssues(

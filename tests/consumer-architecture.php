@@ -218,7 +218,7 @@ try {
         "<?php\nrequire "
         . var_export($workspace . '/vendor/autoload.php', true)
         . ";\n"
-        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(restrictedCalls: [new Kaly\\Mago\\Architecture\\RestrictedCall([Acme\\ExternalLib\\Gateway::class, 'send'], [ArchitecturalConsumer\\Owner::class])]))))->run();\n",
+        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(restrictedCalls: [new Kaly\\Mago\\Architecture\\RestrictedCall([Acme\\ExternalLib\\Gateway::class, 'send'], [ArchitecturalConsumer\\Owner::class])], buildTimeOnly: new Kaly\\Mago\\Architecture\\BuildTimeOnlyRule(methods: [[Acme\\ExternalLib\\Gateway::class, 'send']])))))->run();\n",
     );
     $vendorAnalysis = proc_open(
         [PHP_BINARY, $workspace . '/vendor/bin/mago', '--workspace', $workspace, 'analyze', '--reporting-format', 'json'],
@@ -241,6 +241,11 @@ try {
         $vendorStatus !== 1
         || !in_array(
             'Acme\\ExternalLib\\Gateway::send() cannot be referenced from ArchitecturalConsumer\\Reporter::run().',
+            $vendorMessages,
+            true,
+        )
+        || !in_array(
+            'This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
             $vendorMessages,
             true,
         )
