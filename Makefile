@@ -2,7 +2,7 @@ PHP ?= php
 COMPOSER_BIN ?= composer
 MAGO ?= vendor/bin/mago
 
-.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-native-probes test-native-probes-reference test-consumer test-consumer-rules test-consumer-architecture format format-check lint
+.PHONY: help install update check test test-suite test-rules test-assertions test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-native-probes test-native-probes-reference test-consumer test-consumer-rules test-consumer-architecture format format-check lint
 
 help:
 	@echo make install                       Install Composer dependencies
@@ -11,6 +11,7 @@ help:
 	@echo make test                          Run the full validation gate
 	@echo make test-suite                    Run the local analysis corpora
 	@echo make test-rules                    Run only the rule corpus
+	@echo make test-assertions               Run only the assertion analyzer corpus
 	@echo make test-architecture             Run only the architecture corpus
 	@echo make test-architecture-incremental Run the incremental architecture corpus
 	@echo make test-source-categories        Run only the source category corpus
@@ -36,6 +37,7 @@ test: check test-suite test-consumer test-consumer-rules test-consumer-architect
 test-suite:
 	$(PHP) tests/run.php
 	$(PHP) tests/rules.php
+	$(PHP) tests/assertions.php
 	$(PHP) tests/architecture.php
 	$(PHP) tests/architecture-incremental.php
 	$(PHP) tests/source-categories.php
@@ -45,6 +47,9 @@ test-suite:
 
 test-rules:
 	$(PHP) tests/rules.php
+
+test-assertions:
+	$(PHP) tests/assertions.php
 
 test-architecture:
 	$(PHP) tests/architecture.php

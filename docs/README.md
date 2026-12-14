@@ -13,6 +13,8 @@
   boundaries.
 - [Analyze kaly-tpl views](kaly-tpl.md) — `.phtml` setup, managed PHPDoc and
   escaping analysis.
+- [Redundant assertion analysis](assertion-analysis.md) — independent PHPUnit
+  and kaly-tests analyzer plugins, chain semantics and runtime-contract limits.
 
 ## Native capabilities
 
