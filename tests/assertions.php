@@ -213,6 +213,17 @@ $phpUnitFiles = [
             }
         }
 
+        final class PrivateCallbackOwner
+        {
+            private function hidden(): void {}
+
+            /** @return callable */
+            public function callback(): callable
+            {
+                return [$this, 'hidden'];
+            }
+        }
+
         abstract class ProjectTestCase extends TestCase {}
 
         final class PhpUnitAssertionsTest extends ProjectTestCase
@@ -225,7 +236,7 @@ $phpUnitFiles = [
                 bool $bool,
                 array $array,
                 object $object,
-                callable $callable,
+                \Closure $closure,
                 iterable $iterable,
                 \DateTimeImmutable $date,
                 \ArrayObject $arrayObject,
@@ -233,12 +244,12 @@ $phpUnitFiles = [
                 $resource,
             ): void {
                 self::assertIsString($string);
-                static::assertIsInt($int);
+                static::assertisint($int);
                 $this->assertIsFloat($float);
                 Assert::assertIsBool($bool);
                 PHPUnitAssert::assertIsArray($array);
                 \PHPUnit\Framework\Assert::assertIsObject($object);
-                self::assertIsCallable($callable);
+                self::assertIsCallable($closure);
                 self::assertIsIterable($iterable);
                 self::assertIsResource($resource);
                 self::assertNull(null);
@@ -255,6 +266,7 @@ $phpUnitFiles = [
                 string|int $union,
                 object $object,
                 \DateTimeInterface $dateInterface,
+                callable $callable,
             ): void {
                 self::assertIsString($mixed);
                 self::assertIsString($nullable);
@@ -264,6 +276,8 @@ $phpUnitFiles = [
                 self::assertInstanceOf(\DateTimeImmutable::class, $object);
                 self::assertInstanceOf(\DateTimeImmutable::class, $dateInterface);
                 self::assertNotInstanceOf(\DateTimeInterface::class, $dateInterface);
+                self::assertIsCallable($callable);
+                self::assertIsCallable((new PrivateCallbackOwner())->callback());
             }
 
             public function namedArguments(string $string): void
@@ -297,23 +311,23 @@ $phpUnitFiles = [
 checkAssertions(
     'phpunit: redundant type assertions use native semantic types',
     [
-        'phpunit-cases.php:39 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsString()` is redundant because the value is already a string.',
-        'phpunit-cases.php:40 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsInt()` is redundant because the value is already an int.',
-        'phpunit-cases.php:41 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsFloat()` is redundant because the value is already a float.',
-        'phpunit-cases.php:42 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsBool()` is redundant because the value is already a bool.',
-        'phpunit-cases.php:43 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsArray()` is redundant because the value is already an array.',
-        'phpunit-cases.php:44 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsObject()` is redundant because the value is already an object.',
-        'phpunit-cases.php:45 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsCallable()` is redundant because the value is already callable.',
-        'phpunit-cases.php:46 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsIterable()` is redundant because the value is already iterable.',
-        'phpunit-cases.php:47 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsResource()` is redundant because the value is already a resource.',
-        'phpunit-cases.php:48 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertNull()` is redundant because the value is already null.',
-        'phpunit-cases.php:49 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertNotNull()` is redundant because the value cannot be null.',
-        'phpunit-cases.php:50 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertInstanceOf()` is redundant because the value is already an instance of `DateTimeImmutable`.',
-        'phpunit-cases.php:51 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertNotInstanceOf()` is redundant because the value cannot be an instance of `DateTimeImmutable`.',
-        'phpunit-cases.php:52 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsIterable()` is redundant because the value is already iterable.',
-        'phpunit-cases.php:53 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsObject()` is redundant because the value is already an object.',
-        'phpunit-cases.php:75 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsString()` is redundant because the value is already a string.',
-        'phpunit-cases.php:76 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertInstanceOf()` is redundant because the value is already an instance of `DateTimeImmutable`.',
+        'phpunit-cases.php:50 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsString()` is redundant because the value is already a string.',
+        'phpunit-cases.php:51 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsInt()` is redundant because the value is already an int.',
+        'phpunit-cases.php:52 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsFloat()` is redundant because the value is already a float.',
+        'phpunit-cases.php:53 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsBool()` is redundant because the value is already a bool.',
+        'phpunit-cases.php:54 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsArray()` is redundant because the value is already an array.',
+        'phpunit-cases.php:55 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsObject()` is redundant because the value is already an object.',
+        'phpunit-cases.php:56 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsCallable()` is redundant because the value is already callable.',
+        'phpunit-cases.php:57 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsIterable()` is redundant because the value is already iterable.',
+        'phpunit-cases.php:58 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsResource()` is redundant because the value is already a resource.',
+        'phpunit-cases.php:59 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertNull()` is redundant because the value is already null.',
+        'phpunit-cases.php:60 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertNotNull()` is redundant because the value cannot be null.',
+        'phpunit-cases.php:61 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertInstanceOf()` is redundant because the value is already an instance of `DateTimeImmutable`.',
+        'phpunit-cases.php:62 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertNotInstanceOf()` is redundant because the value cannot be an instance of `DateTimeImmutable`.',
+        'phpunit-cases.php:63 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsIterable()` is redundant because the value is already iterable.',
+        'phpunit-cases.php:64 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsObject()` is redundant because the value is already an object.',
+        'phpunit-cases.php:89 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsString()` is redundant because the value is already a string.',
+        'phpunit-cases.php:90 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertInstanceOf()` is redundant because the value is already an instance of `DateTimeImmutable`.',
     ],
     analyzeAssertions($phpUnitFiles, [$phpUnitPlugin], 'kaly/phpunit/'),
 );
@@ -337,6 +351,12 @@ $kalyCases = <<<'PHP'
         }
     }
 
+    interface FirstContract {}
+
+    class BaseFixture {}
+
+    class OtherFixture {}
+
     final class KalyExpectationCases
     {
         public function direct(
@@ -348,7 +368,7 @@ $kalyCases = <<<'PHP'
             string|int $union,
             object $object,
         ): void {
-            expect($string)->toBeString();
+            expect($string)->TOBESTRING();
             expect($mixed)->toBeString();
             expect($nullable)->toBeString();
             expect($union)->toBeString();
@@ -357,13 +377,13 @@ $kalyCases = <<<'PHP'
             expect(new \DateTimeImmutable())->toBeInstanceOf(\DateTimeImmutable::class);
             expect($object)->toBeInstanceOf(\DateTimeImmutable::class);
             expectThat($int)->toBeInt();
-            \Kaly\Tests\expect($bool)->toBeBool();
+            \Kaly\Tests\EXPECT($bool)->toBeBool();
         }
 
         public function chains(string $string, mixed $mixed): void
         {
             expect($string)->toContain('x')->toBeString();
-            expect($mixed)->toBeString()->toBeString();
+            expect($mixed)->TOBESTRING()->toBeString();
             expect($mixed)->notToBeNull()->notToBeNull();
             expect($string)->toBeInt()->toBeString();
             expect($string)->toBeString()->toBeInt();
@@ -379,6 +399,12 @@ $kalyCases = <<<'PHP'
         {
             /** @mago-expect analysis:kaly/kaly-tests/redundant-assertion — validates an untrusted runtime boundary. */
             expect($contract->value())->toBeString();
+        }
+
+        public function impossibleInstanceChain(BaseFixture $base): void
+        {
+            expect($base)->toBeInstanceOf(FirstContract::class)->toBeInstanceOf(OtherFixture::class)->toBeInstanceOf(OtherFixture::class);
+            expect($base)->toBeInstanceOf(OtherFixture::class)->toBeString()->toBeString();
         }
     }
     PHP;
@@ -540,16 +566,16 @@ $kalyGenericStub = <<<'PHP'
 checkAssertions(
     'kaly-tests: the current non-generic expectation API is analyzed through the public chain',
     [
-        'kaly-cases.php:30 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
-        'kaly-cases.php:34 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeNull()` is redundant because the expected value is already null.',
-        'kaly-cases.php:35 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
-        'kaly-cases.php:36 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeInstanceOf()` is redundant because the expected value is already an instance of `DateTimeImmutable`.',
-        'kaly-cases.php:38 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeInt()` is redundant because the expected value is already an int.',
-        'kaly-cases.php:39 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeBool()` is redundant because the expected value is already a bool.',
-        'kaly-cases.php:44 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
-        'kaly-cases.php:45 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
-        'kaly-cases.php:46 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
-        'kaly-cases.php:48 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:36 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:40 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeNull()` is redundant because the expected value is already null.',
+        'kaly-cases.php:41 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
+        'kaly-cases.php:42 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeInstanceOf()` is redundant because the expected value is already an instance of `DateTimeImmutable`.',
+        'kaly-cases.php:44 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeInt()` is redundant because the expected value is already an int.',
+        'kaly-cases.php:45 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeBool()` is redundant because the expected value is already a bool.',
+        'kaly-cases.php:50 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:51 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:52 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
+        'kaly-cases.php:54 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
     ],
     analyzeAssertions(
         [
@@ -565,17 +591,17 @@ checkAssertions(
 checkAssertions(
     'kaly-tests: generic receiver metadata supports expectation variables',
     [
-        'kaly-cases.php:30 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
-        'kaly-cases.php:34 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeNull()` is redundant because the expected value is already null.',
-        'kaly-cases.php:35 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
-        'kaly-cases.php:36 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeInstanceOf()` is redundant because the expected value is already an instance of `DateTimeImmutable`.',
-        'kaly-cases.php:38 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeInt()` is redundant because the expected value is already an int.',
-        'kaly-cases.php:39 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeBool()` is redundant because the expected value is already a bool.',
-        'kaly-cases.php:44 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
-        'kaly-cases.php:45 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
-        'kaly-cases.php:46 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
-        'kaly-cases.php:48 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:36 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:40 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeNull()` is redundant because the expected value is already null.',
+        'kaly-cases.php:41 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
+        'kaly-cases.php:42 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeInstanceOf()` is redundant because the expected value is already an instance of `DateTimeImmutable`.',
+        'kaly-cases.php:44 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeInt()` is redundant because the expected value is already an int.',
+        'kaly-cases.php:45 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeBool()` is redundant because the expected value is already a bool.',
+        'kaly-cases.php:50 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:51 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:52 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
         'kaly-cases.php:54 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:60 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
     ],
     analyzeAssertions(
         [

@@ -12,12 +12,8 @@ use Mago\Sdk\Analyzer\Plugin;
 use Mago\Sdk\Analyzer\PluginDefinition;
 use Mago\Sdk\Analyzer\PluginRegistry;
 use Mago\Sdk\Analyzer\Type;
-use Mago\Sdk\Analyzer\Type\CallableType;
 use Mago\Sdk\Analyzer\Type\IterableType;
 use Mago\Sdk\Analyzer\Type\ResourceType;
-use Mago\Sdk\Analyzer\Type\ScalarType;
-use Mago\Sdk\Analyzer\Type\ScalarTypeKind;
-use Mago\Sdk\Analyzer\Type\StringType;
 use Mago\Sdk\Reporting\Issue;
 use Mago\Sdk\Reporting\Level;
 use Mago\Sdk\Syntax\CallArgument;
@@ -97,6 +93,7 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
         if ($method === null) {
             return;
         }
+        $method = $this->canonicalMethod($method);
 
         if (in_array($method, self::INSTANCE_ASSERTIONS, true)) {
             $this->analyzeInstanceAssertion($context, $call, $method);
@@ -125,7 +122,7 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
         }
 
         $redundant = $method === 'assertIsCallable'
-            ? $this->isDefinitelyCallable($actualType)
+            ? $context->types->isContainedBy($actualType, Type::namedObject('Closure'))
             : $context->types->isContainedBy($actualType, $this->targetType($method));
         if ($redundant) {
             $this->report($context, $actual, $method, 'the value is already ' . $this->targetDescription($method));
@@ -200,25 +197,15 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
         };
     }
 
-    private function isDefinitelyCallable(Type $type): bool
+    private function canonicalMethod(string $method): string
     {
-        foreach ($type->atomicTypes as $atomicType) {
-            if ($atomicType instanceof CallableType) {
-                continue;
+        foreach ([...self::TYPE_ASSERTIONS, 'assertNotNull', ...self::INSTANCE_ASSERTIONS] as $supportedMethod) {
+            if (strcasecmp($method, $supportedMethod) === 0) {
+                return $supportedMethod;
             }
-            if (
-                $atomicType instanceof ScalarType
-                && $atomicType->kind === ScalarTypeKind::String
-                && $atomicType->refinement instanceof StringType
-                && $atomicType->refinement->callable
-            ) {
-                continue;
-            }
-
-            return false;
         }
 
-        return $type->atomicTypes !== [];
+        return $method;
     }
 
     private function report(NodeAnalysisContext $context, CallArgument $actual, string $method, string $reason): void

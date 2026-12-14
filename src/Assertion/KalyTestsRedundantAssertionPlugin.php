@@ -126,6 +126,7 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
         if ($method === null || $call->receiver === null) {
             return;
         }
+        $method = $this->canonicalMethod($method);
 
         $chain = $this->chainFacts($context, $call->receiver);
         $actualType = $this->genericActualType($context->receiverType);
@@ -136,7 +137,7 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
             return;
         }
 
-        [$actualType, $nullExcluded, $reachable] = $this->applyEarlierChainLinks($context, $actualType, $chain['links']);
+        [$actualType, $nullExcluded, $objectRequired, $reachable] = $this->applyEarlierChainLinks($context, $actualType, $chain['links']);
         if (!$reachable) {
             return;
         }
@@ -157,7 +158,7 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
             return;
         }
 
-        if ($method === 'toBeNull' && $nullExcluded) {
+        if ($objectRequired || $method === 'toBeNull' && $nullExcluded) {
             return;
         }
 
@@ -188,11 +189,12 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
     /**
      * @param list<array{method: string, target: Type|null}> $links
      *
-     * @return array{Type, bool, bool}
+     * @return array{Type, bool, bool, bool}
      */
     private function applyEarlierChainLinks(NodeAnalysisContext $context, Type $actualType, array $links): array
     {
         $nullExcluded = false;
+        $objectRequired = false;
         $reachable = true;
         foreach ($links as $link) {
             if (!$reachable) {
@@ -228,12 +230,21 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
                 $reachable = false;
                 continue;
             }
+            if ($method === 'toBeInstanceOf') {
+                $nullExcluded = true;
+                $objectRequired = true;
+                continue;
+            }
+            if ($objectRequired) {
+                $reachable = false;
+                continue;
+            }
 
             $actualType = $target;
             $nullExcluded = !$context->types->canBeIdentical($actualType, Type::null());
         }
 
-        return [$actualType, $nullExcluded, $reachable];
+        return [$actualType, $nullExcluded, $objectRequired, $reachable];
     }
 
     /**
@@ -265,7 +276,11 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
             }
 
             $method = $call->getName($context->source);
-            if ($method === null || !in_array($method, self::CHAIN_METHODS, true)) {
+            if ($method === null) {
+                break;
+            }
+            $method = $this->canonicalMethod($method);
+            if (!in_array($method, self::CHAIN_METHODS, true)) {
                 break;
             }
 
@@ -326,12 +341,12 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
     {
         $resolved = $source->getResolvedName($call->callee);
         if ($resolved !== null) {
-            return ltrim($resolved->name, '\\') === self::EXPECT_FUNCTION;
+            return strcasecmp(ltrim($resolved->name, '\\'), self::EXPECT_FUNCTION) === 0;
         }
 
         $name = $call->getName($source);
 
-        return $name !== null && ltrim($name, '\\') === self::EXPECT_FUNCTION;
+        return $name !== null && strcasecmp(ltrim($name, '\\'), self::EXPECT_FUNCTION) === 0;
     }
 
     private function isExpectationType(?Type $type): bool
@@ -343,6 +358,17 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
         $atomic = $type->atomicTypes[0];
 
         return $atomic instanceof NamedObjectType && $atomic->name === self::EXPECTATION_CLASS;
+    }
+
+    private function canonicalMethod(string $method): string
+    {
+        foreach (self::CHAIN_METHODS as $supportedMethod) {
+            if (strcasecmp($method, $supportedMethod) === 0) {
+                return $supportedMethod;
+            }
+        }
+
+        return $method;
     }
 
     private function isMixed(Type $type): bool

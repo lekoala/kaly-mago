@@ -75,9 +75,11 @@ declared by `PHPUnit\Framework\Assert`, including inherited calls through
 Mago:
 
 - `assertIsString`, `assertIsInt`, `assertIsFloat`, `assertIsBool`,
-  `assertIsArray`, `assertIsObject`, `assertIsCallable`, `assertIsIterable`,
-  `assertIsResource` and `assertNull` are redundant when Mago's argument type is
-  contained in the asserted type.
+  `assertIsArray`, `assertIsObject`, `assertIsIterable`, `assertIsResource` and
+  `assertNull` are redundant when Mago's argument type is contained in the
+  asserted type.
+- `assertIsCallable` is redundant only when the argument type is contained in
+  `Closure`.
 - `assertNotNull` is redundant when the argument type cannot be null.
 - `assertInstanceOf` is redundant when the argument type is contained in the
   literal class-string target.
@@ -86,9 +88,10 @@ Mago:
 
 Value-comparison assertions are outside the supported perimeter. Unresolved,
 `mixed`, union and partially overlapping types are meaningful and are not
-reported. `assertIsCallable` is conservative: it uses Mago's callable semantic
-atoms and does not yet prove every object shape with an `__invoke` method.
-Dynamic class names are not guessed.
+reported. A general `callable` or `callable-string` type is not sufficient for
+`assertIsCallable`: array and static-method callbacks can be visibility-sensitive
+across scopes, while PHPUnit evaluates `is_callable()` from its own scope.
+Invokable object shapes are not yet proved. Dynamic class names are not guessed.
 
 ## kaly-tests perimeter
 
@@ -121,7 +124,7 @@ a `toBeString()` method is outside the target perimeter.
 
 Chains are not treated like PHPUnit assertion sequences. kaly-tests methods
 operate on the same immutable expectation value and execute in order. A
-positive type expectation narrows the continuing chain, so the second
+positive scalar or null expectation narrows the continuing chain, so the second
 `toBeString()` here is redundant:
 
 ```php
@@ -131,8 +134,10 @@ expect($value)->toBeString()->toBeString();
 `notToBeNull()` is tracked as a negative fact, so a repeated `notToBeNull()`
 in the same continuing chain is redundant. When an earlier type expectation is
 impossible, later chain links are unreachable and are not reported as
-redundant. Nullable-union subtraction is not reconstructed locally, so some
-valid narrowing combinations remain intentionally unreported.
+redundant. Nullable-union subtraction and object intersections are not
+reconstructed locally. A partially overlapping `toBeInstanceOf()` therefore
+contributes only reachability, non-null and object-required chain facts, so
+some valid narrowing combinations remain intentionally unreported.
 
 Value, emptiness, containment, count, key, string-content, filesystem,
 comparison and exception expectations are outside the current perimeter. Other
@@ -173,8 +178,9 @@ contract validation, prefer not enabling the corresponding plugin.
 corpora cover positive and negative redundancy, mixed and unknown types,
 nullable and union types, intersection types, aliases, static and instance
 PHPUnit calls, inherited PHPUnit assertions, named arguments, unrelated
-homonyms, user-defined methods, chain narrowing, negation, impossible chain
-links, generic kaly-tests receivers, non-generic current API compatibility,
+homonyms, user-defined methods, assertion casing, visibility-sensitive callbacks,
+chain narrowing, negation, impossible chain links, impossible instance
+intersections, generic kaly-tests receivers, non-generic current API compatibility,
 warm-cache invalidation after a cross-file type change, independent activation
 and explicit suppression.
 
