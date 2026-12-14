@@ -39,10 +39,5 @@ jobs:
           tools: composer:v2
           coverage: none
 
-      - run: composer install --no-interaction --no-progress --prefer-dist
-      - run: vendor/bin/mago fmt --check src tests
-      - run: vendor/bin/mago lint --minimum-report-level warning src
-      - run: composer test
-      - run: composer test:consumer
-      - run: composer test:consumer-rules
-      - run: composer test:consumer-architecture
+      - run: make install
+      - run: make test

@@ -10,7 +10,7 @@ if ($di === false || !is_file($di . '/Definitions.php')) {
     throw new RuntimeException('Set KALY_DI_PATH to a kaly-di src directory that supports bind parameters');
 }
 if (!$consumer && !is_file($package . '/vendor/bin/mago')) {
-    throw new RuntimeException('Run composer install before running the binding corpus');
+    throw new RuntimeException('Run make install before running the binding corpus');
 }
 
 $fixture = __DIR__ . '/fixtures/Bindings.php';
@@ -18,6 +18,7 @@ $workspace = sys_get_temp_dir() . '/kaly-mago-' . bin2hex(random_bytes(8));
 mkdir($workspace, 0700);
 $config = $workspace . '/mago.toml';
 $mago = $workspace . '/vendor/bin/mago';
+$composer = getenv('COMPOSER_BIN') ?: 'composer';
 
 try {
     if ($consumer) {
@@ -38,7 +39,7 @@ try {
         ], JSON_THROW_ON_ERROR));
 
         $install = proc_open(
-            ['composer', 'install', '--no-interaction', '--no-progress', '--prefer-dist'],
+            [$composer, 'install', '--no-interaction', '--no-progress', '--prefer-dist'],
             [1 => STDOUT, 2 => STDERR],
             $pipes,
             $workspace,

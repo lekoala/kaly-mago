@@ -711,7 +711,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 ```
 
 ```toml
-version = "1.65"
+version = "1.66"
 php-version = "8.4"
 
 [source]
@@ -750,18 +750,23 @@ analyzes cleanly while remaining unescaped — that is what
 
 ## Development
 
-Run `composer install`, `composer test`, `composer test:consumer`,
-`composer test:consumer-rules` and `composer test:consumer-architecture`.
+Run `make install`, then `make test` for the full validation gate. Composer
+installs and updates dependencies but does not own the development task
+catalog; `make help` lists the available targets.
 
-`composer test` runs the binding, rule, architecture and inventory corpora. The
-rule and architecture corpora create throwaway Mago workspaces for every case
-and check exact diagnostics and locations. The inventory corpus also checks a
-deterministic reference-edge report and a partial source change.
+`make test-suite` runs the binding, rule, architecture and inventory corpora.
+The rule and architecture corpora create throwaway Mago workspaces for every
+case and check exact diagnostics and locations. The inventory corpus also
+checks a deterministic reference-edge report and a partial source change.
+Focused targets such as `make test-rules`, `make test-architecture` and
+`make test-inventory` run one corpus at a time.
 
 The consumer tests install the package into a temporary Composer project and
-load the worker through that project's own autoloader. `test:consumer-rules`
-installs **no Kaly package at all**: it proves that the rules are usable
-outside the ecosystem.
+load the worker through that project's own autoloader. The rules-only consumer
+target installs **no Kaly package at all**: it proves that the rules are usable
+outside the ecosystem. `make test-consumer-architecture` proves the
+architectural analyzer in a real consumer and verifies that production code
+still runs without the development-only package.
 
 The binding corpus uses a kaly-di checkout that supports the third argument to
 `bind()`. The default source directory is `../kaly-di/src`. Set `KALY_DI_PATH`
