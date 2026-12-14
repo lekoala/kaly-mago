@@ -53,11 +53,14 @@ try {
     }
 
     copy($fixture, $workspace . '/Bindings.php');
+    mkdir($workspace . '/src', 0700, true);
+    file_put_contents($workspace . '/src/ClockUse.php', "<?php\ntime();\n");
+    file_put_contents($workspace . '/src/show.phtml', "<?= \$title ?>\n");
     mkdir($workspace . '/.mago');
     copy(__DIR__ . '/fixtures/worker.php', $workspace . '/.mago/worker.php');
     file_put_contents(
         $config,
-        "[source]\npaths = [\"Bindings.php\"]\n"
+        "[source]\npaths = [\"Bindings.php\"]\nextensions = [\"php\", \"phtml\"]\n"
         . 'includes = '
         . json_encode([$di], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)
         . "\n"
@@ -82,7 +85,9 @@ try {
     $report = json_decode((string) $output, true);
     $source = file_get_contents($fixture);
     $actual = [];
+    $codes = [];
     foreach ($report['issues'] ?? [] as $issue) {
+        $codes[] = $issue['code'] ?? '';
         if (!str_starts_with($issue['code'], 'kaly/di/')) {
             continue;
         }
@@ -105,11 +110,48 @@ try {
         fwrite(STDERR, file_get_contents($workspace . '/mago.log') . "\n" . $output);
         throw new RuntimeException('The binding diagnostics or their locations differ from the expected result');
     }
+    if (!in_array('kaly/restricted-access', $codes, true)) {
+        fwrite(STDERR, $output);
+        throw new RuntimeException('The combined worker did not report the architectural fixture');
+    }
+
+    $lint = proc_open(
+        [
+            PHP_BINARY,
+            $mago,
+            '--workspace',
+            $workspace,
+            'lint',
+            '--only',
+            'kaly/no-implicit-clock-read,kaly/tpl-escaped-output',
+            '--reporting-format',
+            'json',
+            'src',
+        ],
+        [1 => ['pipe', 'w'], 2 => ['file', $workspace . '/mago-lint.log', 'w']],
+        $lintPipes,
+    );
+    if ($lint === false) {
+        throw new RuntimeException('Unable to start the combined lint proof');
+    }
+    $lintOutput = (string) stream_get_contents($lintPipes[1]);
+    fclose($lintPipes[1]);
+    $lintStatus = proc_close($lint);
+    $lintReport = json_decode($lintOutput, true);
+    $lintCodes = array_values(array_unique(array_map(
+        static fn(mixed $issue): mixed => is_array($issue) ? $issue['code'] ?? null : null,
+        is_array($lintReport) ? $lintReport['issues'] ?? [] : [],
+    )));
+    sort($lintCodes);
+    if (!in_array($lintStatus, [0, 1], true) || $lintCodes !== ['kaly/no-implicit-clock-read', 'kaly/tpl-escaped-output']) {
+        fwrite(STDERR, file_get_contents($workspace . '/mago-lint.log') . "\n" . $lintOutput);
+        throw new RuntimeException('The combined worker did not execute the configured lint rules');
+    }
 
     echo
         $consumer
-            ? "Consumer installation reports the expected binding diagnostics at the expected locations\n"
-            : "Binding diagnostics and source locations match the fixture\n";
+            ? "Consumer installation reports the expected binding, architectural and lint diagnostics\n"
+            : "Binding, architectural and lint diagnostics match the fixture\n";
 } finally {
     $entries = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($workspace, FilesystemIterator::SKIP_DOTS),

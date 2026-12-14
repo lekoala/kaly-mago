@@ -458,7 +458,7 @@ Upgrade procedure: pin binary/target, regenerate enabled lint and issue-code inv
 
 ## 13. Audit limitations and decisions
 
-- Review was intentionally pinned to 1.66.3, not an assertion about the latest version. Kaly composer constraint at reviewed main is `^1.66`.
+- Review was intentionally pinned to 1.66.3, not an assertion about the latest version. Kaly composer constraint at the 0.4 release preparation is `^1.66.3`.
 - Source and upstream tests were inspected remotely in the original audit environment. After integration, the pinned native probe corpus was executed against Mago 1.66.3 in this repository and passed; deeper probe items remain open. No performance numbers are claimed.
 - The complete specialized tag-dispatch and lint-ID catalogues are included, and the complete analyzer/SDK native indexes are linked; a per-code, per-tag semantic proof for every entry is not completed. Native assertions above cite the inspected source and documents; probe items remain open.
 - Kaly main was inspected at one commit and PR #9/#10 as previously reviewed, not a guarantee of any future branch state.

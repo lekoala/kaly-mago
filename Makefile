@@ -2,7 +2,7 @@ PHP ?= php
 COMPOSER_BIN ?= composer
 MAGO ?= vendor/bin/mago
 
-.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-native-probes test-consumer test-consumer-rules test-consumer-architecture format format-check lint
+.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-native-probes test-native-probes-reference test-consumer test-consumer-rules test-consumer-architecture format format-check lint
 
 help:
 	@echo make install                       Install Composer dependencies
@@ -16,7 +16,8 @@ help:
 	@echo make test-source-categories        Run only the source category corpus
 	@echo make test-inventory                Run only the inventory corpus
 	@echo make test-native-contracts         Run the native Mago contract fixtures
-	@echo make test-native-probes            Run the pinned native capability probes
+	@echo make test-native-probes            Run native probes against the installed Mago candidate
+	@echo make test-native-probes-reference  Reproduce the pinned Mago 1.66.3 probe baseline
 	@echo make test-consumer                 Test installation in a consumer project
 	@echo make test-consumer-rules           Test the rules without any Kaly package
 	@echo make test-consumer-architecture    Test architectural analysis in a consumer project
@@ -40,7 +41,7 @@ test-suite:
 	$(PHP) tests/source-categories.php
 	$(PHP) tests/inventory.php
 	$(PHP) tests/native-contracts.php
-	$(PHP) skills/kaly-mago/scripts/native-probes.php $(PHP) $(MAGO)
+	$(PHP) skills/kaly-mago/scripts/native-probes.php --candidate $(PHP) $(MAGO)
 
 test-rules:
 	$(PHP) tests/rules.php
@@ -61,6 +62,9 @@ test-native-contracts:
 	$(PHP) tests/native-contracts.php
 
 test-native-probes:
+	$(PHP) skills/kaly-mago/scripts/native-probes.php --candidate $(PHP) $(MAGO)
+
+test-native-probes-reference:
 	$(PHP) skills/kaly-mago/scripts/native-probes.php $(PHP) $(MAGO)
 
 test-consumer:
