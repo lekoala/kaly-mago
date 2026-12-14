@@ -44,4 +44,12 @@ final class Restriction
 
         return $effective === null ? [] : array_keys($effective);
     }
+
+    /**
+     * @param list<string> $effectiveAllowedCallers Normalized names returned by effectiveAllowedCallers()
+     */
+    public static function isAllowedCaller(array $effectiveAllowedCallers, ?string $callerClass): bool
+    {
+        return $callerClass !== null && in_array(strtolower($callerClass), $effectiveAllowedCallers, true);
+    }
 }

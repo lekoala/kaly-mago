@@ -138,7 +138,7 @@ final class InventoryReporter
                 $origin = ReferenceOriginProjector::project($context->codebase, $reference);
                 $authorized = null;
                 if ($targetRestrictions !== []) {
-                    $authorized = $origin['class'] !== null && in_array(strtolower($origin['class']), $allowed, true);
+                    $authorized = Restriction::isAllowedCaller($allowed, $origin['class']);
                 }
 
                 $record = [

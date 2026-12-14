@@ -102,7 +102,7 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
                 }
 
                 $origin = ReferenceOriginProjector::project($context->codebase, $reference);
-                if ($origin['class'] !== null && in_array(strtolower($origin['class']), $allowed, true)) {
+                if (Restriction::isAllowedCaller($allowed, $origin['class'])) {
                     continue;
                 }
 
