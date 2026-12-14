@@ -167,6 +167,19 @@ source extensions, and kaly-tpl's managed PHPDoc generation can document the
 observed variables. See [docs/kaly-tpl.md](docs/kaly-tpl.md) and the
 [template escaping rule](docs/rules.md#kalytpl-escaped-output).
 
+### Redundant test assertions
+
+Two independent opt-in analyzer plugins report PHPUnit or kaly-tests assertions
+that cannot fail according to Mago's semantic types. Their diagnostics are
+`kaly/phpunit/redundant-assertion` and
+`kaly/kaly-tests/redundant-assertion`; neither plugin requires the corresponding
+testing framework as a package dependency. PHPUnit coverage includes type,
+null, instance and literal boolean assertions. Both integrations offer an
+opt-in trusted-values mode for suites that intentionally validate documented
+runtime boundaries. See
+[docs/assertion-analysis.md](docs/assertion-analysis.md) for activation,
+framework-specific perimeters, chain semantics and runtime-contract caveats.
+
 ## Native Mago
 
 Before adding a custom rule or attribute, establish what is already native:
@@ -205,20 +218,21 @@ Run `make install`, then `make test` for the full validation gate. Composer
 installs and updates dependencies but does not own the development task
 catalog; `make help` lists the available targets.
 
-`make test-suite` runs the binding, rule, architecture, source-category,
-inventory, native-contract and native-probe corpora. The rule and architecture
-corpora create throwaway Mago workspaces for every case and check exact
-diagnostics and locations. The inventory corpus also checks a deterministic
-reference-edge report and a partial source change. Focused targets such as
-`make test-rules`, `make test-architecture`, `make test-source-categories`,
-`make test-inventory`, `make test-native-contracts`,
-`make test-native-probes` and `make test-native-probes-reference` run one
-corpus at a time.
+`make test-suite` runs the binding, rule, assertion, architecture,
+source-category, inventory, native-contract and native-probe corpora. The rule,
+assertion and architecture corpora create throwaway Mago workspaces for every
+case and check exact diagnostics and locations. The inventory corpus also
+checks a deterministic reference-edge report and a partial source change.
+Focused targets such as `make test-rules`, `make test-assertions`,
+`make test-architecture`, `make test-source-categories`, `make test-inventory`,
+`make test-native-contracts`, `make test-native-probes` and
+`make test-native-probes-reference` run one corpus at a time.
 
 The consumer tests install the package into a temporary Composer project and
 load the worker through that project's own autoloader. The rules-only consumer
 target installs **no Kaly package at all**: it proves that the rules are usable
-outside the ecosystem. `make test-consumer-architecture` proves the
+outside the ecosystem, including the optional assertion analyzers without
+PHPUnit or kaly-tests installed. `make test-consumer-architecture` proves the
 architectural analyzer in a real consumer and verifies that production code
 still runs without the development-only package.
 

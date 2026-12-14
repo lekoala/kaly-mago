@@ -40,10 +40,13 @@ try {
         throw new RuntimeException('Composer could not install kaly-mago in the rules-only consumer');
     }
 
-    foreach (['kaly', 'kaly-di', 'kaly-tpl'] as $package) {
+    foreach (['kaly', 'kaly-di', 'kaly-tpl', 'kaly-tests'] as $package) {
         if (is_dir($workspace . '/vendor/lekoala/' . $package)) {
             throw new RuntimeException('The rules-only consumer unexpectedly installed lekoala/' . $package);
         }
+    }
+    if (is_dir($workspace . '/vendor/phpunit/phpunit')) {
+        throw new RuntimeException('The rules-only consumer unexpectedly installed phpunit/phpunit');
     }
 
     mkdir($workspace . '/src');
@@ -57,6 +60,10 @@ try {
         "<?php\n\$names = array_map(trim(...), array_map(trim(...), array_map(trim(...), \$rows)));\n",
     );
     file_put_contents($workspace . '/tests/Architecture/ScanTest.php', "<?php\ntoken_get_all('<?php');\n");
+    file_put_contents(
+        $workspace . '/src/assertion-consumer.php',
+        "<?php\nfunction assertionConsumer(string \$value): string {\n    return \$value;\n}\n",
+    );
 
     mkdir($workspace . '/.mago');
     file_put_contents(
@@ -73,7 +80,10 @@ try {
         . "        new Kaly\\Mago\\Rule\\PreferListHelperRule(),\n"
         . "        new Kaly\\Mago\\Rule\\NoNestedArrayPipelineRule(),\n"
         . "    ],\n"
-        . "    analyzerPlugins: [],\n"
+        . "    analyzerPlugins: [\n"
+        . "        new Kaly\\Mago\\Assertion\\PhpUnitRedundantAssertionPlugin(),\n"
+        . "        new Kaly\\Mago\\Assertion\\KalyTestsRedundantAssertionPlugin(),\n"
+        . "    ],\n"
         . ")))->run();\n",
     );
     file_put_contents(
@@ -164,7 +174,33 @@ try {
         throw new RuntimeException('The rules-only consumer did not report the expected diagnostic');
     }
 
-    echo "Rules-only consumer reports the expected diagnostics without any Kaly package\n";
+    $analyze = proc_open(
+        [
+            PHP_BINARY,
+            $workspace . '/vendor/bin/mago',
+            '--workspace',
+            $workspace,
+            'analyze',
+            '--reporting-format',
+            'json',
+            'src/assertion-consumer.php',
+        ],
+        [1 => ['pipe', 'w'], 2 => ['file', $workspace . '/mago-analyze.log', 'w']],
+        $analyzePipes,
+    );
+    if ($analyze === false) {
+        throw new RuntimeException('Unable to start the assertion-plugin consumer analysis');
+    }
+    $analyzeOutput = (string) stream_get_contents($analyzePipes[1]);
+    fclose($analyzePipes[1]);
+    $analyzeStatus = proc_close($analyze);
+    $analyzeStderr = (string) file_get_contents($workspace . '/mago-analyze.log');
+    if ($analyzeStatus !== 0 || str_contains($analyzeStderr, 'worker failed') || str_contains($analyzeStderr, 'Fatal error')) {
+        fwrite(STDERR, $analyzeStderr . "\n" . $analyzeOutput);
+        throw new RuntimeException('The assertion plugins require PHPUnit or kaly-tests in a consumer');
+    }
+
+    echo "Rules-only consumer reports the expected diagnostics without any Kaly or testing framework package\n";
 } finally {
     $entries = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($workspace, FilesystemIterator::SKIP_DOTS),
