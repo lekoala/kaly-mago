@@ -10,7 +10,7 @@ if ($di === false || !is_file($di . '/Definitions.php')) {
     throw new RuntimeException('Set KALY_DI_PATH to a kaly-di src directory that supports bind parameters');
 }
 if (!$consumer && !is_file($package . '/vendor/bin/mago')) {
-    throw new RuntimeException('Run composer install before running the binding corpus');
+    throw new RuntimeException('Run make install before running the binding corpus');
 }
 
 $fixture = __DIR__ . '/fixtures/Bindings.php';
