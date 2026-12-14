@@ -9,6 +9,7 @@ use Mago\Sdk\Analyzer\AfterAnalysisHook;
 use Mago\Sdk\Analyzer\InitializationContext;
 use Mago\Sdk\Analyzer\InitializationHook;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
+use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
 use Mago\Sdk\Analyzer\Plugin;
 use Mago\Sdk\Analyzer\PluginDefinition;
 use Mago\Sdk\Analyzer\PluginRegistry;
@@ -36,8 +37,11 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
 
     private readonly SealedInspector $sealedInspector;
 
-    public function __construct(ArchitecturePolicy $policy = new ArchitecturePolicy())
-    {
+    /** @param list<MethodCallAnalysisHook> $methodCallAnalysisHooks Additional hooks owned by this plugin */
+    public function __construct(
+        ArchitecturePolicy $policy = new ArchitecturePolicy(),
+        private readonly array $methodCallAnalysisHooks = [],
+    ) {
         $this->buildTimeOnlyEnforcer = $policy->buildTimeOnly === null ? null : new BuildTimeOnlyEnforcer($policy->buildTimeOnly);
         $this->restrictionResolver = new RestrictionResolver($policy->restrictedCalls);
         $this->inventoryReporter = new InventoryReporter($policy, $this->restrictionResolver);
@@ -58,6 +62,7 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
         if ($this->buildTimeOnlyEnforcer !== null) {
             $registry->registerMethodCallAnalysisHook($this->buildTimeOnlyEnforcer);
         }
+        array_map($registry->registerMethodCallAnalysisHook(...), $this->methodCallAnalysisHooks);
         $registry->registerAfterAnalysisHook($this);
     }
 

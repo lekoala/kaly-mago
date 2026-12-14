@@ -6,6 +6,7 @@ namespace Kaly\Mago;
 
 use Kaly\Mago\Architecture\ArchitecturePlugin;
 use Kaly\Mago\Architecture\ArchitecturePolicy;
+use Kaly\Mago\Lifecycle\FixtureScopeRule;
 use Mago\Sdk\Analyzer\Plugin;
 use Mago\Sdk\Extension;
 use Mago\Sdk\Linter\Rule;
@@ -22,9 +23,17 @@ final class KalyExtension
         ?array $analyzerPlugins = null,
         bool|ArchitecturePolicy $architecture = false,
     ): Extension {
-        $plugins = $analyzerPlugins ?? [new DiPlugin()];
+        $plugins = [];
+        $lifecycleHooks = [];
+        foreach ($analyzerPlugins ?? [new DiPlugin()] as $plugin) {
+            if ($architecture !== false && $plugin instanceof FixtureScopeRule) {
+                $lifecycleHooks[] = $plugin;
+                continue;
+            }
+            $plugins[] = $plugin;
+        }
         if ($architecture !== false) {
-            $plugins[] = new ArchitecturePlugin($architecture === true ? new ArchitecturePolicy() : $architecture);
+            $plugins[] = new ArchitecturePlugin($architecture === true ? new ArchitecturePolicy() : $architecture, $lifecycleHooks);
         }
 
         return new Extension(

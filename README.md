@@ -191,7 +191,9 @@ expensive shared-fixture operations. It reports `kaly/fixture-scope` when a
 configured operation is directly placed in PHPUnit `setUp()` or in a kaly-tests
 resource lifecycle whose effective scope is `Scope::Test`; explicit worker
 scopes are not reported. Activation, exact coverage, exceptions and conservative
-limits are documented in [docs/fixture-scope.md](docs/fixture-scope.md).
+limits are documented in [docs/fixture-scope.md](docs/fixture-scope.md). When
+architectural analysis is enabled, `KalyExtension::create()` composes the hook
+into the single `kaly` plugin identifier required by the analyzer SDK.
 
 ## Native Mago
 

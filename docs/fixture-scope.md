@@ -24,6 +24,11 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 )))->run();
 ```
 
+When architecture analysis is also enabled, use `KalyExtension::create()` rather
+than manually constructing one extension with both plugins: the factory registers
+the lifecycle hook through the single `kaly` architectural plugin so both plugin
+surfaces can coexist while preserving the public `kaly/fixture-scope` diagnostic.
+
 Register the worker as usual in `mago.toml`:
 
 ```toml
@@ -83,9 +88,10 @@ is reported when its effective scope is `Scope::Test`. The scope may be omitted
 (`Scope::Test` is the runtime default), explicit as `Scope::Test`, or imported
 under an alias.
 
-An explicit `Scope::Worker` argument is not reported. Dynamic or unresolved
-scope expressions are not reported because the analyzer cannot honestly classify
-them.
+An explicit `Scope::Worker` argument is not reported. Positional, named,
+parenthesized and aliased constants are recognized structurally. Dynamic or
+unresolved scope expressions and calls using argument unpacking are not reported
+because the analyzer cannot honestly classify their effective scope.
 
 ## Limits
 
@@ -96,7 +102,8 @@ The rule is intentionally narrow and static:
   followed;
 - a nested closure inside a lifecycle method is not treated as direct lifecycle
   ownership;
-- dynamically computed resource scopes are conservative false negatives;
+- dynamically computed resource scopes and argument unpacking are conservative
+  false negatives;
 - unknown receiver types are false negatives;
 - the rule does not know wall-clock cost, query counts or whether a fixture is
   already cached. It enforces the lifecycle boundary chosen by the consumer.
@@ -117,4 +124,5 @@ package dependency of kaly-mago.
 The regression corpus is `tests/fixture-scope.php`. It executes local API
 fixtures for PHPUnit and kaly-tests, proves positive and negative lifecycle
 placement, inherited PHPUnit test classes, aliased `Scope` constants, omitted
-scopes, worker scopes, release callbacks and dynamic-scope conservatism.
+scopes, worker scopes, named arguments, release callbacks, conditional and
+unpacked-scope conservatism.
