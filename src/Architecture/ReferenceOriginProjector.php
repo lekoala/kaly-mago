@@ -19,7 +19,7 @@ final class ReferenceOriginProjector
 {
     /**
      * @return array{
-     *     type: 'method'|'property'|'class'|'function'|'file'|'symbol',
+     *     type: string,
      *     label: string,
      *     class: string|null,
      *     location: \Mago\Sdk\SourceLocation|null
@@ -32,6 +32,15 @@ final class ReferenceOriginProjector
             return ReferenceMemberProjector::project($codebase, $symbol);
         }
         if (is_string($symbol)) {
+            if (self::isAmbiguousSymbol($codebase, $symbol)) {
+                return [
+                    'type' => 'ambiguous',
+                    'label' => $codebase->getClassLike($symbol)?->originalName ?? $codebase->getFunction($symbol)?->originalName ?? $symbol,
+                    'class' => null,
+                    'location' => null,
+                ];
+            }
+
             $classLike = $codebase->getClassLike($symbol);
             if ($classLike !== null) {
                 $anonymous = str_starts_with($classLike->originalName, '{anonymous-class:');
@@ -76,5 +85,15 @@ final class ReferenceOriginProjector
             'class' => null,
             'location' => null,
         ];
+    }
+
+    public static function isAmbiguousSymbol(Codebase $codebase, string $symbol): bool
+    {
+        $matches =
+            ($codebase->classLikeExists($symbol) ? 1 : 0)
+            + ($codebase->functionExists($symbol) ? 1 : 0)
+            + ($codebase->constantExists($symbol) ? 1 : 0);
+
+        return $matches > 1;
     }
 }

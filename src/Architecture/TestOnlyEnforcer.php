@@ -28,9 +28,18 @@ final class TestOnlyEnforcer
             return;
         }
 
-        $symbols = array_map(static fn(TestOnlyTarget $target): string|MemberIdentifier => $target->symbol, $targets);
+        foreach (array_filter($targets, static fn(TestOnlyTarget $target): bool => $target->ambiguousSymbol) as $target) {
+            $context->report(
+                Level::Error,
+                'test-only-ambiguous-symbol',
+                TestOnlyIssueFactory::createAmbiguous($target, $configurationLocation),
+            );
+        }
+
+        $enforcedTargets = array_values(array_filter($targets, static fn(TestOnlyTarget $target): bool => !$target->ambiguousSymbol));
+        $symbols = array_map(static fn(TestOnlyTarget $target): string|MemberIdentifier => $target->symbol, $enforcedTargets);
         foreach ($context->analysis->references->getMultipleReferencesTo($symbols) as $index => $references) {
-            $this->enforceTarget($context, $targets[$index], $references, $configurationLocation);
+            $this->enforceTarget($context, $enforcedTargets[$index], $references, $configurationLocation);
         }
     }
 

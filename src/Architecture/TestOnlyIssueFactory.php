@@ -29,10 +29,23 @@ final class TestOnlyIssueFactory
             $origin['location'] ?? $configurationLocation,
         );
 
+        if ($origin['type'] === 'ambiguous') {
+            $issue = $issue->withNote('The reference origin is ambiguous because multiple symbol kinds share the same name.');
+        }
         if ($testSourceCategories === []) {
             return $issue->withNote('No source category is configured as test code.');
         }
 
         return $issue->withNote('Authorized test source categories: ' . implode(', ', $testSourceCategories));
+    }
+
+    public static function createAmbiguous(TestOnlyTarget $target, SourceLocation $configurationLocation): Issue
+    {
+        return Issue::at(
+            "{$target->label} cannot be enforced as TestOnly because its name is shared by multiple symbol kinds.",
+            $target->location ?? $configurationLocation,
+        )->withNote(
+            'Mago reference targets do not distinguish same-named class-like symbols, functions and constants; rename one symbol or remove TestOnly.',
+        );
     }
 }

@@ -34,6 +34,7 @@ final class TestOnlyMethodResolver
             }
             $methodName = $method->originalName ?? $method->identifier->name;
             $class = $this->originalClassName($codebase, $declaringClass);
+            $location = $method->nameLocation ?? $method->location;
 
             foreach ($this->restrictionResolver->targetsForDeclaration($codebase, $class, $methodName) as $declaration) {
                 $targetKey = strtolower($declaration['class']) . "\0" . strtolower($declaration['method']);
@@ -45,6 +46,7 @@ final class TestOnlyMethodResolver
                     new MemberIdentifier($declaration['class'], $declaration['method']),
                     $declaration['class'] . '::' . $declaration['method'] . '()',
                     'method',
+                    $location,
                 );
             }
         }

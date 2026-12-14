@@ -24,7 +24,13 @@ final class TestOnlyFunctionResolver
                 continue;
             }
 
-            $targets[] = new TestOnlyTarget($function->originalName, $function->originalName . '()', 'function');
+            $targets[] = new TestOnlyTarget(
+                $function->originalName,
+                $function->originalName . '()',
+                'function',
+                $function->nameLocation ?? $function->location,
+                ReferenceOriginProjector::isAmbiguousSymbol($codebase, $function->originalName),
+            );
         }
 
         return $targets;

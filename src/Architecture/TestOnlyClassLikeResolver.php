@@ -30,7 +30,14 @@ final class TestOnlyClassLikeResolver
                     continue;
                 }
 
-                $targets[$targetKey] = new TestOnlyTarget($class, $class, 'class');
+                $targetClassLike = $codebase->getClassLike($class) ?? $classLike;
+                $targets[$targetKey] = new TestOnlyTarget(
+                    $class,
+                    $class,
+                    'class',
+                    $targetClassLike->nameLocation ?? $targetClassLike->location,
+                    ReferenceOriginProjector::isAmbiguousSymbol($codebase, $class),
+                );
             }
         }
 
