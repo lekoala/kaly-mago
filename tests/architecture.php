@@ -964,6 +964,118 @@ checkArchitecture(
 );
 
 checkArchitecture(
+    'restricted-to: private constructor overrides preserve the parent contract',
+    [
+        'src/PrivateConstructor.php:21 kaly/restricted-access: Fixture\PrivateConstructor\PrivateDocument::__construct() cannot be referenced from Fixture\PrivateConstructor\PrivateDocument::make(). [Authorized caller: Fixture\PrivateConstructor\DocumentFactory]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/PrivateConstructor.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\PrivateConstructor;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class Document
+            {
+                #[RestrictedTo(DocumentFactory::class)]
+                public function __construct()
+                {
+                }
+            }
+
+            final class PrivateDocument extends Document
+            {
+                private function __construct()
+                {
+                }
+
+                public static function make(): self
+                {
+                    return new self();
+                }
+            }
+
+            final class DocumentFactory
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'upstream limitation: interface contracts do not claim ambiguous inherited or trait implementations',
+    [
+        'src/AmbiguousInterface.php:42 kaly/restricted-access: Fixture\AmbiguousInterface\Boundary::act() cannot be referenced from Fixture\AmbiguousInterface\Caller::runContract(). [Authorized caller: Fixture\AmbiguousInterface\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/AmbiguousInterface.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\AmbiguousInterface;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            interface Boundary
+            {
+                #[RestrictedTo(Owner::class)]
+                public function act(): void;
+            }
+
+            class BaseImplementation
+            {
+                public function act(): void
+                {
+                }
+            }
+
+            final class ImplementingChild extends BaseImplementation implements Boundary
+            {
+            }
+
+            final class UnrelatedChild extends BaseImplementation
+            {
+            }
+
+            trait SharedImplementation
+            {
+                public function act(): void
+                {
+                }
+            }
+
+            final class TraitImplementer implements Boundary
+            {
+                use SharedImplementation;
+            }
+
+            final class Caller
+            {
+                public function runContract(Boundary $boundary): void
+                {
+                    $boundary->act();
+                }
+
+                public function runInherited(ImplementingChild $implementing, UnrelatedChild $unrelated): void
+                {
+                    $implementing->act();
+                    $unrelated->act();
+                }
+
+                public function runTrait(TraitImplementer $implementer): void
+                {
+                    $implementer->act();
+                }
+            }
+
+            final class Owner
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
     'restricted-to: inherited contracts apply across file boundaries',
     [
         'src/ImportAccounts.php:7 kaly/restricted-access: Fixture\\CrossFile\\Account::replaceEmail() cannot be referenced from Fixture\\CrossFile\\ImportAccounts::run(). [Authorized caller: Fixture\\CrossFile\\ChangeAccountEmail]',

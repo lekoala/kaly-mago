@@ -171,15 +171,23 @@ final class RestrictionResolver
             return array_values($declarations);
         }
 
+        $targetIsInterface = $classMetadata?->kind === ClassLikeKind::Interface;
         foreach ($codebase->findMethods(
             descendantsOf: $declaringClass,
             name: $methodName,
             fields: MethodFields::NAMES | MethodFields::METHOD_DETAILS,
         ) as $implementation) {
-            if ($implementation->visibility === Visibility::Private || $implementation->identifier->class === null) {
+            if ($implementation->identifier->class === null) {
                 continue;
             }
             $implementationClass = $implementation->identifier->class;
+            $isConstructor = strcasecmp($implementation->identifier->name, '__construct') === 0;
+            if ($implementation->visibility === Visibility::Private && !$isConstructor) {
+                continue;
+            }
+            if ($targetIsInterface && !in_array(strtolower($declaringClass), $codebase->getClassAncestors($implementationClass), true)) {
+                continue;
+            }
             $implementationMethod = $implementation->originalName ?? $implementation->identifier->name;
             $declarations[self::key($implementationClass, $implementationMethod)] = [
                 'class' => $this->originalClassName($codebase, $implementationClass),
