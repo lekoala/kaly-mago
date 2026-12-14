@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 $package = dirname(__DIR__);
 $workspace = sys_get_temp_dir() . '/kaly-mago-arch-consumer-' . bin2hex(random_bytes(6));
+$composer = getenv('COMPOSER_BIN') ?: 'composer';
 mkdir($workspace, 0700, true);
 
 function runConsumerCommand(array $command, string $cwd, string $failure): string
@@ -137,7 +138,7 @@ try {
         PHP);
 
     runConsumerCommand(
-        ['composer', 'install', '--no-interaction', '--no-progress', '--prefer-dist'],
+        [$composer, 'install', '--no-interaction', '--no-progress', '--prefer-dist'],
         $workspace,
         'Composer could not install the architectural consumer',
     );
@@ -211,7 +212,7 @@ try {
     }
 
     runConsumerCommand(
-        ['composer', 'install', '--no-dev', '--optimize-autoloader', '--no-interaction', '--no-progress'],
+        [$composer, 'install', '--no-dev', '--optimize-autoloader', '--no-interaction', '--no-progress'],
         $workspace,
         'Composer could not install the consumer without development dependencies',
     );

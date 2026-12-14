@@ -18,6 +18,7 @@ $workspace = sys_get_temp_dir() . '/kaly-mago-' . bin2hex(random_bytes(8));
 mkdir($workspace, 0700);
 $config = $workspace . '/mago.toml';
 $mago = $workspace . '/vendor/bin/mago';
+$composer = getenv('COMPOSER_BIN') ?: 'composer';
 
 try {
     if ($consumer) {
@@ -38,7 +39,7 @@ try {
         ], JSON_THROW_ON_ERROR));
 
         $install = proc_open(
-            ['composer', 'install', '--no-interaction', '--no-progress', '--prefer-dist'],
+            [$composer, 'install', '--no-interaction', '--no-progress', '--prefer-dist'],
             [1 => STDOUT, 2 => STDERR],
             $pipes,
             $workspace,
