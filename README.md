@@ -310,13 +310,17 @@ $policy = new ArchitecturePolicy(
 );
 ```
 
-Category matching remains ordered and the first match wins. Categories are never
-inferred from class or file names. `fixture`, `test-support` and `production`
-above are only examples; choose names and paths that match the application. A
-category not listed in `testSourceCategories` is descriptive only and is not
-authorized. When no test source category is configured, every reference from
-analyzed source is unauthorized. Referencing an undefined category is a
-configuration error.
+Category matching remains ordered and the first match wins. Plain directory
+prefixes respect path segment boundaries: `tests` matches `tests/Factory.php`
+but not `testsupport/Factory.php`. Windows directory separators are normalized
+before matching. Glob patterns use PHP's native `fnmatch` semantics. Categories
+are never inferred from class or file names. `fixture`, `test-support` and
+`production` above are only examples; choose names and paths that match the
+application. A category not listed in `testSourceCategories` is descriptive only
+and is not authorized. `unclassified` is only the report fallback for unmatched
+files, not an implicit test perimeter. When no test source category is
+configured, every reference from analyzed source is unauthorized. Referencing an
+undefined category is a configuration error.
 
 A class annotated `TestOnly` is not automatically an authorized caller. Test
 code also receives no exemption from other contracts: `TestOnly` and
@@ -353,6 +357,16 @@ The following remain outside the guaranteed perimeter:
 - dynamically constructed symbols, runtime reflection and references Mago cannot
   resolve;
 - references in files outside Mago's analysis source.
+
+Mago's public reference graph uses strings for class-like, function and constant
+symbols without a symbol-kind discriminator. If several of those symbol kinds
+share the same fully qualified name, exact attribution is impossible without
+reconstructing PHP semantics. Kaly therefore refuses to enforce a `TestOnly`
+target whose name is ambiguous (`kaly/test-only-ambiguous-symbol`) and treats an
+ambiguous reference origin as unauthorized rather than guessing. The same
+conservative rule applies to homonymous methods and class constants represented
+by the same member identifier. Rename one of the colliding symbols to make the
+contract enforceable.
 
 Because authorization is file-based, every symbol in an authorized test file is
 inside the test perimeter. Keep test helpers and production code in separate

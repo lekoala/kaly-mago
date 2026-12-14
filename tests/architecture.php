@@ -1870,6 +1870,174 @@ checkArchitecture(
     ]),
 );
 
+checkArchitecture('test-only: property and constant signatures keep their source files', [], analyzeArchitecture($testOnlyPolicy, [
+    'src/FakeClock.php' => <<<'PHP'
+        <?php
+
+        namespace Fixture\TestOnlyMembers;
+
+        use Kaly\Mago\Attribute\TestOnly;
+
+        #[TestOnly]
+        final class FakeClock
+        {
+        }
+        PHP,
+    'tests/Fixtures/TypedDependencies.php' => <<<'PHP'
+        <?php
+
+        namespace Fixture\TestOnlyMembers\Fixtures;
+
+        use Fixture\TestOnlyMembers\FakeClock;
+
+        final class TypedConstantFixture
+        {
+            private const ?FakeClock CLOCK = null;
+        }
+
+        final class AnonymousFixture
+        {
+            public function make(): object
+            {
+                return new class {
+                    private FakeClock $clock;
+                };
+            }
+        }
+        PHP,
+]));
+
+checkArchitecture(
+    'test-only: imported aliases activate all declaration kinds',
+    [
+        'src/AliasedTestOnly.php:28 kaly/test-only-access: Fixture\TestOnlyAlias\Container::replace() is restricted to test code and cannot be referenced from Fixture\TestOnlyAlias\ProductionCaller::run(). [Authorized test source categories: fixture, test]',
+        'src/AliasedTestOnly.php:28 kaly/test-only-access: Fixture\TestOnlyAlias\FakeClock is restricted to test code and cannot be referenced from Fixture\TestOnlyAlias\ProductionCaller::run(). [Authorized test source categories: fixture, test]',
+        'src/AliasedTestOnly.php:28 kaly/test-only-access: Fixture\TestOnlyAlias\make_fake_clock() is restricted to test code and cannot be referenced from Fixture\TestOnlyAlias\ProductionCaller::run(). [Authorized test source categories: fixture, test]',
+    ],
+    analyzeArchitecture($testOnlyPolicy, [
+        'src/AliasedTestOnly.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyAlias;
+
+            use Kaly\Mago\Attribute\TestOnly as TestOnlyAttribute;
+
+            final class Container
+            {
+                #[TestOnlyAttribute]
+                public function replace(string $id, object $service): void
+                {
+                }
+            }
+
+            #[TestOnlyAttribute]
+            final class FakeClock
+            {
+            }
+
+            #[TestOnlyAttribute]
+            function make_fake_clock(): object
+            {
+                return new \stdClass();
+            }
+
+            final class ProductionCaller
+            {
+                public function run(Container $container): void
+                {
+                    $container->replace('id', new \stdClass());
+                    make_fake_clock();
+                    new FakeClock();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'test-only: homonymous target symbols are rejected explicitly',
+    [
+        'src/CollidingSymbols.php:8 kaly/test-only-ambiguous-symbol: Fixture\TestOnlyCollision\SameName cannot be enforced as TestOnly because its name is shared by multiple symbol kinds. [Mago reference targets do not distinguish same-named class-like symbols, functions and constants; rename one symbol or remove TestOnly.]',
+    ],
+    analyzeArchitecture($testOnlyPolicy, [
+        'src/CollidingSymbols.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyCollision;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            #[TestOnly]
+            final class SameName
+            {
+            }
+
+            function SameName(): void
+            {
+            }
+
+            final class FunctionCaller
+            {
+                public function run(): void
+                {
+                    SameName();
+                }
+            }
+
+            final class ClassCaller
+            {
+                public function run(): void
+                {
+                    new SameName();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'test-only: homonymous reference origins fail closed',
+    [
+        'tests/Helper.php:1 kaly/test-only-access: Fixture\TestOnlyOrigin\TestDouble is restricted to test code and cannot be referenced from Fixture\TestOnlyOrigin\Helper. [The reference origin is ambiguous because multiple symbol kinds share the same name. | Authorized test source categories: fixture, test]',
+    ],
+    analyzeArchitecture($testOnlyPolicy, [
+        'src/TestDouble.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyOrigin;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            #[TestOnly]
+            final class TestDouble
+            {
+                public static function make(): void
+                {
+                }
+            }
+            PHP,
+        'src/functions.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyOrigin;
+
+            function Helper(): void
+            {
+                TestDouble::make();
+            }
+            PHP,
+        'tests/Helper.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyOrigin;
+
+            final class Helper
+            {
+            }
+            PHP,
+    ]),
+);
+
 $testOnlyStrictBoundaryPolicy = 'Kaly\\Mago\\KalyExtension::create(
     analyzerPlugins: [],
     architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(
