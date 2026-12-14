@@ -47,6 +47,7 @@ final class BuildTimeOnlyRule
             }
 
             [, $class, $method] = $matches;
+            $class = ltrim($class, '\\');
             $normalized[strtolower($class) . "\0" . strtolower($method)] = [
                 'class' => $class,
                 'method' => $method,

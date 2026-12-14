@@ -2790,6 +2790,32 @@ checkArchitecture(
 );
 
 checkArchitecture(
+    'build-time-only: leading fully qualified class separators are normalized',
+    [
+        'src/Runtime/LeadingSeparator.php:5 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+    ],
+    analyzeArchitecture(<<<'PHP'
+        Kaly\Mago\KalyExtension::create(
+            analyzerPlugins: [],
+            architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
+                buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(
+                    methods: ['\\Fixture\\BuildTime\\StaticScanner::scan'],
+                ),
+            ),
+        )
+        PHP, $buildTimeDeclarations
+    + [
+        'src/Runtime/LeadingSeparator.php' => <<<'PHP'
+            <?php
+
+            use Fixture\BuildTime\StaticScanner;
+
+            StaticScanner::scan();
+            PHP,
+    ]),
+);
+
+checkArchitecture(
     'build-time-only: file and directory exceptions are anchored at the workspace root',
     [
         'src/Build/other.php:5 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
