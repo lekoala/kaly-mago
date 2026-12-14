@@ -16,7 +16,7 @@ final class RestrictedAccessIssueFactory
 {
     /**
      * @param array{class: string, method: string, restrictions: list<Restriction>} $target
-     * @param array{type: 'method'|'function'|'file'|'symbol', label: string, class: string|null, location: SourceLocation|null} $origin
+     * @param array{type: string, label: string, class: string|null, location: SourceLocation|null} $origin
      */
     public static function create(array $target, array $origin, SourceLocation $configurationLocation): Issue
     {

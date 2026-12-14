@@ -19,7 +19,7 @@ final class ReferenceOriginProjector
 {
     /**
      * @return array{
-     *     type: 'method'|'function'|'file'|'symbol',
+     *     type: 'method'|'property'|'class'|'function'|'file'|'symbol',
      *     label: string,
      *     class: string|null,
      *     location: \Mago\Sdk\SourceLocation|null
@@ -29,9 +29,21 @@ final class ReferenceOriginProjector
     {
         $symbol = $reference->source->symbol;
         if ($symbol instanceof MemberIdentifier) {
-            return self::projectMember($codebase, $symbol);
+            return ReferenceMemberProjector::project($codebase, $symbol);
         }
         if (is_string($symbol)) {
+            $classLike = $codebase->getClassLike($symbol);
+            if ($classLike !== null) {
+                $anonymous = str_starts_with($classLike->originalName, '{anonymous-class:');
+
+                return [
+                    'type' => 'class',
+                    'label' => $anonymous ? '<no class>' : $classLike->originalName,
+                    'class' => $anonymous ? null : $classLike->originalName,
+                    'location' => $classLike->nameLocation ?? $classLike->location,
+                ];
+            }
+
             $function = $codebase->getFunction($symbol);
             if ($function !== null) {
                 return [
@@ -63,45 +75,6 @@ final class ReferenceOriginProjector
             'label' => '<unknown>',
             'class' => null,
             'location' => null,
-        ];
-    }
-
-    /**
-     * @return array{
-     *     type: 'method',
-     *     label: string,
-     *     class: string|null,
-     *     location: \Mago\Sdk\SourceLocation|null
-     * }
-     */
-    private static function projectMember(Codebase $codebase, MemberIdentifier $symbol): array
-    {
-        $method = $codebase->getDeclaringMethod($symbol->class, $symbol->member);
-        if ($method === null || $method->identifier->class === null) {
-            return [
-                'type' => 'method',
-                'label' => $symbol->class . '::' . $symbol->member . '()',
-                'class' => null,
-                'location' => null,
-            ];
-        }
-
-        $declaringClass = $method->identifier->class;
-        $class = $codebase->getClassLike($declaringClass)?->originalName ?? $declaringClass;
-        if (str_starts_with($class, '{anonymous-class:')) {
-            return [
-                'type' => 'method',
-                'label' => '<no class>',
-                'class' => null,
-                'location' => $method->nameLocation ?? $method->location,
-            ];
-        }
-
-        return [
-            'type' => 'method',
-            'label' => $class . '::' . $method->originalName . '()',
-            'class' => $class,
-            'location' => $method->nameLocation ?? $method->location,
         ];
     }
 }

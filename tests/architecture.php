@@ -1623,6 +1623,369 @@ checkArchitecture(
     ]),
 );
 
+$testOnlyPolicy = 'Kaly\\Mago\\KalyExtension::create(
+    analyzerPlugins: [],
+    architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(
+        sourceCategories: [
+            "fixture" => ["tests/Fixtures/"],
+            "test" => ["tests/"],
+            "production" => ["src/"],
+        ],
+        testSourceCategories: ["fixture", "test"],
+    ),
+)';
+
+checkArchitecture(
+    'test-only: methods and functions are limited to configured test sources',
+    [
+        'src/CallableAcquisition.php:7 kaly/test-only-access: Fixture\TestOnlyMembers\Container::replace() is restricted to test code and cannot be referenced from Fixture\TestOnlyMembers\CallableAcquirer::acquire(). [Authorized test source categories: fixture, test]',
+        'src/TestOnlyMembers.php:17 kaly/test-only-access: Fixture\TestOnlyMembers\Container::replace() is restricted to test code and cannot be referenced from Fixture\TestOnlyMembers\ProductionCaller::run(). [Authorized test source categories: fixture, test]',
+        'src/TestOnlyMembers.php:31 kaly/test-only-access: Fixture\TestOnlyMembers\make_fake_service() is restricted to test code and cannot be referenced from Fixture\TestOnlyMembers\FunctionCaller::run(). [Authorized test source categories: fixture, test]',
+    ],
+    analyzeArchitecture($testOnlyPolicy, [
+        'src/TestOnlyMembers.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyMembers;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            final class Container
+            {
+                #[TestOnly]
+                public function replace(string $id, object $service): void
+                {
+                }
+            }
+
+            final class ProductionCaller
+            {
+                public function run(Container $container): void
+                {
+                    $container->replace('id', new \stdClass());
+                }
+            }
+
+            #[TestOnly]
+            function make_fake_service(): object
+            {
+                return new \stdClass();
+            }
+
+            final class FunctionCaller
+            {
+                public function run(): void
+                {
+                    make_fake_service();
+                }
+            }
+            PHP,
+        'src/CallableAcquisition.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyMembers;
+
+            final class CallableAcquirer
+            {
+                public function acquire(Container $container): callable
+                {
+                    return $container->replace(...);
+                }
+            }
+            PHP,
+        'tests/Unit/ContainerTest.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyMembers\Tests;
+
+            use Fixture\TestOnlyMembers\Container;
+            use function Fixture\TestOnlyMembers\make_fake_service;
+
+            final class ContainerTest
+            {
+                public function run(Container $container): void
+                {
+                    $container->replace('id', new \stdClass());
+                    make_fake_service();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'test-only: class type dependencies are enforced without test-only caller exemptions',
+    [
+        'src/TestOnlyStructure.php:12 kaly/test-only-access: Fixture\TestOnlyTypes\TestClockInterface is restricted to test code and cannot be referenced from Fixture\TestOnlyTypes\ProductionClock. [Authorized test source categories: fixture, test]',
+        'src/TestOnlyTypes.php:22 kaly/test-only-access: Fixture\TestOnlyTypes\FakeClock is restricted to test code and cannot be referenced from Fixture\TestOnlyTypes\OrderService::$clock. [Authorized test source categories: fixture, test]',
+        'src/TestOnlyTypes.php:22 kaly/test-only-access: Fixture\TestOnlyTypes\FakeClock is restricted to test code and cannot be referenced from Fixture\TestOnlyTypes\OrderService::__construct(). [Authorized test source categories: fixture, test]',
+        'src/TestOnlyTypes.php:26 kaly/test-only-access: Fixture\TestOnlyTypes\FakeClock is restricted to test code and cannot be referenced from Fixture\TestOnlyTypes\OrderService::clock(). [Authorized test source categories: fixture, test]',
+        'src/TestOnlyTypes.php:35 kaly/test-only-access: Fixture\TestOnlyTypes\Container::replace() is restricted to test code and cannot be referenced from Fixture\TestOnlyTypes\TestDouble::replaceService(). [Authorized test source categories: fixture, test]',
+    ],
+    analyzeArchitecture($testOnlyPolicy, [
+        'src/TestOnlyTypes.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyTypes;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            final class Container
+            {
+                #[TestOnly]
+                public function replace(string $id, object $service): void
+                {
+                }
+            }
+
+            #[TestOnly]
+            final class FakeClock
+            {
+            }
+
+            final class OrderService
+            {
+                public function __construct(private FakeClock $clock)
+                {
+                }
+
+                public function clock(): FakeClock
+                {
+                    return $this->clock;
+                }
+            }
+
+            #[TestOnly]
+            final class TestDouble
+            {
+                public function replaceService(Container $container): void
+                {
+                    $container->replace('id', new \stdClass());
+                }
+            }
+            PHP,
+        'src/TestOnlyStructure.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyTypes;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            #[TestOnly]
+            interface TestClockInterface
+            {
+            }
+
+            final class ProductionClock implements TestClockInterface
+            {
+            }
+            PHP,
+        'tests/Unit/ClockTest.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyTypes\Tests;
+
+            use Fixture\TestOnlyTypes\FakeClock;
+
+            final class ClockTest
+            {
+                public function run(): void
+                {
+                    new FakeClock();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'test-only: inherited method and class contracts cannot be widened',
+    [
+        'src/TestOnlyClassUsage.php:7 kaly/test-only-access: Fixture\TestOnlyInheritance\TestClockImplementation is restricted to test code and cannot be referenced from Fixture\TestOnlyInheritance\TestClockCaller::run(). [Authorized test source categories: fixture, test]',
+        'src/TestOnlyInheritance.php:22 kaly/test-only-access: Fixture\TestOnlyInheritance\Store::reset() is restricted to test code and cannot be referenced from Fixture\TestOnlyInheritance\ResetCaller::run(). [Authorized test source categories: fixture, test]',
+    ],
+    analyzeArchitecture($testOnlyPolicy, [
+        'src/TestOnlyInheritance.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyInheritance;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            interface Resettable
+            {
+                #[TestOnly]
+                public function reset(): void;
+            }
+
+            final class Store implements Resettable
+            {
+                public function reset(): void
+                {
+                }
+            }
+
+            final class ResetCaller
+            {
+                public function run(Store $store): void
+                {
+                    $store->reset();
+                }
+            }
+            PHP,
+        'src/TestOnlyClockInterface.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyInheritance;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            #[TestOnly]
+            interface TestClockInterface
+            {
+            }
+            PHP,
+        'src/TestOnlyClassUsage.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyInheritance;
+
+            final class TestClockCaller
+            {
+                public function run(): void
+                {
+                    new TestClockImplementation();
+                }
+            }
+            PHP,
+        'tests/Fixtures/TestClockImplementation.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyInheritance;
+
+            final class TestClockImplementation implements TestClockInterface
+            {
+            }
+            PHP,
+    ]),
+);
+
+$testOnlyStrictBoundaryPolicy = 'Kaly\\Mago\\KalyExtension::create(
+    analyzerPlugins: [],
+    architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(
+        sourceCategories: [
+            "test-support" => ["tests/Support/"],
+            "test" => ["tests/"],
+            "production" => ["src/"],
+        ],
+        testSourceCategories: ["test"],
+    ),
+)';
+
+checkArchitecture(
+    'test-only: support categories require explicit authorization',
+    [
+        'tests/Support/Factory.php:9 kaly/test-only-access: Fixture\TestOnlyBoundary\Container::replace() is restricted to test code and cannot be referenced from Fixture\TestOnlyBoundary\Tests\Support\Factory::replace(). [Authorized test source categories: test]',
+    ],
+    analyzeArchitecture($testOnlyStrictBoundaryPolicy, [
+        'src/Container.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyBoundary;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            final class Container
+            {
+                #[TestOnly]
+                public function replace(string $id, object $service): void
+                {
+                }
+            }
+            PHP,
+        'tests/Support/Factory.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyBoundary\Tests\Support;
+
+            use Fixture\TestOnlyBoundary\Container;
+
+            final class Factory
+            {
+                public function replace(Container $container): void
+                {
+                    $container->replace('id', new \stdClass());
+                }
+            }
+            PHP,
+        'tests/Unit/ContainerTest.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyBoundary\Tests;
+
+            use Fixture\TestOnlyBoundary\Container;
+
+            final class ContainerTest
+            {
+                public function replace(Container $container): void
+                {
+                    $container->replace('id', new \stdClass());
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'test-only: TestOnly and RestrictedTo compose independently',
+    [
+        'src/Composed.php:19 kaly/test-only-access: Fixture\ComposedTestOnly\Container::replace() is restricted to test code and cannot be referenced from Fixture\ComposedTestOnly\ProductionAuthorized::run(). [Authorized test source categories: fixture, test]',
+        'tests/Unit/ComposedTest.php:9 kaly/restricted-access: Fixture\ComposedTestOnly\Container::replace() cannot be referenced from Fixture\ComposedTestOnly\Tests\TestIntruder::run(). [Authorized caller: Fixture\ComposedTestOnly\ProductionAuthorized]',
+    ],
+    analyzeArchitecture($testOnlyPolicy, [
+        'src/Composed.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\ComposedTestOnly;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+            use Kaly\Mago\Attribute\TestOnly;
+
+            final class Container
+            {
+                #[TestOnly]
+                #[RestrictedTo(ProductionAuthorized::class)]
+                public function replace(string $id, object $service): void
+                {
+                }
+            }
+
+            final class ProductionAuthorized
+            {
+                public function run(Container $container): void
+                {
+                    $container->replace('id', new \stdClass());
+                }
+            }
+            PHP,
+        'tests/Unit/ComposedTest.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\ComposedTestOnly\Tests;
+
+            use Fixture\ComposedTestOnly\Container;
+
+            final class TestIntruder
+            {
+                public function run(Container $container): void
+                {
+                    $container->replace('id', new \stdClass());
+                }
+            }
+            PHP,
+    ]),
+);
+
 if ($failures > 0) {
     throw new RuntimeException("{$failures} architecture corpus case(s) failed");
 }

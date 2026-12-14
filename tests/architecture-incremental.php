@@ -213,6 +213,19 @@ try {
     writeIncrementalWorker($workspace, $allowedExternal);
     assertIncrementalIssues('Changing external restrictions must affect unchanged callers', [], runIncrementalAnalysis($workspace));
 
+    writeIncrementalTarget($workspace, '#[\\Kaly\\Mago\\Attribute\\TestOnly]');
+    $testOnly = runIncrementalAnalysis($workspace);
+    assertIncrementalIssues(
+        'Adding TestOnly must affect unchanged callers',
+        [
+            'src/Caller.php:11 kaly/test-only-access: Fixture\Incremental\Target::act() is restricted to test code and cannot be referenced from Fixture\Incremental\Intruder::run().',
+        ],
+        $testOnly,
+    );
+
+    writeIncrementalTarget($workspace, null);
+    assertIncrementalIssues('Removing TestOnly must affect unchanged callers', [], runIncrementalAnalysis($workspace));
+
     echo "Incremental architecture corpus passed\n";
 } finally {
     removeIncrementalWorkspace($workspace);

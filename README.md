@@ -191,9 +191,11 @@ partially applied.
 
 The implementation intentionally uses Mago's final native reference graph as its
 source of truth. It does not parse PHP a second time, reconstruct lexical call
-sites, or implement another receiver-resolution engine. Only reference edges
-that Mago classifies as body references are enforcement candidates; unrelated
-structural edges such as inheritance or override metadata are not access.
+sites, or implement another receiver-resolution engine. `RestrictedTo` only
+treats reference edges that Mago classifies as body references as enforcement
+candidates; unrelated structural edges such as inheritance or override metadata
+are not access. `TestOnly` uses the narrower reference-kind contract documented
+in its own section.
 
 This gives symbol-level architectural enforcement with less precision than an
 occurrence analyzer:
@@ -257,13 +259,114 @@ for type analysis is not enough for the reference graph to expose every edge.
 mutation-ownership, encapsulation, or security mechanism. It does not protect
 against reflection or dynamically constructed access.
 
+### `#[TestOnly]`
+
+`TestOnly` marks a method, function, class, interface, trait or enum as available
+only from explicitly configured test source categories:
+
+```php
+use Kaly\Mago\Attribute\TestOnly;
+
+final class Container
+{
+    #[TestOnly]
+    public function replace(string $id, object $service): void
+    {
+        // test support escape hatch
+    }
+}
+
+#[TestOnly]
+final class FakeClock implements ClockInterface
+{
+}
+```
+
+A production caller is reported even when it never instantiates the test-only
+class itself:
+
+```php
+final class OrderService
+{
+    public function __construct(
+        private FakeClock $clock, // kaly/test-only-access
+    ) {}
+}
+```
+
+The test perimeter is file-based and explicit. It reuses `sourceCategories`,
+while `testSourceCategories` selects which of those categories are authorized to
+reference test-only symbols:
+
+```php
+$policy = new ArchitecturePolicy(
+    sourceCategories: [
+        'fixture' => ['tests/Fixtures/'],
+        'test-support' => ['tests/Support/'],
+        'test' => ['tests/'],
+        'production' => ['src/'],
+    ],
+    testSourceCategories: ['fixture', 'test-support', 'test'],
+);
+```
+
+Category matching remains ordered and the first match wins. Categories are never
+inferred from class or file names. `fixture`, `test-support` and `production`
+above are only examples; choose names and paths that match the application. A
+category not listed in `testSourceCategories` is descriptive only and is not
+authorized. When no test source category is configured, every reference from
+analyzed source is unauthorized. Referencing an undefined category is a
+configuration error.
+
+A class annotated `TestOnly` is not automatically an authorized caller. Test
+code also receives no exemption from other contracts: `TestOnly` and
+`RestrictedTo` compose independently, and both must be satisfied.
+
+#### Covered references and inheritance
+
+The initial implementation deliberately uses only native reference kinds:
+
+- methods and functions: `body` references, including invocations and resolved
+  first-class callable acquisition;
+- class-like symbols: `body` references plus `signature` references, covering
+  parameter, property and return type declarations and structural dependencies
+  such as `extends` or `implements` when Mago records them in the graph.
+
+Method-level contracts propagate through the same canonical inheritance
+expansion as `RestrictedTo`, including unambiguous interface implementations.
+Class-like contracts also apply to descendants known to Mago's codebase: a
+production implementation or subclass cannot widen a test-only interface or
+parent contract.
+
+Mago can emit both an enclosing-class dependency edge and a more precise member
+edge for the same class reference. The plugin reports the member-level origin
+in that case instead of duplicating the same architectural violation.
+
+The following remain outside the guaranteed perimeter:
+
+- properties, constants and enum cases as direct annotated targets (the
+  attribute does not target them), although their type references to an
+  annotated class are covered as class references;
+- inherited interface methods whose implementation is an ambiguous inherited
+  or trait-shared declaration, under the same canonical-reference limitation
+  documented for `RestrictedTo`;
+- dynamically constructed symbols, runtime reflection and references Mago cannot
+  resolve;
+- references in files outside Mago's analysis source.
+
+Because authorization is file-based, every symbol in an authorized test file is
+inside the test perimeter. Keep test helpers and production code in separate
+files and directories. Class and function attribute discovery currently uses
+native declaration metadata scans because Mago does not yet expose an
+attribute-filtered class/function query; no local AST scan is performed.
+
 ### Development-only installation and runtime attributes
 
 Install the package with `composer require --dev`. PHP does not autoload an
 attribute class merely because executable code carries that attribute. After
-`composer install --no-dev`, production code using `#[RestrictedTo]` continues
-to run as long as nothing reflects and instantiates the attribute. Reading
-attribute metadata with `Reflection*::getAttributes()` without `newInstance()`
+`composer install --no-dev`, production code using `#[RestrictedTo]` or
+`#[TestOnly]` continues to run as long as nothing reflects and instantiates the
+attribute. Reading attribute metadata with `Reflection*::getAttributes()` without `newInstance()`
 does not require the class; instantiating it does.
 
 During analysis the extension registers an in-memory declaration of the
@@ -297,7 +400,9 @@ $policy = new ArchitecturePolicy(
 Relative report paths are written below the analyzed workspace. Source
 categories are explicit ordered path prefixes or glob patterns; the first match
 wins. Categories are never inferred from class names. Unmatched files are
-`unclassified`.
+`unclassified`. In the inventory they are informational only; only
+`testSourceCategories` turns selected categories into an enforcement perimeter
+for `TestOnly`.
 
 The JSON report is deterministic and has schema
 `kaly-mago/architectural-contract-report@1`. For every selected symbol it
@@ -323,8 +428,9 @@ rule as an external restriction.
 
 Enforcement does not keep cross-run contract state; each analyzer run resolves
 the current metadata again. The integration corpus covers adding a restriction,
-removing an authorized caller, and changing an external restriction without
-touching the caller file, then compares warm diagnostics with a fresh analysis.
+removing an authorized caller, changing an external restriction, and adding or
+removing `TestOnly` without touching the caller file, then compares warm
+diagnostics with a fresh analysis.
 Report collection reads the final merged project analysis, so references in
 unchanged files remain present after a partial source change. The report query
 runs only when `inventoryReportPath` is configured.

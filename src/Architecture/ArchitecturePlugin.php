@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Mago\Architecture;
 
+use Kaly\Mago\Attribute\TestOnly;
 use Mago\Sdk\Analyzer\AfterAnalysisContext;
 use Mago\Sdk\Analyzer\AfterAnalysisHook;
 use Mago\Sdk\Analyzer\InitializationContext;
@@ -28,10 +29,16 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
 
     private readonly InventoryReporter $inventoryReporter;
 
+    private readonly TestOnlyResolver $testOnlyResolver;
+
+    private readonly TestOnlyEnforcer $testOnlyEnforcer;
+
     public function __construct(ArchitecturePolicy $policy = new ArchitecturePolicy())
     {
         $this->restrictionResolver = new RestrictionResolver($policy->restrictedCalls);
         $this->inventoryReporter = new InventoryReporter($policy, $this->restrictionResolver);
+        $this->testOnlyResolver = new TestOnlyResolver($this->restrictionResolver);
+        $this->testOnlyEnforcer = new TestOnlyEnforcer($policy);
     }
 
     public function getDefinition(): PluginDefinition
@@ -59,6 +66,11 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
             {
                 public function __construct(string ...$classes) {}
             }
+
+            #[\Attribute(\Attribute::TARGET_CLASS | \Attribute::TARGET_METHOD | \Attribute::TARGET_FUNCTION)]
+            final class TestOnly
+            {
+            }
             PHP);
     }
 
@@ -71,6 +83,10 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
         }
 
         $this->enforceRestrictions($context, $resolved['targets'], $configurationLocation);
+        $testOnlyTargets = $context->analysis->references->getReferencesTo(TestOnly::class) === []
+            ? []
+            : $this->testOnlyResolver->resolve($context->codebase);
+        $this->testOnlyEnforcer->enforce($context, $testOnlyTargets, $configurationLocation);
         $this->inventoryReporter->write($context, $resolved['targets'], $configurationLocation);
     }
 
@@ -118,7 +134,7 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
 
     /**
      * @param array{class: string, method: string, restrictions: list<Restriction>} $target
-     * @param array{type: 'method'|'function'|'file'|'symbol', label: string, class: string|null, location: SourceLocation|null} $origin
+     * @param array{type: string, label: string, class: string|null, location: SourceLocation|null} $origin
      */
     private function reportRestrictedReference(
         AfterAnalysisContext $context,
