@@ -184,6 +184,15 @@ runtime boundaries. See
 [docs/assertion-analysis.md](docs/assertion-analysis.md) for activation,
 framework-specific perimeters, chain semantics and runtime-contract caveats.
 
+### Fixture lifecycle scopes
+
+`Kaly\Mago\Lifecycle\FixtureScopeRule` is an opt-in analyzer plugin for
+expensive shared-fixture operations. It reports `kaly/fixture-scope` when a
+configured operation is directly placed in PHPUnit `setUp()` or in a kaly-tests
+resource lifecycle whose effective scope is `Scope::Test`; explicit worker
+scopes are not reported. Activation, exact coverage, exceptions and conservative
+limits are documented in [docs/fixture-scope.md](docs/fixture-scope.md).
+
 ## Native Mago
 
 Before adding a custom rule or attribute, establish what is already native:

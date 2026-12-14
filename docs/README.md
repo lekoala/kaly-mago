@@ -15,6 +15,8 @@
   escaping analysis.
 - [Redundant assertion analysis](assertion-analysis.md) — independent PHPUnit
   and kaly-tests analyzer plugins, chain semantics and runtime-contract limits.
+- [Fixture lifecycle scope analysis](fixture-scope.md) — configured expensive
+  fixture operations reported inside per-test lifecycle scopes.
 
 ## Native capabilities
 

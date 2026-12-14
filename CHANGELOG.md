@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Configurable `BuildTimeOnlyRule` architectural analysis for explicit methods
   reserved to compilation or warmup phases, with path exemptions, inheritance-aware
   native method resolution and framework-independent diagnostics.
+- Opt-in `FixtureScopeRule` analyzer plugin reporting configured expensive
+  shared-fixture operations inside PHPUnit `setUp()` or kaly-tests `Scope::Test`
+  resource lifecycle closures, with documented conservative coverage limits.
 - Independently activatable redundant assertion analyzer plugins for PHPUnit
   and kaly-tests, with framework-specific diagnostics and regression corpora.
   PHPUnit coverage includes literal boolean assertions, and both integrations
