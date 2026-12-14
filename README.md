@@ -374,17 +374,122 @@ files and directories. Class and function attribute discovery currently uses
 native declaration metadata scans because Mago does not yet expose an
 attribute-filtered class/function query; no local AST scan is performed.
 
+### `#[Sealed]`
+
+`Sealed` declares which class-like declarations may directly extend a class or
+implement/extend an interface:
+
+```php
+use Kaly\Mago\Attribute\Sealed;
+
+#[Sealed(Success::class, Failure::class)]
+interface Result
+{
+}
+
+final class Success implements Result
+{
+}
+
+abstract class Failure implements Result
+{
+}
+```
+
+Only direct relationships are checked. `Failure` may remain deliberately open:
+a `NetworkFailure` extending it is an indirect descendant of `Result` and is
+not prohibited by `Result`'s contract. When a branch needs its own boundary,
+declare `Sealed` on that branch too; nested contracts compose through their
+direct relationships. A permitted declaration may itself be final, sealed, or
+open.
+
+Authorization uses exact class-like identities. A homonymous class in another
+namespace is different, and an indirect descendant is never mistaken for the
+permitted direct declaration. Interface-to-interface inheritance and classes
+implementing several sealed interfaces are checked independently. Enums may be
+permitted implementations, but cannot themselves be sealed because they cannot
+have descendants. Anonymous classes have no stable class-like identity that can
+be listed usefully, so an anonymous implementation of a sealed interface is a
+violation.
+
+An empty `#[Sealed]` permits no direct extension or implementation. For a
+class, `final` is normally the clearer primitive and applying `Sealed` to a
+final class is reported as redundant. For an interface, PHP has no equivalent
+`final` declaration, so an empty contract can deliberately close the interface
+inside the analyzed codebase.
+
+The contract is static metadata only. It does not make a hierarchy exhaustive,
+does not infer algebraic data types, does not affect `match`, and performs no
+runtime enforcement.
+
+Unauthorized direct inheritance is `kaly/sealed-violation` and points both at
+the descendant declaration and at the sealed contract. Unknown permitted
+class-likes, malformed arguments, permitted declarations that are not direct
+descendants, use on a trait or enum, and redundant use on a final class are
+`kaly/invalid-contract`. Using the attribute on a function, method, property
+or other non-class-like target is rejected natively because the attribute is
+declared with `Attribute::TARGET_CLASS`.
+
+#### Native capability assessment
+
+Mago 1.66 already has partial native support in this area. Its analyzer reads
+the PHPDoc `@inheritors` annotation and reports `invalid-extend` or
+`invalid-implement`; Guard structural rules can also require positive
+constraints such as `must-extend` or `must-implement`. Those capabilities do
+not provide this declaration-level contract:
+
+- `@inheritors` is a hierarchy-wide inherited constraint, not a direct-only
+  declaration contract; branch-local redeclarations do not provide the
+  direct/open composition semantics defined here;
+- unknown or non-descendant entries in `@inheritors` do not produce the
+  dedicated malformed-contract validation required here;
+- the annotation has no useful empty form for explicitly permitting no direct
+  descendants;
+- Guard's positive inheritance constraints cannot express the negative closed
+  set "only these declarations may directly inherit".
+
+`Sealed` therefore fills a narrower gap instead of delegating to Guard or
+reconstructing PHP semantics. `ClassLikeMetadata` exposes the direct parent
+class and direct parent interfaces, while
+`Codebase::getMultipleDirectClassDescendants()` exposes the inverse direct
+relationships used for enforcement. Annotated declarations are discovered by
+scanning that same native metadata; no PHP source is parsed again.
+
+#### Sealed analysis perimeter and limitations
+
+Once a contract is discovered, enforcement is codebase-wide: direct descendants
+in other files and packages, including vendored sources exposed through Mago,
+are checked. As with other architectural contracts, merely installing a vendor
+package is not enough when its sources are outside Mago's merged metadata;
+expose them through the appropriate source configuration. The regression corpus
+covers cross-file, cross-package, warm-incremental and fresh-complete
+analysis, including changing only the permitted-descendant list while
+descendant files remain untouched.
+
+The SDK has no attribute-indexed class-like query. The prototype therefore
+performs a batched enumeration of Mago's native class-like metadata. That
+keeps package-owned contracts working without a secondary PHP analyzer, but its
+cost is linear in the merged codebase even when few declarations use `Sealed`.
+This cost belongs to the explicitly opt-in architectural analysis; if Mago adds
+a native attribute-indexed class-like query, it should replace the enumeration.
+
+Dynamic inheritance cannot exist in PHP's declarations, but unresolved or
+incomplete hierarchy metadata remains Mago's responsibility. If Mago reports an
+incomplete hierarchy, this contract inherits that limitation rather than
+guessing missing relationships.
+
 ### Development-only installation and runtime attributes
 
 Install the package with `composer require --dev`. PHP does not autoload an
 attribute class merely because executable code carries that attribute. After
-`composer install --no-dev`, production code using `#[RestrictedTo]` or
-`#[TestOnly]` continues to run as long as nothing reflects and instantiates the
-attribute. Reading attribute metadata with `Reflection*::getAttributes()` without `newInstance()`
-does not require the class; instantiating it does.
+`composer install --no-dev`, production code using `#[RestrictedTo]`,
+`#[TestOnly]` or `#[Sealed]` continues to run as long as nothing reflects
+and instantiates the attribute. Reading attribute metadata with
+`Reflection*::getAttributes()` without `newInstance()` does not require the
+class; instantiating it does.
 
-During analysis the extension registers an in-memory declaration of the
-attribute. This is not runtime machinery and is not autoloaded by production
+During analysis the extension registers an in-memory declaration of those
+attributes. This is not runtime machinery and is not autoloaded by production
 code; it only prevents consumers that do not index `vendor` from receiving a
 spurious unknown-attribute diagnostic. Indexed vendor sources use the same
 signature, so consumers can keep either source layout.

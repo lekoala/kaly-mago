@@ -196,6 +196,68 @@ function assertIncrementalIssues(string $label, array $expected, array $actual):
     }
 }
 
+function writeSealedIncrementalWorkspace(string $workspace, string $extension): void
+{
+    if (!is_dir($workspace . '/src')) {
+        mkdir($workspace . '/src', 0700, true);
+    }
+    if (!is_dir($workspace . '/.mago')) {
+        mkdir($workspace . '/.mago', 0700, true);
+    }
+    writeIncrementalWorker($workspace, $extension);
+    file_put_contents(
+        $workspace . '/mago.toml',
+        "[source]\npaths = [\"src\"]\n[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
+    );
+    file_put_contents($workspace . '/src/Forbidden.php', <<<'PHP'
+        <?php
+
+        namespace Fixture\SealedIncremental;
+
+        final class Forbidden implements Result
+        {
+        }
+        PHP);
+    file_put_contents($workspace . '/src/Success.php', <<<'PHP'
+        <?php
+
+        namespace Fixture\SealedIncremental;
+
+        final class Success implements Result
+        {
+        }
+        PHP);
+    writeSealedIncrementalContract($workspace, null);
+}
+
+function writeSealedIncrementalContract(string $workspace, ?string $attributeLine): void
+{
+    $attribute = $attributeLine === null ? '' : "{$attributeLine}\n";
+    file_put_contents($workspace . '/src/Result.php', <<<PHP
+        <?php
+
+        namespace Fixture\\SealedIncremental;
+
+        use Kaly\\Mago\\Attribute\\Sealed;
+
+        {$attribute}interface Result
+        {
+        }
+        PHP);
+}
+
+function copySealedIncrementalWorkspace(string $source, string $destination): void
+{
+    mkdir($destination, 0700, true);
+    mkdir($destination . '/src', 0700, true);
+    mkdir($destination . '/.mago', 0700, true);
+    foreach (['Result.php', 'Success.php', 'Forbidden.php'] as $file) {
+        copy($source . '/src/' . $file, $destination . '/src/' . $file);
+    }
+    copy($source . '/.mago/worker.php', $destination . '/.mago/worker.php');
+    copy($source . '/mago.toml', $destination . '/mago.toml');
+}
+
 function copyIncrementalWorkspace(string $source, string $destination): void
 {
     mkdir($destination, 0700, true);
@@ -233,6 +295,8 @@ function removeIncrementalWorkspace(string $path): void
 
 $workspace = sys_get_temp_dir() . '/kaly-mago-arch-incremental-' . bin2hex(random_bytes(6));
 $freshWorkspace = $workspace . '-fresh';
+$sealedWorkspace = $workspace . '-sealed';
+$freshSealedWorkspace = $sealedWorkspace . '-fresh';
 $attributeExtension = 'Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: true)';
 
 try {
@@ -349,8 +413,46 @@ try {
         runIncrementalAnalysis($workspace),
     );
 
+    writeSealedIncrementalWorkspace($sealedWorkspace, $attributeExtension);
+    assertIncrementalIssues('Unsealed declarations start without architectural diagnostics', [], runIncrementalAnalysis($sealedWorkspace));
+
+    writeSealedIncrementalContract($sealedWorkspace, '#[Sealed(Success::class)]');
+    $sealedViolation = [
+        'src/Forbidden.php:5 kaly/sealed-violation: `Fixture\SealedIncremental\Forbidden` may not directly implement sealed interface `Fixture\SealedIncremental\Result`.',
+    ];
+    assertIncrementalIssues(
+        'Adding a sealed contract must affect unchanged descendant files',
+        $sealedViolation,
+        runIncrementalAnalysis($sealedWorkspace),
+    );
+
+    copySealedIncrementalWorkspace($sealedWorkspace, $freshSealedWorkspace);
+    assertIncrementalIssues(
+        'Warm sealed diagnostics must match fresh complete analysis',
+        runIncrementalAnalysis($freshSealedWorkspace),
+        runIncrementalAnalysis($sealedWorkspace),
+    );
+    removeIncrementalWorkspace($freshSealedWorkspace);
+
+    writeSealedIncrementalContract($sealedWorkspace, '#[Sealed(Success::class, Forbidden::class)]');
+    assertIncrementalIssues(
+        'Adding a permitted descendant must affect unchanged descendant files',
+        [],
+        runIncrementalAnalysis($sealedWorkspace),
+    );
+
+    writeSealedIncrementalContract($sealedWorkspace, '#[Sealed(Success::class)]');
+    assertIncrementalIssues(
+        'Removing a permitted descendant must affect unchanged descendant files',
+        $sealedViolation,
+        runIncrementalAnalysis($sealedWorkspace),
+    );
+    removeIncrementalWorkspace($sealedWorkspace);
+
     echo "Incremental architecture corpus passed\n";
 } finally {
     removeIncrementalWorkspace($workspace);
     removeIncrementalWorkspace($freshWorkspace);
+    removeIncrementalWorkspace($sealedWorkspace);
+    removeIncrementalWorkspace($freshSealedWorkspace);
 }

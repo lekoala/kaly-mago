@@ -32,12 +32,16 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
 
     private readonly TestOnlyEnforcer $testOnlyEnforcer;
 
+    private readonly SealedInspector $sealedInspector;
+
     public function __construct(ArchitecturePolicy $policy = new ArchitecturePolicy())
     {
         $this->restrictionResolver = new RestrictionResolver($policy->restrictedCalls);
         $this->inventoryReporter = new InventoryReporter($policy, $this->restrictionResolver);
         $this->testOnlyResolver = new TestOnlyResolver($this->restrictionResolver);
         $this->testOnlyEnforcer = new TestOnlyEnforcer($policy);
+
+        $this->sealedInspector = new SealedInspector();
     }
 
     public function getDefinition(): PluginDefinition
@@ -70,6 +74,12 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
             final class TestOnly
             {
             }
+
+            #[\Attribute(\Attribute::TARGET_CLASS)]
+            final class Sealed
+            {
+                public function __construct(string ...$classes) {}
+            }
             PHP);
     }
 
@@ -83,6 +93,8 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
 
         $this->enforceRestrictions($context, $resolved['targets'], $configurationLocation);
         $this->testOnlyEnforcer->enforce($context, $this->testOnlyResolver->resolve($context->codebase), $configurationLocation);
+
+        $this->sealedInspector->enforce($context);
         $this->inventoryReporter->write($context, $resolved['targets'], $configurationLocation);
     }
 

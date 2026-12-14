@@ -2232,6 +2232,336 @@ checkArchitecture(
     ]),
 );
 
+checkArchitecture(
+    'sealed: interfaces authorize exact direct implementations and open indirect branches',
+    [
+        'src/SealedInterface.php:20 kaly/sealed-violation: `Fixture\SealedInterface\Forbidden` may not directly implement sealed interface `Fixture\SealedInterface\Result`. [Authorized direct descendants: Fixture\SealedInterface\Success, Fixture\SealedInterface\Failure, Fixture\SealedInterface\AllowedEnum]',
+        'src/SealedInterface.php:32 kaly/sealed-violation: `Fixture\SealedInterface\ForbiddenEnum` may not directly implement sealed interface `Fixture\SealedInterface\Result`. [Authorized direct descendants: Fixture\SealedInterface\Success, Fixture\SealedInterface\Failure, Fixture\SealedInterface\AllowedEnum]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/SealedInterface.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\SealedInterface;
+
+            use Kaly\Mago\Attribute\Sealed;
+
+            #[Sealed(Success::class, Failure::class, AllowedEnum::class)]
+            interface Result
+            {
+            }
+
+            final class Success implements Result
+            {
+            }
+
+            abstract class Failure implements Result
+            {
+            }
+
+            final class Forbidden implements Result
+            {
+            }
+
+            final class IndirectFailure extends Failure
+            {
+            }
+
+            enum AllowedEnum implements Result
+            {
+            }
+
+            enum ForbiddenEnum implements Result
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'sealed: abstract and concrete classes compose nested direct contracts',
+    [
+        'src/NestedSealed.php:33 kaly/sealed-violation: `Fixture\NestedSealed\OtherFailure` may not directly extend sealed class `Fixture\NestedSealed\Failure`. [Authorized direct descendants: Fixture\NestedSealed\ValidationFailure, Fixture\NestedSealed\OpenFailure]',
+        'src/NestedSealed.php:46 kaly/sealed-violation: `Fixture\NestedSealed\CashPayment` may not directly extend sealed class `Fixture\NestedSealed\Payment`. [Authorized direct descendant: Fixture\NestedSealed\ConcretePayment]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/NestedSealed.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\NestedSealed;
+
+            use Kaly\Mago\Attribute\Sealed;
+
+            #[Sealed(Success::class, Failure::class)]
+            interface Result
+            {
+            }
+
+            final class Success implements Result
+            {
+            }
+
+            #[Sealed(ValidationFailure::class, OpenFailure::class)]
+            abstract class Failure implements Result
+            {
+            }
+
+            final class ValidationFailure extends Failure
+            {
+            }
+
+            abstract class OpenFailure extends Failure
+            {
+            }
+
+            final class NetworkFailure extends OpenFailure
+            {
+            }
+
+            final class OtherFailure extends Failure
+            {
+            }
+
+            #[Sealed(ConcretePayment::class)]
+            class Payment
+            {
+            }
+
+            class ConcretePayment extends Payment
+            {
+            }
+
+            class CashPayment extends Payment
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'sealed: interface inheritance and simultaneous contracts stay independent',
+    [
+        'src/SimultaneousSealed.php:16 kaly/sealed-violation: `Fixture\SimultaneousSealed\UnauthorizedChild` may not directly extend sealed interface `Fixture\SimultaneousSealed\ParentContract`. [Authorized direct descendant: Fixture\SimultaneousSealed\AuthorizedChild]',
+        'src/SimultaneousSealed.php:42 kaly/sealed-violation: `Fixture\SimultaneousSealed\Both` may not directly implement sealed interface `Fixture\SimultaneousSealed\AlphaContract`. [Authorized direct descendant: Fixture\SimultaneousSealed\Alpha]',
+        'src/SimultaneousSealed.php:42 kaly/sealed-violation: `Fixture\SimultaneousSealed\Both` may not directly implement sealed interface `Fixture\SimultaneousSealed\BetaContract`. [Authorized direct descendant: Fixture\SimultaneousSealed\Beta]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/SimultaneousSealed.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\SimultaneousSealed;
+
+            use Kaly\Mago\Attribute\Sealed;
+
+            #[Sealed(AuthorizedChild::class)]
+            interface ParentContract
+            {
+            }
+
+            interface AuthorizedChild extends ParentContract
+            {
+            }
+
+            interface UnauthorizedChild extends ParentContract
+            {
+            }
+
+            final class IndirectImplementation implements AuthorizedChild
+            {
+            }
+
+            #[Sealed(Alpha::class)]
+            interface AlphaContract
+            {
+            }
+
+            #[Sealed(Beta::class)]
+            interface BetaContract
+            {
+            }
+
+            final class Alpha implements AlphaContract
+            {
+            }
+
+            final class Beta implements BetaContract
+            {
+            }
+
+            final class Both implements AlphaContract, BetaContract
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'sealed: anonymous implementations of closed interfaces are reported',
+    [
+        'src/AnonymousSealed.php:16 kaly/sealed-violation: `{anonymous-class:src/AnonymousSealed.php:16:16}` may not directly implement sealed interface `Fixture\AnonymousSealed\AnonymousResult`. [The Sealed contract permits no direct descendants.]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/AnonymousSealed.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\AnonymousSealed;
+
+            use Kaly\Mago\Attribute\Sealed;
+
+            #[Sealed]
+            interface AnonymousResult
+            {
+            }
+
+            final class AnonymousConsumer
+            {
+                public function make(): object
+                {
+                    return new class implements AnonymousResult {
+                    };
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'sealed: cross-file homonyms use exact class-like identities',
+    [
+        'src/PackageTwo/Implementation.php:7 kaly/sealed-violation: `Fixture\CrossPackage\PackageTwo\Implementation` may not directly implement sealed interface `Fixture\CrossPackage\Contracts\ExportedResult`. [Authorized direct descendant: Fixture\CrossPackage\PackageOne\Implementation]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/Contracts/ExportedResult.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\CrossPackage\Contracts;
+
+            use Fixture\CrossPackage\PackageOne\Implementation;
+            use Kaly\Mago\Attribute\Sealed;
+
+            #[Sealed(Implementation::class)]
+            interface ExportedResult
+            {
+            }
+            PHP,
+        'src/PackageOne/Implementation.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\CrossPackage\PackageOne;
+
+            use Fixture\CrossPackage\Contracts\ExportedResult;
+
+            class Implementation implements ExportedResult
+            {
+            }
+            PHP,
+        'src/PackageTwo/Implementation.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\CrossPackage\PackageTwo;
+
+            use Fixture\CrossPackage\Contracts\ExportedResult;
+
+            class Implementation implements ExportedResult
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'sealed: malformed, unknown, unrelated, redundant, and empty declarations are diagnosed',
+    [
+        'src/IndirectPermission.php:7 kaly/invalid-contract: Sealed permission `Fixture\InvalidSealed\IndirectPermission` is not a direct descendant of `Fixture\InvalidSealed\IndirectContract`.',
+        'src/IndirectPermission.php:12 kaly/sealed-violation: `Fixture\InvalidSealed\DirectPermission` may not directly extend sealed interface `Fixture\InvalidSealed\IndirectContract`. [Authorized direct descendant: Fixture\InvalidSealed\IndirectPermission]',
+        'src/InvalidSealed.php:7 kaly/invalid-contract: Sealed permits unknown class-like `Fixture\InvalidSealed\MissingPermission`.',
+        'src/InvalidSealed.php:12 kaly/invalid-contract: Sealed permission `Fixture\InvalidSealed\UnrelatedPermission` is not a direct descendant of `Fixture\InvalidSealed\UnrelatedContract`.',
+        'src/InvalidSealed.php:26 kaly/sealed-violation: `Fixture\InvalidSealed\ClosedImplementation` may not directly implement sealed interface `Fixture\InvalidSealed\ClosedContract`. [The Sealed contract permits no direct descendants.]',
+        'src/InvalidSealed.php:30 kaly/invalid-contract: Sealed is redundant on final class `Fixture\InvalidSealed\AlreadyFinal` because final already prevents every descendant.',
+        'src/InvalidSealed.php:35 kaly/invalid-contract: Sealed can only declare direct inheritance contracts on classes and interfaces.',
+        'src/InvalidSealed.php:40 kaly/invalid-contract: Sealed can only declare direct inheritance contracts on classes and interfaces.',
+        'src/InvalidSealed.php:45 kaly/invalid-contract: Sealed arguments must be positional static class strings, normally written as `ClassName::class`.',
+        'src/InvalidSealed.php:50 kaly/invalid-contract: Sealed arguments must be positional static class strings, normally written as `ClassName::class`.',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/InvalidSealed.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\InvalidSealed;
+
+            use Kaly\Mago\Attribute\Sealed;
+
+            #[Sealed(MissingPermission::class)]
+            interface UnknownPermission
+            {
+            }
+
+            #[Sealed(UnrelatedPermission::class)]
+            interface UnrelatedContract
+            {
+            }
+
+            final class UnrelatedPermission
+            {
+            }
+
+            #[Sealed]
+            interface ClosedContract
+            {
+            }
+
+            final class ClosedImplementation implements ClosedContract
+            {
+            }
+
+            #[Sealed]
+            final class AlreadyFinal
+            {
+            }
+
+            #[Sealed]
+            trait SealedTrait
+            {
+            }
+
+            #[Sealed]
+            enum SealedEnum
+            {
+            }
+
+            #[Sealed('Fixture\\InvalidSealed\\ClosedImplementation')]
+            interface MalformedString
+            {
+            }
+
+            #[Sealed(classes: ClosedImplementation::class)]
+            interface MalformedNamed
+            {
+            }
+            PHP,
+        'src/IndirectPermission.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\InvalidSealed;
+
+            use Kaly\Mago\Attribute\Sealed;
+
+            #[Sealed(IndirectPermission::class)]
+            interface IndirectContract
+            {
+            }
+
+            interface DirectPermission extends IndirectContract
+            {
+            }
+
+            final class IndirectPermission implements DirectPermission
+            {
+            }
+            PHP,
+    ]),
+);
+
 if ($failures > 0) {
     throw new RuntimeException("{$failures} architecture corpus case(s) failed");
 }
