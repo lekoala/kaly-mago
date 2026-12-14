@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Kaly\Mago\Architecture;
 
-use Kaly\Mago\Attribute\TestOnly;
 use Mago\Sdk\Analyzer\AfterAnalysisContext;
 use Mago\Sdk\Analyzer\AfterAnalysisHook;
 use Mago\Sdk\Analyzer\InitializationContext;
@@ -83,10 +82,7 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
         }
 
         $this->enforceRestrictions($context, $resolved['targets'], $configurationLocation);
-        $testOnlyTargets = $context->analysis->references->getReferencesTo(TestOnly::class) === []
-            ? []
-            : $this->testOnlyResolver->resolve($context->codebase);
-        $this->testOnlyEnforcer->enforce($context, $testOnlyTargets, $configurationLocation);
+        $this->testOnlyEnforcer->enforce($context, $this->testOnlyResolver->resolve($context->codebase), $configurationLocation);
         $this->inventoryReporter->write($context, $resolved['targets'], $configurationLocation);
     }
 
