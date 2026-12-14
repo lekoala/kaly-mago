@@ -364,9 +364,9 @@ share the same fully qualified name, exact attribution is impossible without
 reconstructing PHP semantics. Kaly therefore refuses to enforce a `TestOnly`
 target whose name is ambiguous (`kaly/test-only-ambiguous-symbol`) and treats an
 ambiguous reference origin as unauthorized rather than guessing. The same
-conservative rule applies to homonymous methods and class constants represented
-by the same member identifier. Rename one of the colliding symbols to make the
-contract enforceable.
+conservative rule applies to homonymous methods, class constants and enum cases
+represented by the same member identifier. Rename one of the colliding symbols
+to make the contract enforceable.
 
 Because authorization is file-based, every symbol in an authorized test file is
 inside the test perimeter. Keep test helpers and production code in separate
