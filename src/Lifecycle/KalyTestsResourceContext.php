@@ -34,6 +34,11 @@ final class KalyTestsResourceContext
         }
 
         $call = CallExpression::fromNode($source, $callNode);
+        foreach ($call->arguments as $argument) {
+            if ($argument->unpacked) {
+                return false;
+            }
+        }
         if ($call->getName($source) !== 'factory' || !ResourceDefinitionsType::matchesReceiver($context, $call)) {
             return false;
         }
