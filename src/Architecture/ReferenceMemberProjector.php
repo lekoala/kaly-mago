@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Kaly\Mago\Architecture;
 
 use Mago\Sdk\Analyzer\Codebase;
+use Mago\Sdk\Analyzer\Metadata\ClassConstantMetadata;
+use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
+use Mago\Sdk\Analyzer\Metadata\PropertyMetadata;
+use Mago\Sdk\SourceLocation;
 
 /**
  * Projects class-like member reference origins to stable architectural details.
@@ -16,53 +20,100 @@ final class ReferenceMemberProjector
 {
     /**
      * @return array{
-     *     type: 'method'|'property',
+     *     type: string,
      *     label: string,
      *     class: string|null,
-     *     location: \Mago\Sdk\SourceLocation|null
+     *     location: SourceLocation|null
      * }
      */
     public static function project(Codebase $codebase, MemberIdentifier $symbol): array
     {
         $class = self::originalClassName($codebase, $symbol->class);
         $method = $codebase->getDeclaringMethod($symbol->class, $symbol->member);
-        if (str_starts_with($class, '{anonymous-class:')) {
+        $property = $codebase->getDeclaringProperty($symbol->class, $symbol->member);
+        $constant = $codebase->getClassConstant($symbol->class, $symbol->member);
+        $matches = ($method !== null ? 1 : 0) + ($property !== null ? 1 : 0) + ($constant !== null ? 1 : 0);
+
+        if ($matches > 1) {
             return [
-                'type' => 'method',
-                'label' => '<no class>',
+                'type' => 'ambiguous',
+                'label' => $class . '::' . $symbol->member,
                 'class' => null,
-                'location' => $method?->nameLocation ?? $method?->location,
+                'location' => null,
             ];
         }
+        if ($property !== null) {
+            return self::projectProperty($class, $property);
+        }
+        if ($constant !== null) {
+            return self::projectConstant($class, $constant);
+        }
 
+        return self::projectMethod($codebase, $class, $symbol, $method);
+    }
+
+    /**
+     * @return array{type: string, label: string, class: string|null, location: SourceLocation|null}
+     */
+    private static function projectProperty(string $class, PropertyMetadata $property): array
+    {
+        $propertyName = str_starts_with($property->name, '$') ? $property->name : '$' . $property->name;
+
+        return self::finish($class, 'property', $class . '::' . $propertyName, $property->nameLocation ?? $property->location);
+    }
+
+    /**
+     * @return array{type: string, label: string, class: string|null, location: SourceLocation|null}
+     */
+    private static function projectConstant(string $class, ClassConstantMetadata $constant): array
+    {
+        return self::finish($class, 'constant', $class . '::' . $constant->name, $constant->location);
+    }
+
+    /**
+     * @return array{type: string, label: string, class: string|null, location: SourceLocation|null}
+     */
+    private static function projectMethod(Codebase $codebase, string $class, MemberIdentifier $symbol, ?FunctionLikeMetadata $method): array
+    {
         if ($method !== null && $method->identifier->class !== null) {
             $declaringClass = self::originalClassName($codebase, $method->identifier->class);
 
-            return [
-                'type' => 'method',
-                'label' => $declaringClass . '::' . $method->originalName . '()',
-                'class' => $declaringClass,
-                'location' => $method->nameLocation ?? $method->location,
-            ];
+            return self::finish(
+                $class,
+                'method',
+                $declaringClass . '::' . $method->originalName . '()',
+                $method->nameLocation ?? $method->location,
+                $declaringClass,
+            );
         }
 
-        $property = $codebase->getDeclaringProperty($symbol->class, $symbol->member);
-        if ($property !== null) {
-            $propertyName = str_starts_with($property->name, '$') ? $property->name : '$' . $property->name;
+        return self::finish($class, 'method', $class . '::' . $symbol->member . '()', null);
+    }
 
+    /**
+     * @return array{type: string, label: string, class: string|null, location: SourceLocation|null}
+     */
+    private static function finish(
+        string $class,
+        string $type,
+        string $label,
+        ?SourceLocation $location,
+        ?string $originClass = null,
+    ): array {
+        if (str_starts_with($class, '{anonymous-class:')) {
             return [
-                'type' => 'property',
-                'label' => $class . '::' . $propertyName,
-                'class' => $class,
-                'location' => $property->nameLocation ?? $property->location,
+                'type' => $type,
+                'label' => '<no class>',
+                'class' => null,
+                'location' => $location,
             ];
         }
 
         return [
-            'type' => 'method',
-            'label' => $class . '::' . $symbol->member . '()',
-            'class' => $class,
-            'location' => null,
+            'type' => $type,
+            'label' => $label,
+            'class' => $originClass ?? $class,
+            'location' => $location,
         ];
     }
 
