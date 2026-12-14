@@ -2278,6 +2278,27 @@ checkArchitecture(
     ]),
 );
 
+checkArchitecture('sealed: resolved class aliases authorize the canonical descendant', [], analyzeArchitecture($defaultExtension, [
+    'src/AliasedSealed.php' => <<<'PHP'
+        <?php
+
+        namespace Fixture\AliasedSealed;
+
+        use Kaly\Mago\Attribute\Sealed;
+
+        #[Sealed(SuccessAlias::class)]
+        interface Result
+        {
+        }
+
+        final class Success implements Result
+        {
+        }
+
+        class_alias(Success::class, SuccessAlias::class);
+        PHP,
+]));
+
 checkArchitecture(
     'sealed: abstract and concrete classes compose nested direct contracts',
     [

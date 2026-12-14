@@ -171,7 +171,7 @@ final class SealedInspector
      * }> $declarations
      * @param list<InvalidRestriction> $invalid
      */
-    private function validateDeclarations(Codebase $codebase, array $declarations, array &$invalid): void
+    private function validateDeclarations(Codebase $codebase, array &$declarations, array &$invalid): void
     {
         $permittedNames = [];
         foreach ($declarations as $declaration) {
@@ -187,7 +187,26 @@ final class SealedInspector
         $permittedMetadata = [];
         foreach ($codebase->getMultipleClassLikes($permittedNameList) as $index => $metadata) {
             $permittedMetadata[$permittedNameList[$index]] = $metadata;
+            if ($metadata !== null) {
+                $permittedMetadata[$metadata->name] = $metadata;
+            }
         }
+
+        foreach ($declarations as &$declaration) {
+            $canonical = [];
+            foreach ($declaration['permitted'] as $index => $permitted) {
+                $metadata = $permittedMetadata[$permitted['normalized']] ?? null;
+                if ($metadata === null) {
+                    continue;
+                }
+
+                $declaration['permitted'][$index]['name'] = $metadata->originalName;
+                $declaration['permitted'][$index]['normalized'] = $metadata->name;
+                $canonical[$metadata->name] = true;
+            }
+            $declaration['permittedNormalized'] = $canonical;
+        }
+        unset($declaration);
 
         foreach ($declarations as $declaration) {
             $direct = [];

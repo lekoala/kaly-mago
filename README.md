@@ -403,10 +403,12 @@ declare `Sealed` on that branch too; nested contracts compose through their
 direct relationships. A permitted declaration may itself be final, sealed, or
 open.
 
-Authorization uses exact class-like identities. A homonymous class in another
-namespace is different, and an indirect descendant is never mistaken for the
-permitted direct declaration. Interface-to-interface inheritance and classes
-implementing several sealed interfaces are checked independently. Enums may be
+Authorization uses exact class-like identities after normalizing each permission
+to the declaration it resolves to; a `class_alias()` therefore names the same
+canonical declaration rather than a second contract identity. A homonymous class
+in another namespace is different, and an indirect descendant is never mistaken
+for the permitted direct declaration. Interface-to-interface inheritance and
+classes implementing several sealed interfaces are checked independently. Enums may be
 permitted implementations, but cannot themselves be sealed because they cannot
 have descendants. Anonymous classes have no stable class-like identity that can
 be listed usefully, so an anonymous implementation of a sealed interface is a
