@@ -18,12 +18,19 @@ use Mago\Sdk\Reporting\Issue;
 use Mago\Sdk\Reporting\Level;
 use Mago\Sdk\Syntax\CallArgument;
 use Mago\Sdk\Syntax\CallExpression;
+use Mago\Sdk\Syntax\Node;
+use Mago\Sdk\Syntax\NodeKind;
+use Mago\Sdk\Syntax\SourceFile;
+use Mago\Sdk\Syntax\TriviaKind;
 
 /**
  * Reports PHPUnit type assertions that cannot fail according to Mago's semantic types.
  *
  * The plugin deliberately uses invocation argument types and the native type comparator. It does
  * not load PHPUnit, resolve assertion receivers itself, or infer PHP types independently.
+ * `trustedValuesOnly` narrows the perimeter to literals, direct call results and local variables
+ * without matching `@var` documentation or reference use, for suites that intentionally validate
+ * documented runtime boundaries.
  *
  * @mago-expect lint:cyclomatic-complexity — one branch per supported PHPUnit assertion form.
  * @mago-expect lint:kan-defect — the score follows those assertion forms, not a business workflow.
@@ -46,10 +53,19 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
         'assertNull',
     ];
 
+    private const BOOLEAN_ASSERTIONS = [
+        'assertTrue',
+        'assertFalse',
+    ];
+
     private const INSTANCE_ASSERTIONS = [
         'assertInstanceOf',
         'assertNotInstanceOf',
     ];
+
+    public function __construct(
+        private readonly bool $trustedValuesOnly = false,
+    ) {}
 
     public function getDefinition(): PluginDefinition
     {
@@ -69,7 +85,7 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
     public function getTargets(): array
     {
         $targets = [];
-        foreach ([...self::TYPE_ASSERTIONS, 'assertNotNull', ...self::INSTANCE_ASSERTIONS] as $method) {
+        foreach ([...self::TYPE_ASSERTIONS, 'assertNotNull', ...self::BOOLEAN_ASSERTIONS, ...self::INSTANCE_ASSERTIONS] as $method) {
             $targets[] = MethodTarget::exact(self::ASSERT_CLASS, $method);
         }
 
@@ -100,13 +116,18 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
             return;
         }
 
+        if (in_array($method, self::BOOLEAN_ASSERTIONS, true)) {
+            $this->analyzeBooleanAssertion($context, $call, $method);
+            return;
+        }
+
         $actual = $this->argument($call, 0, 'actual');
         if ($actual === null) {
             return;
         }
 
         $actualType = $context->argumentTypes[$actual->index] ?? null;
-        if ($actualType === null) {
+        if ($actualType === null || !$this->canReportValue($context, $actual->value, $actualType)) {
             return;
         }
 
@@ -129,6 +150,29 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
         }
     }
 
+    private function analyzeBooleanAssertion(NodeAnalysisContext $context, CallExpression $call, string $method): void
+    {
+        $actual = $this->argument($call, 0, 'condition');
+        if ($actual === null) {
+            return;
+        }
+
+        $actualType = $context->argumentTypes[$actual->index] ?? null;
+        if ($actualType === null || !$this->canReportValue($context, $actual->value, $actualType)) {
+            return;
+        }
+
+        $expected = $method === 'assertTrue';
+        $expectedType = $expected ? Type::true() : Type::false();
+        if (
+            $actualType->getLiteralBool() === $expected
+            || $context->types->isContainedBy($actualType, $expectedType)
+            || $this->isBooleanLiteral($context, $actual->value, $expected)
+        ) {
+            $this->report($context, $actual, $method, 'the value is already ' . ($expected ? 'true' : 'false'));
+        }
+    }
+
     private function analyzeInstanceAssertion(NodeAnalysisContext $context, CallExpression $call, string $method): void
     {
         $expected = $this->argument($call, 0, 'expected');
@@ -140,7 +184,7 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
         $expectedType = $context->argumentTypes[$expected->index] ?? null;
         $actualType = $context->argumentTypes[$actual->index] ?? null;
         $class = $expectedType?->getLiteralClassString();
-        if ($actualType === null || $class === null) {
+        if ($actualType === null || $class === null || !$this->canReportValue($context, $actual->value, $actualType)) {
             return;
         }
 
@@ -199,13 +243,93 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
 
     private function canonicalMethod(string $method): string
     {
-        foreach ([...self::TYPE_ASSERTIONS, 'assertNotNull', ...self::INSTANCE_ASSERTIONS] as $supportedMethod) {
+        foreach ([
+            ...self::TYPE_ASSERTIONS,
+            'assertNotNull',
+            ...self::BOOLEAN_ASSERTIONS,
+            ...self::INSTANCE_ASSERTIONS,
+        ] as $supportedMethod) {
             if (strcasecmp($method, $supportedMethod) === 0) {
                 return $supportedMethod;
             }
         }
 
         return $method;
+    }
+
+    private function canReportValue(NodeAnalysisContext $context, Node $value, Type $actualType): bool
+    {
+        if (!$this->trustedValuesOnly) {
+            return true;
+        }
+
+        $value = $this->unparenthesized($context->source, $value);
+
+        return match ($value->kind) {
+            NodeKind::Literal, NodeKind::LiteralFloat, NodeKind::LiteralInteger, NodeKind::LiteralString, NodeKind::Call => true,
+            NodeKind::Variable => $this->isTrustedVariable($context, $value, $actualType),
+            default => false,
+        };
+    }
+
+    private function isTrustedVariable(NodeAnalysisContext $context, Node $value, Type $actualType): bool
+    {
+        if ($actualType->flags->byReference) {
+            return false;
+        }
+
+        $text = trim($context->source->getText($value));
+        if (!preg_match('/^\$([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)$/', $text, $match)) {
+            return false;
+        }
+
+        $name = $match[1];
+
+        return !$this->hasVarAnnotation($context->source, $name) && !$this->hasReferenceSyntax($context->source, $name);
+    }
+
+    private function hasVarAnnotation(SourceFile $source, string $name): bool
+    {
+        foreach ($source->getTrivia() as $trivia) {
+            if ($trivia->kind !== TriviaKind::DocBlockComment) {
+                continue;
+            }
+
+            $pattern = '/@var\s+.+?\s+\$' . preg_quote($name, '/') . '\b/s';
+            if (preg_match($pattern, $source->getText($trivia->span)) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function hasReferenceSyntax(SourceFile $source, string $name): bool
+    {
+        return preg_match('/&\s*\$' . preg_quote($name, '/') . '\b/', $source->contents) === 1;
+    }
+
+    private function unparenthesized(SourceFile $source, Node $node): Node
+    {
+        while ($node->kind === NodeKind::Parenthesized || $node->kind === NodeKind::Expression) {
+            $child = $source->getChildren($node)[0] ?? null;
+            if ($child === null) {
+                return $node;
+            }
+            $node = $child;
+        }
+
+        return $node;
+    }
+
+    private function isBooleanLiteral(NodeAnalysisContext $context, Node $value, bool $expected): bool
+    {
+        $value = $this->unparenthesized($context->source, $value);
+        if ($value->kind !== NodeKind::Literal) {
+            return false;
+        }
+
+        return strtolower(trim($context->source->getText($value))) === ($expected ? 'true' : 'false');
     }
 
     private function report(NodeAnalysisContext $context, CallArgument $actual, string $method, string $reason): void

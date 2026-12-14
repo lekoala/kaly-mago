@@ -164,6 +164,7 @@ function checkAssertions(string $name, array $expected, array $actual): void
 }
 
 $phpUnitPlugin = 'new Kaly\\Mago\\Assertion\\PhpUnitRedundantAssertionPlugin()';
+$phpUnitTrustedPlugin = 'new Kaly\\Mago\\Assertion\\PhpUnitRedundantAssertionPlugin(trustedValuesOnly: true)';
 $kalyTestsPlugin = 'new Kaly\\Mago\\Assertion\\KalyTestsRedundantAssertionPlugin()';
 
 $phpUnitFiles = [
@@ -187,6 +188,8 @@ $phpUnitFiles = [
             final public static function assertIsResource(mixed $actual, string $message = ''): void {}
             final public static function assertNull(mixed $actual, string $message = ''): void {}
             final public static function assertNotNull(mixed $actual, string $message = ''): void {}
+            final public static function assertTrue(mixed $condition, string $message = ''): void {}
+            final public static function assertFalse(mixed $condition, string $message = ''): void {}
             final public static function assertInstanceOf(string $expected, mixed $actual, string $message = ''): void {}
             final public static function assertNotInstanceOf(string $expected, mixed $actual, string $message = ''): void {}
         }
@@ -307,6 +310,106 @@ $phpUnitFiles = [
         }
         PHP,
 ];
+
+$phpUnitBooleanFiles = [
+    'phpunit-stubs.php' => $phpUnitFiles['phpunit-stubs.php'],
+    'phpunit-boolean-cases.php' => <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        namespace Fixture\PhpUnitBoolean;
+
+        use PHPUnit\Framework\Assert;
+
+        function booleanAssertions(bool $bool): void
+        {
+            Assert::assertTrue(true);
+            Assert::assertFalse(false);
+            Assert::assertTRUE(condition: true);
+            Assert::assertTrue((true));
+            Assert::assertTrue(false);
+            Assert::assertFalse(true);
+            Assert::assertTrue($bool);
+            Assert::assertFalse($bool);
+        }
+        PHP,
+];
+
+checkAssertions(
+    'phpunit: boolean assertions cover literal truth values without reporting meaningful failures',
+    [
+        'phpunit-boolean-cases.php:11 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertTrue()` is redundant because the value is already true.',
+        'phpunit-boolean-cases.php:12 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertFalse()` is redundant because the value is already false.',
+        'phpunit-boolean-cases.php:13 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertTrue()` is redundant because the value is already true.',
+        'phpunit-boolean-cases.php:14 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertTrue()` is redundant because the value is already true.',
+    ],
+    analyzeAssertions($phpUnitBooleanFiles, [$phpUnitPlugin], 'kaly/phpunit/'),
+);
+
+$phpUnitTrustedFiles = [
+    'phpunit-stubs.php' => $phpUnitFiles['phpunit-stubs.php'],
+    'phpunit-trusted-cases.php' => <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        namespace Fixture\PhpUnitTrusted;
+
+        use PHPUnit\Framework\Assert;
+
+        final class TrustedFixture
+        {
+            public string $name = 'x';
+        }
+
+        function trustedNative(): string
+        {
+            return 'x';
+        }
+
+        /** @return string */
+        function trustedDocblock()
+        {
+            return 'x';
+        }
+
+        function trustedCases(string $param, TrustedFixture $fixture): void
+        {
+            Assert::assertIsString($param);
+            $local = 'x';
+            Assert::assertIsString($local);
+            Assert::assertIsString(trustedNative());
+            Assert::assertIsString(trustedDocblock());
+            Assert::assertIsString(($param));
+
+            /** @var string $documented */
+            $documented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+            Assert::assertIsString($documented);
+
+            $reference = 'x';
+            $alias =& $reference;
+            Assert::assertIsString($reference);
+            Assert::assertIsString($alias);
+
+            $filters = ['x'];
+            Assert::assertIsString($filters[0]);
+            Assert::assertIsString($fixture->name);
+        }
+        PHP,
+];
+
+checkAssertions(
+    'phpunit: trusted-values mode ignores documented variables, references, properties and array elements',
+    [
+        'phpunit-trusted-cases.php:27 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsString()` is redundant because the value is already a string.',
+        'phpunit-trusted-cases.php:29 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsString()` is redundant because the value is already a string.',
+        'phpunit-trusted-cases.php:30 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsString()` is redundant because the value is already a string.',
+        'phpunit-trusted-cases.php:31 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsString()` is redundant because the value is already a string.',
+        'phpunit-trusted-cases.php:32 Warning kaly/phpunit/redundant-assertion: PHPUnit `assertIsString()` is redundant because the value is already a string.',
+    ],
+    analyzeAssertions($phpUnitTrustedFiles, [$phpUnitTrustedPlugin], 'kaly/phpunit/'),
+);
 
 checkAssertions(
     'phpunit: redundant type assertions use native semantic types',

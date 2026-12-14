@@ -81,6 +81,11 @@ Mago:
 - `assertIsCallable` is redundant only when the argument type is contained in
   `Closure`.
 - `assertNotNull` is redundant when the argument type cannot be null.
+- `assertTrue` and `assertFalse` are redundant when the condition is the
+  corresponding literal boolean. Mago 1.66.3 widens literal boolean expression
+  types to `bool` in SDK results, so exact `true` and `false` argument nodes
+  are also recognized syntactically; composite boolean expressions are not
+  evaluated locally.
 - `assertInstanceOf` is redundant when the argument type is contained in the
   literal class-string target.
 - `assertNotInstanceOf` is redundant when the argument type cannot overlap the
@@ -169,8 +174,30 @@ expect($client->payload())->toBeString();
 ```
 
 Use the framework-specific identifier exactly as shown; suppressing one
-framework does not suppress the other. For suites dominated by boundary
-contract validation, prefer not enabling the corresponding plugin.
+framework does not suppress the other.
+
+### PHPUnit trusted-values mode
+
+PHPUnit consumers that intentionally validate documented external values can
+opt into a more conservative perimeter:
+
+```php
+new PhpUnitRedundantAssertionPlugin(trustedValuesOnly: true);
+```
+
+In this mode the plugin reports only literals, direct call results and local
+variables. A local variable is ignored when it has a matching `@var` docblock
+in the file, when Mago marks its type as by-reference, or when the file
+contains reference syntax for that variable. Property reads, array-element
+reads and other expression shapes are ignored because assertions on them often
+validate runtime contracts rather than restate compiler-enforced facts.
+
+This mode is deliberately conservative and lexical where Mago does not expose
+reference or provenance facts. It can miss genuinely redundant assertions, and
+direct call results can still carry a type that originated in PHPDoc. Keep
+using explicit suppression for those remaining boundary validations. For suites
+dominated by boundary contract validation, prefer not enabling the
+corresponding plugin.
 
 ## Verification
 
@@ -179,10 +206,12 @@ corpora cover positive and negative redundancy, mixed and unknown types,
 nullable and union types, intersection types, aliases, static and instance
 PHPUnit calls, inherited PHPUnit assertions, named arguments, unrelated
 homonyms, user-defined methods, assertion casing, visibility-sensitive callbacks,
-chain narrowing, negation, impossible chain links, impossible instance
-intersections, generic kaly-tests receivers, non-generic current API compatibility,
-warm-cache invalidation after a cross-file type change, independent activation
-and explicit suppression.
+literal `assertTrue`/`assertFalse` conditions, trusted-values filtering of
+`@var` variables, references, properties and array elements, chain narrowing,
+negation, impossible chain links, impossible instance intersections, generic
+kaly-tests receivers, non-generic current API compatibility, warm-cache
+invalidation after a cross-file type change, independent activation and
+explicit suppression.
 
 `make test-consumer-rules` also activates both plugins in a Composer consumer
 that installs neither PHPUnit nor kaly-tests and verifies that analysis runs
