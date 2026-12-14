@@ -260,6 +260,50 @@ checkArchitecture(
 );
 
 checkArchitecture(
+    'restricted-to: homonymous method constants keep their caller class',
+    [
+        'src/MemberCollision.php:1 kaly/restricted-access: Fixture\MemberCollision\Target::mutate() cannot be referenced from Fixture\MemberCollision\Intruder::run. [Authorized caller: Fixture\MemberCollision\Allowed]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/MemberCollision.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\MemberCollision;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class Target
+            {
+                #[RestrictedTo(Allowed::class)]
+                public function mutate(): void
+                {
+                }
+            }
+
+            final class Allowed
+            {
+                public const run = 'constant';
+
+                public function run(Target $target): void
+                {
+                    $target->mutate();
+                }
+            }
+
+            final class Intruder
+            {
+                public const run = 'constant';
+
+                public function run(Target $target): void
+                {
+                    $target->mutate();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
     'restricted-to: constructors, static methods, closures and first-class callables',
     [
         'src/Calls.php:22 kaly/restricted-access: Fixture\\Calls\\Document::__construct() cannot be referenced from Fixture\\Calls\\DirectFactory::create(). [Authorized caller: Fixture\\Calls\\DocumentFactory]',

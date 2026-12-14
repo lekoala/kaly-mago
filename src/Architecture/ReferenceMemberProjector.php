@@ -33,12 +33,7 @@ final class ReferenceMemberProjector
         $candidates = NativeMemberIdentity::candidates($codebase, $symbol);
 
         if ($candidates['matches'] > 1) {
-            return [
-                'type' => 'ambiguous',
-                'label' => $class . '::' . $symbol->member,
-                'class' => null,
-                'location' => null,
-            ];
+            return self::finish($class, 'ambiguous', $class . '::' . $symbol->member, null);
         }
         if ($candidates['property'] !== null) {
             return self::projectProperty($class, $candidates['property']);
