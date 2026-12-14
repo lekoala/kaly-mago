@@ -87,6 +87,34 @@ try {
             }
         }
 
+        interface SeparateContract
+        {
+            public function operate(): void;
+        }
+
+        final class SeparateAccount implements SeparateContract
+        {
+            public function operate(): void
+            {
+            }
+        }
+
+        final class ContractCaller
+        {
+            public function run(SeparateContract $contract): void
+            {
+                $contract->operate();
+            }
+        }
+
+        final class ConcreteCaller
+        {
+            public function run(SeparateAccount $account): void
+            {
+                $account->operate();
+            }
+        }
+
         trait InventoryOperations
         {
             public function shared(): void
@@ -156,7 +184,15 @@ try {
         . ";\n"
         . '$policy = new Kaly\\Mago\\Architecture\\ArchitecturePolicy('
         . "\n"
-        . '    restrictedCalls: [new Kaly\\Mago\\Architecture\\RestrictedCall([InventoryFixture\\Account::class, \'replaceEmail\'], [InventoryFixture\\AccountEditor::class])],'
+        . '    restrictedCalls: ['
+        . "\n"
+        . '        new Kaly\\Mago\\Architecture\\RestrictedCall([InventoryFixture\\Account::class, \'replaceEmail\'], [InventoryFixture\\AccountEditor::class]),'
+        . "\n"
+        . '        new Kaly\\Mago\\Architecture\\RestrictedCall([InventoryFixture\\SeparateContract::class, \'operate\'], [InventoryFixture\\ContractCaller::class]),'
+        . "\n"
+        . '        new Kaly\\Mago\\Architecture\\RestrictedCall([InventoryFixture\\SeparateAccount::class, \'operate\'], [InventoryFixture\\ConcreteCaller::class]),'
+        . "\n"
+        . '    ],'
         . "\n"
         . '    inventoryTargets: ['
         . "\n"
@@ -165,6 +201,8 @@ try {
         . '        new Kaly\\Mago\\Architecture\\InventoryTarget([InventoryFixture\\MutableAccount::class, \'replaceEmail\']),'
         . "\n"
         . '        new Kaly\\Mago\\Architecture\\InventoryTarget([InventoryFixture\\Account::class, \'replenish\']),'
+        . "\n"
+        . '        new Kaly\\Mago\\Architecture\\InventoryTarget([InventoryFixture\\SeparateContract::class, \'operate\']),'
         . "\n"
         . '    ],'
         . "\n"
@@ -255,12 +293,47 @@ try {
                 . json_encode($contract['summary'], JSON_THROW_ON_ERROR),
         );
     }
-    if (($account['effectiveAllowedCallers'] ?? null) !== ['InventoryFixture\\AccountEditor']) {
+    $accountPolicies = [];
+    foreach ($account['targetPolicies'] ?? [] as $policy) {
+        $accountPolicies[$policy['target']] = $policy['effectiveAllowedCallers'];
+    }
+    if (($accountPolicies['InventoryFixture\\Account::replaceEmail'] ?? null) !== ['InventoryFixture\\AccountEditor']) {
         throw new RuntimeException(
-            'Inventory does not expose the effective authorized callers: '
-                . json_encode($account['effectiveAllowedCallers'], JSON_THROW_ON_ERROR),
+            'Inventory does not expose per-target effective authorized callers: '
+                . json_encode($account['targetPolicies'] ?? null, JSON_THROW_ON_ERROR),
         );
     }
+    $separate = $symbols['InventoryFixture\\SeparateContract::operate'] ?? null;
+    if (!is_array($separate)) {
+        throw new RuntimeException('The inventory report does not contain the heterogeneous interface target');
+    }
+    $separatePolicies = [];
+    foreach ($separate['targetPolicies'] ?? [] as $policy) {
+        $separatePolicies[$policy['target']] = $policy['effectiveAllowedCallers'];
+    }
+    $expectedSeparatePolicies = [
+        'InventoryFixture\\SeparateContract::operate' => ['InventoryFixture\\ContractCaller'],
+        'InventoryFixture\\SeparateAccount::operate' => [],
+    ];
+    if ($separatePolicies !== $expectedSeparatePolicies) {
+        throw new RuntimeException(
+            'Inventory does not keep heterogeneous target policies separate: ' . json_encode($separatePolicies, JSON_THROW_ON_ERROR),
+        );
+    }
+    $separateAuthorizations = [];
+    foreach ($separate['references'] ?? [] as $reference) {
+        $separateAuthorizations[$reference['target'] . '|' . $reference['origin']['label']] = $reference['authorized'];
+    }
+    if (
+        ($separateAuthorizations['InventoryFixture\\SeparateContract::operate|InventoryFixture\\ContractCaller::run()'] ?? null) !== true
+        || ($separateAuthorizations['InventoryFixture\\SeparateAccount::operate|InventoryFixture\\ConcreteCaller::run()'] ?? null) !== false
+    ) {
+        throw new RuntimeException(
+            'Inventory reference authorization does not follow the policy of each canonical target: '
+                . json_encode($separateAuthorizations, JSON_THROW_ON_ERROR),
+        );
+    }
+
     $staticTarget = $symbols['InventoryFixture\\Account::replenish'] ?? null;
     if (!is_array($staticTarget)) {
         throw new RuntimeException('The inventory report does not contain the static method target');

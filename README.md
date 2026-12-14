@@ -225,6 +225,12 @@ Instance methods, static methods, constructors, null-safe access and resolved
 first-class callables are covered when Mago records them as resolved body
 references. The following remain outside the guaranteed perimeter:
 
+- interface contracts inherited through a base method or trait declaration
+  that is not itself limited to implementers: canonical references cannot
+  distinguish implementing receivers from unrelated users of the same shared
+  declaration, so the contract is enforced on the interface declaration and on
+  unambiguous overriding implementations, not claimed for that ambiguous
+  shared declaration;
 - private parent methods when the child declares a homonymous method: PHP
   scope rules can select the parent private method inside the parent scope,
   but Mago's current reference graph may resolve the edge to the child
@@ -300,8 +306,9 @@ contains:
 - `references`: native resolved body-reference edges, with canonical target,
   origin type/label/class, declaration location, authorization state and
   source category;
-- `restrictions`: applicable local and external declarations;
-- `effectiveAllowedCallers`: the intersection of those declarations;
+- `targetPolicies`: each canonical target with its applicable local and
+  external declarations plus that target's own effective caller intersection
+  (`null` means unrestricted; policies are never merged across targets);
 - `summary`: reference-edge, authorized/unauthorized/unrestricted and distinct
   origin counts;
 - top-level `coverage`: explicit limitations.

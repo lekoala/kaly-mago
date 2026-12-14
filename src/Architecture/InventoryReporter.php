@@ -87,8 +87,7 @@ final class InventoryReporter
             return [
                 'symbol' => $selected,
                 'error' => $resolution['error'],
-                'restrictions' => [],
-                'effectiveAllowedCallers' => null,
+                'targetPolicies' => [],
                 'references' => [],
                 'summary' => [
                     'referenceEdges' => 0,
@@ -101,22 +100,10 @@ final class InventoryReporter
         }
 
         $references = $this->collectReferences($context, $resolution['targets'], $restrictionTargets);
-        $restrictionList = $this->collectRestrictions($resolution['targets'], $restrictionTargets);
-        $effectiveAllowed = $restrictionList === []
-            ? null
-            : RestrictedAccessIssueFactory::effectiveDisplayCallers(
-                $restrictionList,
-                Restriction::effectiveAllowedCallers($restrictionList),
-            );
 
         return [
             'symbol' => $selected,
-            'restrictions' => array_map(static fn(Restriction $restriction): array => [
-                'source' => $restriction->source,
-                'allowedCallers' => $restriction->allowedCallers,
-                'reason' => $restriction->reason,
-            ], $restrictionList),
-            'effectiveAllowedCallers' => $effectiveAllowed,
+            'targetPolicies' => $this->collectTargetPolicies($resolution['targets'], $restrictionTargets),
             'references' => $references,
             'summary' => $this->summarizeReferences($references),
         ];
@@ -182,22 +169,34 @@ final class InventoryReporter
     /**
      * @param list<array{class: string, method: string}> $targets
      * @param array<string, array{class: string, method: string, restrictions: list<Restriction>}> $restrictionTargets
-     * @return list<Restriction>
+     * @return list<array{
+     *     target: string,
+     *     effectiveAllowedCallers: list<string>|null,
+     *     restrictions: list<array{source: string, allowedCallers: list<string>, reason: string|null}>
+     * }>
      */
-    private function collectRestrictions(array $targets, array $restrictionTargets): array
+    private function collectTargetPolicies(array $targets, array $restrictionTargets): array
     {
-        $allRestrictions = [];
+        $policies = [];
         foreach ($targets as $target) {
-            foreach ($restrictionTargets[self::key($target['class'], $target['method'])]['restrictions'] ?? [] as $restriction) {
-                $allRestrictions[json_encode([
-                    $restriction->source,
-                    $restriction->allowedCallers,
-                    $restriction->reason,
-                ], JSON_THROW_ON_ERROR)] = $restriction;
-            }
+            $targetRestrictions = $restrictionTargets[self::key($target['class'], $target['method'])]['restrictions'] ?? [];
+            $policies[] = [
+                'target' => $target['class'] . '::' . $target['method'],
+                'effectiveAllowedCallers' => $targetRestrictions === []
+                    ? null
+                    : RestrictedAccessIssueFactory::effectiveDisplayCallers(
+                        $targetRestrictions,
+                        Restriction::effectiveAllowedCallers($targetRestrictions),
+                    ),
+                'restrictions' => array_map(static fn(Restriction $restriction): array => [
+                    'source' => $restriction->source,
+                    'allowedCallers' => $restriction->allowedCallers,
+                    'reason' => $restriction->reason,
+                ], $targetRestrictions),
+            ];
         }
 
-        return array_values($allRestrictions);
+        return $policies;
     }
 
     /**
