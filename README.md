@@ -376,6 +376,10 @@ attribute-filtered class/function query; no local AST scan is performed.
 
 ### `#[Sealed]`
 
+See [Native Mago contracts](docs/native-mago-contracts.md) for the native
+`@inheritors`/`@sealed` capabilities and the decision criteria between those
+annotations and this attribute.
+
 `Sealed` declares which class-like declarations may directly extend a class or
 implement/extend an interface:
 
@@ -401,18 +405,20 @@ a `NetworkFailure` extending it is an indirect descendant of `Result` and is
 not prohibited by `Result`'s contract. When a branch needs its own boundary,
 declare `Sealed` on that branch too; nested contracts compose through their
 direct relationships. A permitted declaration may itself be final, sealed, or
-open.
+open. If an indirect descendant explicitly repeats `implements Result`, Mago's
+native metadata records that declaration as a direct implementation of the
+root contract, so it must be authorized there.
 
-Authorization uses exact class-like identities after normalizing each permission
-to the declaration it resolves to; a `class_alias()` therefore names the same
-canonical declaration rather than a second contract identity. A homonymous class
-in another namespace is different, and an indirect descendant is never mistaken
-for the permitted direct declaration. Interface-to-interface inheritance and
-classes implementing several sealed interfaces are checked independently. Enums may be
-permitted implementations, but cannot themselves be sealed because they cannot
-have descendants. Anonymous classes have no stable class-like identity that can
-be listed usefully, so an anonymous implementation of a sealed interface is a
-violation.
+Authorization uses exact class-like identities after normalizing each
+permission to the declaration it resolves to; a `class_alias()` therefore
+names the same canonical declaration rather than a second contract identity. A
+homonymous class in another namespace is different, and an indirect descendant
+is never mistaken for the permitted direct declaration. Interface-to-interface
+inheritance and classes implementing several sealed interfaces are checked
+independently. Enums may be permitted implementations, but cannot themselves
+be sealed because they cannot have descendants. Anonymous classes have no
+stable class-like identity that can be listed usefully, so an anonymous
+implementation of a sealed interface is a violation.
 
 An empty `#[Sealed]` permits no direct extension or implementation. For a
 class, `final` is normally the clearer primitive and applying `Sealed` to a
@@ -434,17 +440,24 @@ declared with `Attribute::TARGET_CLASS`.
 
 #### Native capability assessment
 
-Mago 1.66 already has partial native support in this area. Its analyzer reads
-the PHPDoc `@inheritors` annotation and reports `invalid-extend` or
+Mago 1.66.3 already has partial native support in this area. Its analyzer
+recognizes both PHPDoc spellings `@sealed` and `@inheritors` as the same
+native inheritance annotation and reports `invalid-extend` or
 `invalid-implement`; Guard structural rules can also require positive
-constraints such as `must-extend` or `must-implement`. Those capabilities do
-not provide this declaration-level contract:
+constraints such as `must-extend` or `must-implement`. The capability is
+therefore not absent natively. The difference is semantic: those capabilities
+do not provide this declaration-level contract:
 
-- `@inheritors` is a hierarchy-wide inherited constraint, not a direct-only
-  declaration contract; branch-local redeclarations do not provide the
-  direct/open composition semantics defined here;
-- unknown or non-descendant entries in `@inheritors` do not produce the
-  dedicated malformed-contract validation required here;
+- native permissions are matched against the descendant or one of its parent
+  classes, parent interfaces, or used traits rather than strictly against
+  direct parentage;
+- abstract classes and traits pass the immediate native permission check, so
+  unauthorized intermediate branches are not rejected at their own declaration
+  in the way this contract requires;
+- interface-to-interface inheritance is not diagnosed natively, while
+  `#[Sealed]` treats it as a direct inheritance relationship;
+- permissions are not validated as direct declarations, because that is
+  outside the native annotation's semantics;
 - the annotation has no useful empty form for explicitly permitting no direct
   descendants;
 - Guard's positive inheritance constraints cannot express the negative closed

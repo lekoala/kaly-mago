@@ -2278,6 +2278,39 @@ checkArchitecture(
     ]),
 );
 
+checkArchitecture(
+    'sealed: repeated root implementations are native direct relationships',
+    [
+        'src/RepeatedImplementation.php:20 kaly/sealed-violation: `Fixture\RepeatedImplementation\NetworkFailure` may not directly implement sealed interface `Fixture\RepeatedImplementation\Result`. [Authorized direct descendants: Fixture\RepeatedImplementation\Success, Fixture\RepeatedImplementation\Failure]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/RepeatedImplementation.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\RepeatedImplementation;
+
+            use Kaly\Mago\Attribute\Sealed;
+
+            #[Sealed(Success::class, Failure::class)]
+            interface Result
+            {
+            }
+
+            final class Success implements Result
+            {
+            }
+
+            abstract class Failure implements Result
+            {
+            }
+
+            final class NetworkFailure extends Failure implements Result
+            {
+            }
+            PHP,
+    ]),
+);
+
 checkArchitecture('sealed: resolved class aliases authorize the canonical descendant', [], analyzeArchitecture($defaultExtension, [
     'src/AliasedSealed.php' => <<<'PHP'
         <?php
