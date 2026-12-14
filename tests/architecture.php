@@ -1,0 +1,1630 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Behaviour corpus for the architectural analyzer.
+ *
+ * Every case runs the real Mago executable and extension worker in a throwaway
+ * workspace. Native diagnostics are not assertions here; the corpus checks the
+ * exact architectural diagnostics emitted by the extension.
+ */
+
+$package = dirname(__DIR__);
+$mago = $package . '/vendor/bin/mago';
+$failures = 0;
+
+/**
+ * @param array<string, string> $files
+ * @return list<string>
+ */
+function analyzeArchitecture(string $extension, array $files): array
+{
+    global $package, $mago;
+
+    $workspace = sys_get_temp_dir() . '/kaly-mago-architecture-' . bin2hex(random_bytes(6));
+    mkdir($workspace, 0700, true);
+
+    try {
+        foreach ($files as $path => $source) {
+            $target = $workspace . '/' . $path;
+            $directory = dirname($target);
+            if (!is_dir($directory)) {
+                mkdir($directory, 0700, true);
+            }
+            file_put_contents($target, $source);
+        }
+
+        mkdir($workspace . '/.mago');
+        file_put_contents(
+            $workspace . '/.mago/worker.php',
+            "<?php\nrequire "
+            . var_export($package . '/vendor/autoload.php', true)
+            . ";\n(new Mago\\Sdk\\Worker("
+            . $extension
+            . "))->run();\n",
+        );
+        file_put_contents(
+            $workspace . '/mago.toml',
+            "[source]\npaths = [\"src\", \"tests\"]\n[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
+        );
+
+        $process = proc_open(
+            [PHP_BINARY, $mago, '--workspace', $workspace, 'analyze', '--reporting-format', 'json'],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+        if ($process === false) {
+            throw new RuntimeException('Unable to start Mago');
+        }
+
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $status = proc_close($process);
+
+        foreach (['ERROR', 'Fatal error', 'worker failed', 'disconnected', 'Parse error'] as $marker) {
+            if (str_contains($stderr, $marker)) {
+                throw new RuntimeException("Mago reported an engine or extension error:\n{$stderr}");
+            }
+        }
+        if ($status !== 0 && $status !== 1) {
+            throw new RuntimeException("Mago exited with status {$status}:\n{$stdout}\n{$stderr}");
+        }
+
+        $report = json_decode((string) $stdout, true);
+        if (!is_array($report) || !is_array($report['issues'] ?? null)) {
+            throw new RuntimeException("Mago did not return a report (exit {$status}):\n{$stdout}\n{$stderr}");
+        }
+
+        $issues = [];
+        foreach ($report['issues'] as $issue) {
+            $code = $issue['code'] ?? null;
+            if (!is_string($code) || !str_starts_with($code, 'kaly/')) {
+                continue;
+            }
+            $annotation = $issue['annotations'][0] ?? null;
+            if (!is_array($annotation)) {
+                throw new RuntimeException("A {$code} issue has no location");
+            }
+            $span = $annotation['span'] ?? [];
+            $file = $span['file_id']['name'] ?? null;
+            $line = $span['start']['line'] ?? null;
+            $message = $issue['message'] ?? null;
+            if (!is_string($file) || !is_int($line) || !is_string($message)) {
+                throw new RuntimeException("A {$code} issue has an incomplete location");
+            }
+            $notes = array_values(array_filter(array_map(static fn(mixed $note): ?string => is_string($note)
+                ? $note
+                : null, $issue['notes'] ?? [])));
+            $issues[] = $file . ':' . $line . ' ' . $code . ': ' . $message . ($notes === [] ? '' : ' [' . implode(' | ', $notes) . ']');
+        }
+        sort($issues, SORT_NATURAL);
+
+        return $issues;
+    } finally {
+        removeArchitectureWorkspace($workspace);
+    }
+}
+
+function removeArchitectureWorkspace(string $path): void
+{
+    if (!is_dir($path)) {
+        return;
+    }
+
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST,
+    );
+    foreach ($iterator as $entry) {
+        $pathname = $entry->getPathname();
+        $entry->isDir() && !$entry->isLink() ? rmdir($pathname) : unlink($pathname);
+    }
+    rmdir($path);
+}
+
+/** @param list<string> $expected @param list<string> $actual */
+function checkArchitecture(string $name, array $expected, array $actual): void
+{
+    global $failures;
+
+    if ($expected === $actual) {
+        echo "PASSED  {$name}\n";
+
+        return;
+    }
+
+    $failures++;
+    echo "FAILED  {$name}\n";
+    echo "Expected:\n  " . implode("\n  ", $expected) . "\n";
+    echo "Actual:\n  " . implode("\n  ", $actual) . "\n";
+}
+
+$defaultExtension = 'Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: true)';
+
+$mutationOwnership = [
+    'src/Account.php' => <<<'PHP'
+        <?php
+
+        namespace Fixture\Account;
+
+        use Kaly\Mago\Attribute\RestrictedTo;
+
+        final class EmailAddress
+        {
+        }
+
+        final class Account
+        {
+            #[RestrictedTo(ChangeAccountEmail::class)]
+            public function replaceEmail(EmailAddress $email): void
+            {
+            }
+
+            public function updateFromImport(EmailAddress $email): void
+            {
+                $this->replaceEmail($email);
+            }
+        }
+
+        final class ChangeAccountEmail
+        {
+            public function apply(Account $account, EmailAddress $email): void
+            {
+                $account->replaceEmail($email);
+            }
+        }
+
+        final class ImportAccounts
+        {
+            public function update(Account $account, EmailAddress $email): void
+            {
+                $account->replaceEmail($email);
+            }
+        }
+        PHP,
+];
+
+checkArchitecture(
+    'restricted-to: the mutation-ownership operation cannot be bypassed',
+    [
+        'src/Account.php:18 kaly/restricted-access: Fixture\\Account\\Account::replaceEmail() cannot be referenced from Fixture\\Account\\Account::updateFromImport(). [Authorized caller: Fixture\\Account\\ChangeAccountEmail]',
+        'src/Account.php:34 kaly/restricted-access: Fixture\\Account\\Account::replaceEmail() cannot be referenced from Fixture\\Account\\ImportAccounts::update(). [Authorized caller: Fixture\\Account\\ChangeAccountEmail]',
+    ],
+    analyzeArchitecture($defaultExtension, $mutationOwnership),
+);
+
+checkArchitecture(
+    'restricted-to: unrelated homonymous methods and explicit self authorization',
+    [
+        'src/SelfAccess.php:22 kaly/restricted-access: Fixture\\SelfAccess\\Target::mutate() cannot be referenced from Fixture\\SelfAccess\\Intruder::run(). [Authorized caller: Fixture\\SelfAccess\\Target]',
+        'src/SelfAccess.php:40 kaly/restricted-access: Fixture\\SelfAccess\\StaticTarget::create() cannot be referenced from Fixture\\SelfAccess\\StaticTarget::internal(). [Authorized caller: Fixture\\SelfAccess\\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/SelfAccess.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\SelfAccess;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class Target
+            {
+                #[RestrictedTo(self::class)]
+                public function mutate(): void
+                {
+                }
+
+                public function internal(): void
+                {
+                    $this->mutate();
+                }
+            }
+
+            final class Intruder
+            {
+                public function run(Target $target): void
+                {
+                    $target->mutate();
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class StaticTarget
+            {
+                #[RestrictedTo(Owner::class)]
+                public static function create(): self
+                {
+                    return new self();
+                }
+
+                public static function internal(): void
+                {
+                    self::create();
+                }
+            }
+
+            final class Unrelated
+            {
+                public function mutate(): void
+                {
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: constructors, static methods, closures and first-class callables',
+    [
+        'src/Calls.php:22 kaly/restricted-access: Fixture\\Calls\\Document::__construct() cannot be referenced from Fixture\\Calls\\DirectFactory::create(). [Authorized caller: Fixture\\Calls\\DocumentFactory]',
+        'src/Calls.php:55 kaly/restricted-access: Fixture\\Calls\\Token::create() cannot be referenced from Fixture\\Calls\\StaticIntruder::create(). [Authorized caller: Fixture\\Calls\\StaticOwner]',
+        'src/Calls.php:71 kaly/restricted-access: Fixture\\Calls\\Document::seal() cannot be referenced from Fixture\\Calls\\CallableIntruder::callback(). [Authorized caller: Fixture\\Calls\\CallableOwner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/Calls.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\Calls;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class Document
+            {
+                #[RestrictedTo(DocumentFactory::class)]
+                public function __construct()
+                {
+                }
+
+                #[RestrictedTo(CallableOwner::class)]
+                public function seal(): void
+                {
+                }
+            }
+
+            final class DirectFactory
+            {
+                public function create(): Document
+                {
+                    return new Document();
+                }
+            }
+
+            final class DocumentFactory
+            {
+                public function create(): Document
+                {
+                    return new Document();
+                }
+            }
+
+            final class Token
+            {
+                #[RestrictedTo(StaticOwner::class)]
+                public static function create(): self
+                {
+                    return new self();
+                }
+            }
+
+            final class StaticOwner
+            {
+                public function create(): void
+                {
+                    Token::create();
+                }
+            }
+
+            final class StaticIntruder
+            {
+                public function create(): void
+                {
+                    Token::create();
+                }
+            }
+
+            final class CallableOwner
+            {
+                public function callback(Document $document): callable
+                {
+                    return fn() => $document->seal();
+                }
+            }
+
+            final class CallableIntruder
+            {
+                public function callback(Document $document): callable
+                {
+                    return $document->seal(...);
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: private method contracts still apply to their declaring class',
+    [
+        'src/PrivateDirect.php:14 kaly/restricted-access: Fixture\\PrivateDirect\\Service::execute() cannot be referenced from Fixture\\PrivateDirect\\Service::internal(). [Authorized caller: Fixture\\PrivateDirect\\Collaborator]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/PrivateDirect.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\PrivateDirect;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class Service
+            {
+                #[RestrictedTo(Collaborator::class)]
+                private function execute(): void
+                {
+                }
+
+                public function internal(): void
+                {
+                    $this->execute();
+                }
+            }
+
+            final class Collaborator
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: private parent methods do not restrict unrelated child methods',
+    [],
+    analyzeArchitecture($defaultExtension, [
+        'src/PrivateParent.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\PrivateParent;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class ParentService
+            {
+                #[RestrictedTo(Collaborator::class)]
+                private function execute(): void
+                {
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+                public function execute(): void
+                {
+                }
+            }
+
+            final class Collaborator
+            {
+            }
+
+            final class Caller
+            {
+                public function run(ChildService $service): void
+                {
+                    $service->execute();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'upstream limitation: private parent scope with a child homonym is not guaranteed',
+    [],
+    analyzeArchitecture($defaultExtension, [
+        'src/PrivateScope.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\PrivateScope;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class ParentService
+            {
+                #[RestrictedTo(Owner::class)]
+                private function execute(): void
+                {
+                }
+
+                public function passThrough(ChildService $service): void
+                {
+                    $service->execute();
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+                public function execute(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: explicit child static calls do not use the parent private scope',
+    [
+        'src/StaticPrivateScope.php:14 kaly/restricted-access: Fixture\\StaticPrivateScope\\ChildService::execute() cannot be referenced from Fixture\\StaticPrivateScope\\ParentService::callChild(). [Authorized caller: Fixture\\StaticPrivateScope\\ChildCollaborator]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/StaticPrivateScope.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\StaticPrivateScope;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class ParentService
+            {
+                #[RestrictedTo(ParentCollaborator::class)]
+                private static function execute(): void
+                {
+                }
+
+                public function callChild(): void
+                {
+                    ChildService::execute();
+                    ChildService::execute(...);
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+                #[RestrictedTo(ChildCollaborator::class)]
+                public static function execute(): void
+                {
+                }
+            }
+
+            final class ParentCollaborator
+            {
+            }
+
+            final class ChildCollaborator
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: inherited private static methods use the parent scope',
+    [
+        'src/InheritedStaticPrivateScope.php:14 kaly/restricted-access: Fixture\\InheritedStaticPrivateScope\\ParentService::execute() cannot be referenced from Fixture\\InheritedStaticPrivateScope\\ParentService::callChild(). [Authorized caller: Fixture\\InheritedStaticPrivateScope\\ParentCollaborator]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/InheritedStaticPrivateScope.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\InheritedStaticPrivateScope;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class ParentService
+            {
+                #[RestrictedTo(ParentCollaborator::class)]
+                private static function execute(): void
+                {
+                }
+
+                public function callChild(): void
+                {
+                    ChildService::execute();
+                    ChildService::execute(...);
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+            }
+
+            final class ParentCollaborator
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: intersection receivers include every object type',
+    [
+        'src/Intersection.php:31 kaly/restricted-access: Fixture\\Intersection\\RestrictedBoundary::act() cannot be referenced from Fixture\\Intersection\\Intruder::run(). [Authorized caller: Fixture\\Intersection\\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/Intersection.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\Intersection;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            interface PlainBoundary
+            {
+                public function act(): void;
+            }
+
+            interface RestrictedBoundary
+            {
+                #[RestrictedTo(Owner::class)]
+                public function act(): void;
+            }
+
+            final class Service implements PlainBoundary, RestrictedBoundary
+            {
+                public function act(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class Intruder
+            {
+                public function run(PlainBoundary&RestrictedBoundary $service): void
+                {
+                    $service->act();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: resolved array callables are references within the contract perimeter',
+    [
+        'src/ArrayCallable.php:21 kaly/restricted-access: Fixture\\ArrayCallable\\Document::seal() cannot be referenced from Fixture\\ArrayCallable\\Intruder::bypass(). [Authorized caller: Fixture\\ArrayCallable\\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/ArrayCallable.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\ArrayCallable;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class Document
+            {
+                #[RestrictedTo(Owner::class)]
+                public function seal(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class Intruder
+            {
+                public function bypass(Document $document): void
+                {
+                    $callback = [$document, 'seal'];
+                    call_user_func($callback);
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: parent calls in anonymous classes are not dropped',
+    [
+        'src/AnonymousParent.php:24 kaly/restricted-access: Fixture\\AnonymousParent\\Document::seal() cannot be referenced from <no class>. [Authorized caller: Fixture\\AnonymousParent\\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/AnonymousParent.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\AnonymousParent;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class Document
+            {
+                #[RestrictedTo(Owner::class)]
+                public function seal(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class Factory
+            {
+                public function anonymous(): object
+                {
+                    return new class extends Document {
+                        public function run(): void
+                        {
+                            parent::seal();
+                        }
+                    };
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: anonymous constructor arguments use the enclosing parent scope',
+    [
+        'src/AnonymousConstructor.php:37 kaly/restricted-access: Fixture\\AnonymousConstructor\\OuterParent::outerSeed() cannot be referenced from Fixture\\AnonymousConstructor\\Outer::create(). [Authorized caller: Fixture\\AnonymousConstructor\\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/AnonymousConstructor.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\AnonymousConstructor;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class OuterParent
+            {
+                #[RestrictedTo(Owner::class)]
+                protected static function outerSeed(): int
+                {
+                    return 1;
+                }
+
+                protected static function anonymousSeed(): int
+                {
+                    return 2;
+                }
+            }
+
+            class AnonymousBase
+            {
+                protected static function outerSeed(): int
+                {
+                    return 3;
+                }
+
+                #[RestrictedTo(Owner::class)]
+                protected static function anonymousSeed(): int
+                {
+                    return 4;
+                }
+            }
+
+            final class Outer extends OuterParent
+            {
+                public function create(): void
+                {
+                    new class(
+                        parent::outerSeed(),
+                        parent::anonymousSeed(),
+                    ) extends AnonymousBase {
+                        public function __construct(int $outerSeed, int $anonymousSeed)
+                        {
+                        }
+                    };
+                }
+            }
+
+            final class Owner
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: anonymous classes and closures are not implicit callers',
+    [
+        'src/Anonymous.php:24 kaly/restricted-access: Fixture\\AnonymousAccess\\Document::seal() cannot be referenced from <no class>. [Authorized caller: Fixture\\AnonymousAccess\\Owner]',
+        'src/Anonymous.php:34 kaly/restricted-access: Fixture\\AnonymousAccess\\Document::seal() cannot be referenced from Fixture\\AnonymousAccess\\Intruder::closure(). [Authorized caller: Fixture\\AnonymousAccess\\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/Anonymous.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\AnonymousAccess;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class Document
+            {
+                #[RestrictedTo(Owner::class)]
+                public function seal(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class Factory
+            {
+                public function anonymous(Document $document): object
+                {
+                    return new class {
+                        public function seal(Document $document): void
+                        {
+                            $document->seal();
+                        }
+                    };
+                }
+            }
+
+            final class Intruder
+            {
+                public function closure(Document $document): callable
+                {
+                    return function () use ($document): void {
+                        $document->seal();
+                    };
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: inherited attribute contracts cannot be widened',
+    [
+        'src/InheritanceIntersection.php:23 kaly/restricted-access: Fixture\\InheritanceIntersection\\Account::run() cannot be referenced from Fixture\\InheritanceIntersection\\Owner::apply(). [The effective contract authorizes no PHP caller.]',
+        'src/InheritanceIntersection.php:31 kaly/restricted-access: Fixture\\InheritanceIntersection\\Account::run() cannot be referenced from Fixture\\InheritanceIntersection\\Importer::apply(). [The effective contract authorizes no PHP caller.]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/InheritanceIntersection.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\InheritanceIntersection;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            interface Contract
+            {
+                #[RestrictedTo(Owner::class)]
+                public function run(): void;
+            }
+
+            final class Account implements Contract
+            {
+                #[RestrictedTo(Importer::class)]
+                public function run(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+                public function apply(Account $account): void
+                {
+                    $account->run();
+                }
+            }
+
+            final class Importer
+            {
+                public function apply(Account $account): void
+                {
+                    $account->run();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: trait aliases preserve the implementation contract',
+    [
+        'src/TraitAlias.php:28 kaly/restricted-access: Fixture\\TraitAlias\\DocumentOperations::seal() cannot be referenced from Fixture\\TraitAlias\\Intruder::run(). [Authorized caller: Fixture\\TraitAlias\\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/TraitAlias.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TraitAlias;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            trait DocumentOperations
+            {
+                #[RestrictedTo(Owner::class)]
+                public function seal(): void
+                {
+                }
+            }
+
+            final class Document
+            {
+                use DocumentOperations {
+                    seal as sealInternal;
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class Intruder
+            {
+                public function run(Document $document, IndependentDocument $independent): void
+                {
+                    $document->sealInternal();
+                    $independent->sealInternal();
+                }
+            }
+
+            final class IndependentDocument
+            {
+                public function sealInternal(): void
+                {
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: traits are exact lexical callers',
+    [
+        'src/Traits.php:25 kaly/restricted-access: Fixture\\TraitAccess\\Document::seal() cannot be referenced from Fixture\\TraitAccess\\IntruderTrait::seal(). [Authorized caller: Fixture\\TraitAccess\\SealDocument]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/Traits.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TraitAccess;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class Document
+            {
+                #[RestrictedTo(SealDocument::class)]
+                public function seal(): void
+                {
+                }
+            }
+
+            trait SealDocument
+            {
+                public function seal(Document $document): void
+                {
+                    $document->seal();
+                }
+            }
+
+            trait IntruderTrait
+            {
+                public function seal(Document $document): void
+                {
+                    $document->seal();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: interface contracts survive implementation omission',
+    [
+        'src/Inheritance.php:26 kaly/restricted-access: Fixture\\Inheritance\\Account::replaceEmail() cannot be referenced from Fixture\\Inheritance\\Importer::run(). [Authorized caller: Fixture\\Inheritance\\ChangeAccountEmail]',
+        'src/Inheritance.php:26 kaly/restricted-access: Fixture\\Inheritance\\MutableAccount::replaceEmail() cannot be referenced from Fixture\\Inheritance\\Importer::run(). [Authorized caller: Fixture\\Inheritance\\ChangeAccountEmail]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/Inheritance.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\Inheritance;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            interface MutableAccount
+            {
+                #[RestrictedTo(ChangeAccountEmail::class)]
+                public function replaceEmail(): void;
+            }
+
+            final class Account implements MutableAccount
+            {
+                public function replaceEmail(): void
+                {
+                }
+            }
+
+            final class ChangeAccountEmail
+            {
+            }
+
+            final class Importer
+            {
+                public function run(Account $account, MutableAccount $contract): void
+                {
+                    $account->replaceEmail();
+                    $contract->replaceEmail();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: private constructor overrides preserve the parent contract',
+    [
+        'src/PrivateConstructor.php:21 kaly/restricted-access: Fixture\PrivateConstructor\PrivateDocument::__construct() cannot be referenced from Fixture\PrivateConstructor\PrivateDocument::make(). [Authorized caller: Fixture\PrivateConstructor\DocumentFactory]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/PrivateConstructor.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\PrivateConstructor;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            class Document
+            {
+                #[RestrictedTo(DocumentFactory::class)]
+                public function __construct()
+                {
+                }
+            }
+
+            final class PrivateDocument extends Document
+            {
+                private function __construct()
+                {
+                }
+
+                public static function make(): self
+                {
+                    return new self();
+                }
+            }
+
+            final class DocumentFactory
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'upstream limitation: interface contracts do not claim ambiguous inherited or trait implementations',
+    [
+        'src/AmbiguousInterface.php:42 kaly/restricted-access: Fixture\AmbiguousInterface\Boundary::act() cannot be referenced from Fixture\AmbiguousInterface\Caller::runContract(). [Authorized caller: Fixture\AmbiguousInterface\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/AmbiguousInterface.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\AmbiguousInterface;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            interface Boundary
+            {
+                #[RestrictedTo(Owner::class)]
+                public function act(): void;
+            }
+
+            class BaseImplementation
+            {
+                public function act(): void
+                {
+                }
+            }
+
+            final class ImplementingChild extends BaseImplementation implements Boundary
+            {
+            }
+
+            final class UnrelatedChild extends BaseImplementation
+            {
+            }
+
+            trait SharedImplementation
+            {
+                public function act(): void
+                {
+                }
+            }
+
+            final class TraitImplementer implements Boundary
+            {
+                use SharedImplementation;
+            }
+
+            final class Caller
+            {
+                public function runContract(Boundary $boundary): void
+                {
+                    $boundary->act();
+                }
+
+                public function runInherited(ImplementingChild $implementing, UnrelatedChild $unrelated): void
+                {
+                    $implementing->act();
+                    $unrelated->act();
+                }
+
+                public function runTrait(TraitImplementer $implementer): void
+                {
+                    $implementer->act();
+                }
+            }
+
+            final class Owner
+            {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: inherited contracts apply across file boundaries',
+    [
+        'src/ImportAccounts.php:7 kaly/restricted-access: Fixture\\CrossFile\\Account::replaceEmail() cannot be referenced from Fixture\\CrossFile\\ImportAccounts::run(). [Authorized caller: Fixture\\CrossFile\\ChangeAccountEmail]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/MutableAccount.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\CrossFile;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            interface MutableAccount
+            {
+                #[RestrictedTo(ChangeAccountEmail::class)]
+                public function replaceEmail(): void;
+            }
+            PHP,
+        'src/Account.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\CrossFile;
+
+            final class Account implements MutableAccount
+            {
+                public function replaceEmail(): void
+                {
+                }
+            }
+            PHP,
+        'src/ChangeAccountEmail.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\CrossFile;
+
+            final class ChangeAccountEmail
+            {
+                public function apply(Account $account): void
+                {
+                    $account->replaceEmail();
+                }
+            }
+            PHP,
+        'src/ImportAccounts.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\CrossFile;
+
+            final class ImportAccounts
+            {
+                public function run(Account $account): void
+                {
+                    $account->replaceEmail();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'restricted-to: empty authorization is intentional and exact',
+    [
+        'src/Empty.php:14 kaly/restricted-access: Fixture\\EmptyAccess\\EntryPoint::handle() cannot be referenced from Fixture\\EmptyAccess\\EntryPoint::invoke(). [The effective contract authorizes no PHP caller.]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/Empty.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\EmptyAccess;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class EntryPoint
+            {
+                #[RestrictedTo]
+                public function handle(): void
+                {
+                }
+
+                public function invoke(): void
+                {
+                    $this->handle();
+                }
+            }
+            PHP,
+    ]),
+);
+
+$externalPolicy = 'Kaly\\Mago\\KalyExtension::create(
+    analyzerPlugins: [],
+    architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(
+        restrictedCalls: [
+            new Kaly\\Mago\\Architecture\\RestrictedCall(
+                target: [Fixture\\External\\Gateway::class, "send"],
+                allowedCallers: [Fixture\\External\\WebhookDelivery::class],
+                reason: "Network access is owned by webhook delivery.",
+            ),
+        ],
+    ),
+)';
+
+checkArchitecture(
+    'restricted-call: external policies restrict methods without local attributes',
+    [
+        'src/External.php:22 kaly/restricted-access: Fixture\\External\\Gateway::send() cannot be referenced from Fixture\\External\\Reporter::run(). [Authorized caller: Fixture\\External\\WebhookDelivery | Reason: Network access is owned by webhook delivery.]',
+    ],
+    analyzeArchitecture($externalPolicy, [
+        'src/External.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\External;
+
+            final class Gateway
+            {
+                public function send(): void
+                {
+                }
+            }
+
+            final class WebhookDelivery
+            {
+                public function run(Gateway $gateway): void
+                {
+                    $gateway->send();
+                }
+            }
+
+            final class Reporter
+            {
+                public function run(Gateway $gateway): void
+                {
+                    $gateway->send();
+                }
+            }
+            PHP,
+    ]),
+);
+
+$intersectionPolicy = 'Kaly\\Mago\\KalyExtension::create(
+    analyzerPlugins: [],
+    architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(
+        restrictedCalls: [
+            new Kaly\\Mago\\Architecture\\RestrictedCall(
+                target: [Fixture\\Intersection\\Account::class, "replaceEmail"],
+                allowedCallers: [Fixture\\Intersection\\Importer::class],
+            ),
+        ],
+    ),
+)';
+
+checkArchitecture(
+    'restricted-call: external declarations cannot widen owner contracts',
+    [
+        'src/Intersection.php:14 kaly/restricted-access: Fixture\\Intersection\\Account::replaceEmail() cannot be referenced from Fixture\\Intersection\\Account::internal(). [The effective contract authorizes no PHP caller.]',
+        'src/Intersection.php:22 kaly/restricted-access: Fixture\\Intersection\\Account::replaceEmail() cannot be referenced from Fixture\\Intersection\\ChangeAccountEmail::apply(). [The effective contract authorizes no PHP caller.]',
+        'src/Intersection.php:30 kaly/restricted-access: Fixture\\Intersection\\Account::replaceEmail() cannot be referenced from Fixture\\Intersection\\Importer::apply(). [The effective contract authorizes no PHP caller.]',
+    ],
+    analyzeArchitecture($intersectionPolicy, [
+        'src/Intersection.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\Intersection;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class Account
+            {
+                #[RestrictedTo(ChangeAccountEmail::class)]
+                public function replaceEmail(): void
+                {
+                }
+
+                public function internal(): void
+                {
+                    $this->replaceEmail();
+                }
+            }
+
+            final class ChangeAccountEmail
+            {
+                public function apply(Account $account): void
+                {
+                    $account->replaceEmail();
+                }
+            }
+
+            final class Importer
+            {
+                public function apply(Account $account): void
+                {
+                    $account->replaceEmail();
+                }
+            }
+            PHP,
+    ]),
+);
+
+$multipleExternalPolicy = 'Kaly\\Mago\\KalyExtension::create(
+    analyzerPlugins: [],
+    architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(
+        restrictedCalls: [
+            new Kaly\\Mago\\Architecture\\RestrictedCall(
+                target: [Fixture\\MultipleExternal\\Gateway::class, "send"],
+                allowedCallers: [Fixture\\MultipleExternal\\Owner::class, Fixture\\MultipleExternal\\Importer::class],
+            ),
+            new Kaly\\Mago\\Architecture\\RestrictedCall(
+                target: [Fixture\\MultipleExternal\\Gateway::class, "send"],
+                allowedCallers: [Fixture\\MultipleExternal\\Owner::class, Fixture\\MultipleExternal\\Reporter::class],
+            ),
+        ],
+    ),
+)';
+
+checkArchitecture(
+    'restricted-call: external interface contracts apply to implementations',
+    [
+        'src/ExternalInheritance.php:27 kaly/restricted-access: Fixture\\ExternalInheritance\\Gateway::send() cannot be referenced from Fixture\\ExternalInheritance\\Intruder::run(). [Authorized caller: Fixture\\ExternalInheritance\\Client]',
+    ],
+    analyzeArchitecture(
+        'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ExternalInheritance\Boundary::class, "send"], [Fixture\ExternalInheritance\Client::class])]))',
+        [
+            'src/ExternalInheritance.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\ExternalInheritance;
+
+                interface Boundary
+                {
+                    public function send(): void;
+                }
+
+                final class Gateway implements Boundary
+                {
+                    public function send(): void
+                    {
+                    }
+                }
+
+                final class Client
+                {
+                    public function run(Gateway $gateway): void
+                    {
+                        $gateway->send();
+                    }
+                }
+
+                final class Intruder
+                {
+                    public function run(Gateway $gateway): void
+                    {
+                        $gateway->send();
+                    }
+                }
+                PHP,
+        ],
+    ),
+);
+
+checkArchitecture(
+    'restricted-call: multiple external declarations intersect',
+    [
+        'src/MultipleExternal.php:22 kaly/restricted-access: Fixture\\MultipleExternal\\Gateway::send() cannot be referenced from Fixture\\MultipleExternal\\Importer::run(). [Authorized caller: Fixture\\MultipleExternal\\Owner]',
+        'src/MultipleExternal.php:30 kaly/restricted-access: Fixture\\MultipleExternal\\Gateway::send() cannot be referenced from Fixture\\MultipleExternal\\Reporter::run(). [Authorized caller: Fixture\\MultipleExternal\\Owner]',
+    ],
+    analyzeArchitecture($multipleExternalPolicy, [
+        'src/MultipleExternal.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\MultipleExternal;
+
+            final class Gateway
+            {
+                public function send(): void
+                {
+                }
+            }
+
+            final class Owner
+            {
+                public function run(Gateway $gateway): void
+                {
+                    $gateway->send();
+                }
+            }
+
+            final class Importer
+            {
+                public function run(Gateway $gateway): void
+                {
+                    $gateway->send();
+                }
+            }
+
+            final class Reporter
+            {
+                public function run(Gateway $gateway): void
+                {
+                    $gateway->send();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture('upstream limitation: external private parent scope with a child homonym is not guaranteed', [], analyzeArchitecture(
+    'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ExternalPrivate\ParentService::class, "execute"], [Fixture\ExternalPrivate\Owner::class])]))',
+    [
+        'src/ExternalPrivate.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\ExternalPrivate;
+
+            class ParentService
+            {
+                private function execute(): void
+                {
+                }
+
+                public function passThrough(ChildService $service): void
+                {
+                    $service->execute();
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+                public function execute(): void
+                {
+                }
+            }
+
+            final class Caller
+            {
+                public function run(ChildService $service): void
+                {
+                    $service->execute();
+                }
+            }
+
+            final class Owner
+            {
+            }
+            PHP,
+    ],
+));
+
+checkArchitecture(
+    'restricted-call: external trait contracts apply to aliases without affecting homonyms',
+    [
+        'src/ExternalTraitAlias.php:25 kaly/restricted-access: Fixture\\ExternalTraitAlias\\DocumentOperations::seal() cannot be referenced from Fixture\\ExternalTraitAlias\\Intruder::run(). [Authorized caller: Fixture\\ExternalTraitAlias\\Owner]',
+    ],
+    analyzeArchitecture(
+        'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ExternalTraitAlias\DocumentOperations::class, "seal"], [Fixture\ExternalTraitAlias\Owner::class])]))',
+        [
+            'src/ExternalTraitAlias.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\ExternalTraitAlias;
+
+                trait DocumentOperations
+                {
+                    public function seal(): void
+                    {
+                    }
+                }
+
+                final class Document
+                {
+                    use DocumentOperations {
+                        seal as sealInternal;
+                    }
+                }
+
+                final class Owner
+                {
+                }
+
+                final class Intruder
+                {
+                    public function run(Document $document, IndependentDocument $independent): void
+                    {
+                        $document->sealInternal();
+                        $independent->sealInternal();
+                    }
+                }
+
+                final class IndependentDocument
+                {
+                    public function sealInternal(): void
+                    {
+                    }
+                }
+                PHP,
+        ],
+    ),
+);
+
+checkArchitecture(
+    'restricted-call: canonical external declarations apply across sibling receivers',
+    [
+        'src/CanonicalExternal.php:22 kaly/restricted-access: Fixture\CanonicalExternal\Repository::save() cannot be referenced from Fixture\CanonicalExternal\UseRepositories::run(). [Authorized caller: Fixture\CanonicalExternal\Owner]',
+    ],
+    analyzeArchitecture(
+        'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\CanonicalExternal\Repository::class, "save"], [Fixture\CanonicalExternal\Owner::class])]))',
+        [
+            'src/CanonicalExternal.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\CanonicalExternal;
+
+                class Repository
+                {
+                    public function save(): void
+                    {
+                    }
+                }
+
+                final class OrderRepository extends Repository
+                {
+                }
+
+                final class ProductRepository extends Repository
+                {
+                }
+
+                final class UseRepositories
+                {
+                    public function run(OrderRepository $order, ProductRepository $product): void
+                    {
+                        $order->save();
+                        $product->save();
+                    }
+                }
+
+                final class Owner
+                {
+                }
+                PHP,
+        ],
+    ),
+);
+
+checkArchitecture(
+    'restricted-call: receiver-specific external targets are rejected explicitly',
+    [
+        'src/ReceiverSpecific.php:1 kaly/invalid-contract: External restriction target `Fixture\ReceiverSpecific\AlphaUse::shared()` is receiver-specific and resolves to `Fixture\ReceiverSpecific\SharedOperations::shared()`; configure that declaration instead.',
+        'src/ReceiverSpecific.php:1 kaly/invalid-contract: External restriction target `Fixture\ReceiverSpecific\OrderRepository::save()` is receiver-specific and resolves to `Fixture\ReceiverSpecific\Repository::save()`; configure that declaration instead.',
+    ],
+    analyzeArchitecture(
+        'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ReceiverSpecific\OrderRepository::class, "save"], [Fixture\ReceiverSpecific\Owner::class]), new Kaly\Mago\Architecture\RestrictedCall([Fixture\ReceiverSpecific\AlphaUse::class, "shared"], [Fixture\ReceiverSpecific\Owner::class])]))',
+        [
+            'src/ReceiverSpecific.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\ReceiverSpecific;
+
+                class Repository
+                {
+                    public function save(): void
+                    {
+                    }
+                }
+
+                final class OrderRepository extends Repository
+                {
+                }
+
+                trait SharedOperations
+                {
+                    public function shared(): void
+                    {
+                    }
+                }
+
+                final class AlphaUse
+                {
+                    use SharedOperations;
+                }
+
+                final class Owner
+                {
+                }
+                PHP,
+        ],
+    ),
+);
+
+checkArchitecture(
+    'restricted-to: malformed and unknown declarations are diagnosed',
+    [
+        'src/Invalid.php:9 kaly/invalid-contract: RestrictedTo arguments must be positional static class strings, normally written as `ClassName::class`.',
+        'src/Invalid.php:14 kaly/invalid-contract: RestrictedTo authorizes unknown class-like `Fixture\Invalid\MissingCollaborator`.',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/Invalid.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\Invalid;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            final class InvalidDeclarations
+            {
+                #[RestrictedTo('Fixture\\Invalid\\Owner')]
+                public function malformed(): void
+                {
+                }
+
+                #[RestrictedTo(MissingCollaborator::class)]
+                public function missing(): void
+                {
+                }
+            }
+            PHP,
+    ]),
+);
+
+$unknownExternalPolicy = 'Kaly\\Mago\\KalyExtension::create(
+    analyzerPlugins: [],
+    architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(
+        restrictedCalls: [
+            new Kaly\\Mago\\Architecture\\RestrictedCall(
+                target: [Fixture\\Unknown\\MissingGateway::class, "send"],
+                allowedCallers: [Fixture\\Unknown\\Caller::class],
+            ),
+        ],
+    ),
+)';
+
+checkArchitecture(
+    'restricted-call: unknown external targets are diagnosed',
+    [
+        'src/Unknown.php:1 kaly/invalid-contract: External restriction targets unknown class-like `Fixture\Unknown\MissingGateway`.',
+    ],
+    analyzeArchitecture($unknownExternalPolicy, [
+        'src/Unknown.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\Unknown;
+
+            final class Caller
+            {
+            }
+            PHP,
+    ]),
+);
+
+if ($failures > 0) {
+    throw new RuntimeException("{$failures} architecture corpus case(s) failed");
+}
+
+echo "Architecture corpus passed\n";

@@ -12,7 +12,7 @@ Adopt the rules individually. No Kaly framework dependency is required.
 ## Installation
 
 ```sh
-composer require --dev lekoala/kaly-mago:^0.2
+composer require --dev lekoala/kaly-mago:^0.4
 ```
 
 Add a worker at `.mago/worker.php`:
@@ -52,6 +52,291 @@ left to normal analysis and runtime validation.
 
 The integration does not require `lekoala/kaly-di` to be installed. The rule
 targets the class name; the analyzed consumer normally has the package.
+
+## Architectural contracts
+
+Architectural analysis is opt-in and runs in Mago's analyzer. It adds no runtime
+machinery: attributes are static metadata, enforcement happens during
+`mago analyze`, and production code does not load an interceptor or proxy.
+
+Enable it in the worker:
+
+```php
+(new Mago\Sdk\Worker(Kaly\Mago\KalyExtension::create(
+    analyzerPlugins: [], // optional; keeps the kaly-di integration out when empty
+    architecture: true,
+)))->run();
+```
+
+When the application needs external restrictions or an inventory, pass a policy
+instead of `true`:
+
+```php
+use Kaly\Mago\Architecture\ArchitecturePolicy;
+use Kaly\Mago\Architecture\RestrictedCall;
+
+$policy = new ArchitecturePolicy(
+    restrictedCalls: [
+        new RestrictedCall(
+            target: [App\Network\Gateway::class, 'send'],
+            allowedCallers: [App\Webhooks\WebhookDelivery::class],
+            reason: 'Network access is owned by webhook delivery.',
+        ),
+    ],
+);
+
+(new Mago\Sdk\Worker(Kaly\Mago\KalyExtension::create(
+    analyzerPlugins: [],
+    architecture: $policy,
+)))->run();
+```
+
+### Activation cadence
+
+Architectural analysis is independent of the other rules. When it is disabled,
+the plugin is not registered and there is no architectural overhead. When it is
+enabled, every declared local and external contract is enforced; there is no
+partial mode. Inventory export is independent and happens only when
+`inventoryReportPath` is configured.
+
+A practical setup is therefore to keep the fast, non-architectural analysis in
+the tightest feedback loop and run architectural analysis in a pre-push,
+pull-request, or CI job. Prefer reliability over speculative performance
+shortcuts. If incremental guarantees are ever in doubt for a critical gate, run
+a clean complete analysis there.
+
+The useful comparison is not only wall-clock overhead versus Mago alone. Also
+consider the time needed to detect a violation, review time avoided,
+regressions prevented, architectural instructions that become mechanically
+checkable, and hand-written architectural tests that become unnecessary. A few
+seconds of analysis can be inexpensive when it prevents a long investigation.
+
+### `#[RestrictedTo]`
+
+`RestrictedTo` declares the exact class-like callers authorized to use a method,
+constructor, or static method:
+
+```php
+use Kaly\Mago\Attribute\RestrictedTo;
+
+final class Account
+{
+    #[RestrictedTo(ChangeAccountEmail::class)]
+    public function replaceEmail(EmailAddress $email): void
+    {
+        // mutation primitive
+    }
+}
+```
+
+`ImportAccounts` cannot bypass the operation:
+
+```php
+$account->replaceEmail($email); // kaly/restricted-access
+```
+
+Formally, a restricted method may only be referenced from explicitly authorized
+lexical callers within Mago's resolved reference graph.
+
+Authorization is deliberately exact. The analyzer does **not** implicitly
+authorize the declaring class, subclasses of an authorized caller, classes in
+the same namespace, tests, or unrelated collaborators. Write `self::class` when
+the declaring class is intentionally authorized. Test code follows the same
+contract as production code.
+
+An empty `#[RestrictedTo]` authorizes no PHP caller. This can be useful when an
+inheritance hierarchy intentionally closes a member or when an external policy
+is expected to intersect to empty; it is not silently rewritten as a
+configuration error.
+
+Constructor restrictions apply to `new` expressions:
+
+```php
+final class Document
+{
+    #[RestrictedTo(DocumentFactory::class)]
+    public function __construct()
+    {
+    }
+}
+```
+
+First-class callable acquisition is an access even when the callable is invoked
+elsewhere:
+
+```php
+$callback = $document->seal(...); // checked as a resolved reference
+```
+
+#### Composition and inheritance
+
+Restrictions compose by intersection. An override cannot remove or widen a
+contract declared on an interface or parent implementation. An external
+`RestrictedCall` likewise cannot widen a local attribute: if the local
+attribute allows `ChangeAccountEmail` and the external declaration allows only
+`Importer`, the effective set is empty and every caller is reported.
+
+Multiple applicable declarations are therefore meaningful. There is no
+last-declaration-wins behavior.
+
+#### Diagnostics and invalid declarations
+
+Unauthorized access is `kaly/restricted-access` and includes the effective
+authorized callers plus any configured reason. Unknown targets, unknown
+authorized class-likes, malformed attribute arguments and unknown inventory
+targets are `kaly/invalid-contract`. Malformed declarations are not guessed or
+partially applied.
+
+#### Analysis perimeter and limitations
+
+The implementation intentionally uses Mago's final native reference graph as its
+source of truth. It does not parse PHP a second time, reconstruct lexical call
+sites, or implement another receiver-resolution engine. Only reference edges
+that Mago classifies as body references are enforcement candidates; unrelated
+structural edges such as inheritance or override metadata are not access.
+
+This gives symbol-level architectural enforcement with less precision than an
+occurrence analyzer:
+
+- diagnostics are attached to the originating method or function declaration,
+  not to each individual call-site line;
+- repeated accesses from the same origin to the same target collapse to one
+  native reference edge;
+- invocations and first-class callable acquisitions are both references and
+  are not distinguished;
+- targets are canonical resolved declarations, not the class syntactically
+  named by the receiver expression.
+
+Authorization remains exact and lexical. Closure bodies belong architecturally
+to the enclosing named function or method. A trait method's lexical caller is
+the trait and must be authorized explicitly if it performs the access. An
+anonymous class has no stable lexical caller name and therefore cannot satisfy
+class-based authorization.
+
+External restrictions are declaration-level contracts. Configure the canonical
+declaration itself. For example, when `OrderRepository` inherits `save()` from
+`Repository`, targeting `OrderRepository::save()` is rejected as
+receiver-specific; target `Repository::save()` instead. That declaration-level
+contract then applies consistently across sibling repositories sharing the
+same declaration. The same rule applies to trait methods used by classes:
+target the trait declaration, not one consuming class.
+
+Instance methods, static methods, constructors, null-safe access and resolved
+first-class callables are covered when Mago records them as resolved body
+references. The following remain outside the guaranteed perimeter:
+
+- interface contracts inherited through a base method or trait declaration
+  that is not itself limited to implementers: canonical references cannot
+  distinguish implementing receivers from unrelated users of the same shared
+  declaration, so the contract is enforced on the interface declaration and on
+  unambiguous overriding implementations, not claimed for that ambiguous
+  shared declaration;
+- private parent methods when the child declares a homonymous method: PHP
+  scope rules can select the parent private method inside the parent scope,
+  but Mago's current reference graph may resolve the edge to the child
+  declaration. Without occurrence receiver metadata, enforcing it would also
+  prohibit unrelated child-method access, so this case is explicitly not
+  guaranteed;
+- dynamically constructed method names, class names or callables;
+- unresolved array/string callables and runtime reflection;
+- invocation of a callable after it crosses an untracked boundary;
+- mutation through other properties or methods of the same object.
+
+A restriction declared only on a concrete implementation is not applied to a
+reference that Mago resolves to an interface or parent declaration. Declare
+shared contracts on the interface or parent declaration when polymorphic
+callers must be constrained. Conversely, once declared there, inheritance
+composition prevents implementations from weakening them.
+
+References into vendor declarations are available only when the relevant
+vendor sources are part of Mago's analysis source, for example through a
+targeted `[source] includes` entry. Merely having vendor metadata available
+for type analysis is not enough for the reference graph to expose every edge.
+
+`RestrictedTo` is an architectural access contract, not a complete
+mutation-ownership, encapsulation, or security mechanism. It does not protect
+against reflection or dynamically constructed access.
+
+### Development-only installation and runtime attributes
+
+Install the package with `composer require --dev`. PHP does not autoload an
+attribute class merely because executable code carries that attribute. After
+`composer install --no-dev`, production code using `#[RestrictedTo]` continues
+to run as long as nothing reflects and instantiates the attribute. Reading
+attribute metadata with `Reflection*::getAttributes()` without `newInstance()`
+does not require the class; instantiating it does.
+
+During analysis the extension registers an in-memory declaration of the
+attribute. This is not runtime machinery and is not autoloaded by production
+code; it only prevents consumers that do not index `vendor` from receiving a
+spurious unknown-attribute diagnostic. Indexed vendor sources use the same
+signature, so consumers can keep either source layout.
+
+### Targeted architectural inventory
+
+The inventory is an optional discovery report for explicitly selected methods.
+It never emits a diagnostic merely because a symbol has many callers.
+
+```php
+use Kaly\Mago\Architecture\ArchitecturePolicy;
+use Kaly\Mago\Architecture\InventoryTarget;
+
+$policy = new ArchitecturePolicy(
+    inventoryTargets: [
+        new InventoryTarget([App\Account\Account::class, 'replaceEmail']),
+    ],
+    inventoryReportPath: 'build/architectural-inventory.json',
+    sourceCategories: [
+        'fixture' => ['tests/Fixtures/'],
+        'test' => ['tests/'],
+        'production' => ['src/'],
+    ],
+);
+```
+
+Relative report paths are written below the analyzed workspace. Source
+categories are explicit ordered path prefixes or glob patterns; the first match
+wins. Categories are never inferred from class names. Unmatched files are
+`unclassified`.
+
+The JSON report is deterministic and has schema
+`kaly-mago/architectural-contract-report@1`. For every selected symbol it
+contains:
+
+- `references`: native resolved body-reference edges, with canonical target,
+  origin type/label/class, declaration location, authorization state and
+  source category;
+- `targetPolicies`: each canonical target with its applicable local and
+  external declarations plus that target's own effective caller intersection
+  (`null` means unrestricted; policies are never merged across targets);
+- `summary`: reference-edge, authorized/unauthorized/unrestricted and distinct
+  origin counts;
+- top-level `coverage`: explicit limitations.
+
+The report is a projection of native reference edges, not an occurrence
+inventory. It does not rescan source files and does not reconstruct exact call
+sites. `occurrences` is explicitly `not-available`; access forms are not
+distinguished; receiver identity is limited to canonical declarations; dynamic
+references and source-package classification are unknown or unavailable. If a
+configured inventory target is receiver-specific, it is rejected with the same
+rule as an external restriction.
+
+Enforcement does not keep cross-run contract state; each analyzer run resolves
+the current metadata again. The integration corpus covers adding a restriction,
+removing an authorized caller, and changing an external restriction without
+touching the caller file, then compares warm diagnostics with a fresh analysis.
+Report collection reads the final merged project analysis, so references in
+unchanged files remain present after a partial source change. The report query
+runs only when `inventoryReportPath` is configured.
+
+### Representative use cases
+
+Use `RestrictedTo` when an operation object or application service is the only
+intended write path for a mutation primitive. Use external restrictions for an
+application-owned boundary around a class that should not carry the attribute,
+while remembering that intersections can intentionally close all access. Use
+the inventory before tightening a boundary: identify actual reference origins,
+fixtures and competing write paths, then encode the chosen perimeter explicitly.
 
 ## Rules
 
@@ -465,12 +750,13 @@ analyzes cleanly while remaining unescaped — that is what
 
 ## Development
 
-Run `composer install`, `composer test`, `composer test:consumer` and
-`composer test:consumer-rules`.
+Run `composer install`, `composer test`, `composer test:consumer`,
+`composer test:consumer-rules` and `composer test:consumer-architecture`.
 
-`composer test` runs the binding corpus and the rule corpus. The rule corpus
-creates a throwaway Mago workspace for every case and checks the exact
-diagnostics and their locations.
+`composer test` runs the binding, rule, architecture and inventory corpora. The
+rule and architecture corpora create throwaway Mago workspaces for every case
+and check exact diagnostics and locations. The inventory corpus also checks a
+deterministic reference-edge report and a partial source change.
 
 The consumer tests install the package into a temporary Composer project and
 load the worker through that project's own autoloader. `test:consumer-rules`
