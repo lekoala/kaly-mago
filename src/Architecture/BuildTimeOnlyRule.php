@@ -25,7 +25,7 @@ final class BuildTimeOnlyRule
     private readonly array $allowedDirectories;
 
     /**
-     * @param list<string> $methods Method targets formatted as `ClassName::method`
+     * @param list<array{0: class-string, 1: string}> $methods Method targets formatted as `[ClassName::class, 'method']`
      * @param list<string> $allowedDirectories Directories allowed to perform build-time operations
      * @param list<string> $allowedFiles Individual files allowed to perform build-time operations
      * @mago-expect analysis:impossible-condition — array-shape validation guards runtime consumers.
@@ -39,20 +39,11 @@ final class BuildTimeOnlyRule
 
         $normalized = [];
         foreach ($methods as $target) {
-            if (!is_string($target)) {
-                throw new InvalidArgumentException('Build-time-only method targets must be strings.');
+            if (!is_array($target)) {
+                throw new InvalidArgumentException('Build-time-only method targets must be `[ClassName::class, \'method\']` tuples.');
             }
-            if (!preg_match('/\A([^:*]+)::([^:*]+)\z/', $target, $matches)) {
-                throw new InvalidArgumentException('Build-time-only method targets must use the explicit `ClassName::method` format.');
-            }
-
-            [, $class, $method] = $matches;
-            $class = ltrim($class, '\\');
-            $normalized[strtolower($class) . "\0" . strtolower($method)] = [
-                'class' => $class,
-                'method' => $method,
-                'label' => $target,
-            ];
+            $methodTarget = BuildTimeOnlyTarget::normalize($target);
+            $normalized[strtolower($methodTarget['class']) . "\0" . strtolower($methodTarget['method'])] = $methodTarget;
         }
 
         self::validatePaths($allowedFiles, 'file');

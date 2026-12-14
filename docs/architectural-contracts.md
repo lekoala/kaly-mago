@@ -66,11 +66,12 @@ introspection operation.
 ```php
 use Kaly\Mago\Architecture\ArchitecturePolicy;
 use Kaly\Mago\Architecture\BuildTimeOnlyRule;
+use Symfony\Component\Routing\RouterInterface;
 
 $policy = new ArchitecturePolicy(
     buildTimeOnly: new BuildTimeOnlyRule(
         methods: [
-            'Symfony\Component\Routing\RouterInterface::getRouteCollection',
+            [RouterInterface::class, 'getRouteCollection'],
         ],
         allowedDirectories: [
             'src/Infrastructure/CacheWarmer',
@@ -81,11 +82,12 @@ $policy = new ArchitecturePolicy(
 );
 ```
 
-Pass that policy through `architecture:` as shown above. The object is
-configuration for the semantic architectural analyzer, not a syntax-only linter
-rule passed through `rules:`. The rule is explicit and opt-in; Kaly Mago has no
-dependency on Symfony or another framework and does not activate this perimeter
-implicitly.
+Pass that policy through `architecture:` as shown above. Method targets use the
+same `[SomeClass::class, 'method']` tuple representation as `RestrictedCall`.
+The object is configuration for the semantic architectural analyzer, not a
+syntax-only linter rule passed through `rules:`. The rule is explicit and
+opt-in; Kaly Mago has no dependency on Symfony or another framework and does
+not activate this perimeter implicitly.
 
 A resolved runtime call is reported as `kaly/build-time-only`:
 
@@ -109,13 +111,15 @@ conventions hard-coded in Kaly Mago. Use `RestrictedCall` when ownership is a
 set of exact caller classes; use `BuildTimeOnlyRule` when the boundary is a
 build-time source area such as a warmer, compiler or test suite.
 
-Instance, null-safe and static calls are covered when Mago resolves them.
-Configured interfaces and parent classes also match their implementations and
-subclasses through Mago's native method-target resolution. A receiver-specific
-inherited target such as `ChildScanner::scan()` remains narrow: it covers that
-child receiver without widening the restriction to the parent. Method and class
-names follow PHP's case-insensitive resolution; unrelated homonymous methods
-are not matched.
+Instance, null-safe, static and `parent::` calls are covered when Mago
+resolves them. Configured interfaces and parent classes also match their
+implementations and subclasses, including indirect interface inheritance, through
+Mago's native method-target resolution. A union receiver is restricted when one
+of its resolved possibilities is restricted. A receiver-specific inherited target
+such as `ChildScanner::scan()` remains narrow: it covers that child receiver
+without widening the restriction to the parent. Overlapping restrictions for the
+same resolved call collapse to one diagnostic. Method and class names follow
+PHP's case-insensitive resolution; unrelated homonymous methods are not matched.
 
 File and directory exemptions are separate and anchored at the workspace root.
 `tests` matches `tests/Runtime/CompileTest.php` but not `src/Module/tests/`;
@@ -134,10 +138,23 @@ The perimeter is deliberately narrow in this first version:
   untracked callable boundary are outside the guarantee;
 - there is no transitive call-graph analysis and no attempt to prove that every
   compilation-like operation is absent from runtime;
+- every method in one rule shares the same file and directory exemptions;
+  separate per-method compilation scopes are not part of this version;
 - an explicit `#[BuildTimeOnly]` attribute is not part of this version.
 
 The rule therefore protects declared build-time boundaries at identifiable call
-sites; it does not prove a global runtime-purity property.
+sites; it does not prove a global runtime-purity property. Applications can
+protect successive boundaries explicitly without call-graph analysis. For
+example, if a warmer exposes `RouteCompiler::compile()`, declaring that method
+as build-time-only prevents runtime controllers from calling the compilation
+boundary indirectly:
+
+```php
+methods: [
+    [RouterInterface::class, 'getRouteCollection'],
+    [RouteCompiler::class, 'compile'],
+],
+```
 
 ## `#[RestrictedTo]`
 

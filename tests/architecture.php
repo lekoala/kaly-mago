@@ -2640,9 +2640,9 @@ $buildTimePolicy = <<<'PHP'
         architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
             buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(
                 methods: [
-                    'Fixture\BuildTime\RouteProvider::getRoutes',
-                    'Fixture\BuildTime\BaseScanner::scan',
-                    'Fixture\BuildTime\StaticScanner::scan',
+                    [Fixture\BuildTime\RouteProvider::class, 'getRoutes'],
+                    [Fixture\BuildTime\BaseScanner::class, 'scan'],
+                    [Fixture\BuildTime\StaticScanner::class, 'scan'],
                 ],
                 allowedDirectories: ['src/Infrastructure/CacheWarmer', 'tests'],
                 allowedFiles: ['src/Build/compile.php'],
@@ -2661,16 +2661,16 @@ checkBuildTimeOnlyRejection(
 );
 checkBuildTimeOnlyRejection(
     'build-time-only: wildcard method targets are rejected',
-    static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: ['Fixture\\BuildTime\\RouteProvider::*']),
+    static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: [['Fixture\\BuildTime\\RouteProvider', '*']]),
 );
 checkBuildTimeOnlyRejection(
     'build-time-only: non-string method targets are rejected',
-    static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: [['not-a-string']]),
+    static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: [['Fixture\\BuildTime\\RouteProvider', 42]]),
 );
 checkBuildTimeOnlyRejection(
     'build-time-only: empty path exemptions are rejected',
     static fn() => new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: [
-        'Fixture\\BuildTime\\RouteProvider::getRoutes',
+        [Fixture\BuildTime\RouteProvider::class, 'getRoutes'],
     ], allowedDirectories: ['']),
 );
 
@@ -2686,6 +2686,18 @@ $buildTimeDeclarations = [
         }
 
         final class Router implements RouteProvider
+        {
+            public function getRoutes(): array
+            {
+                return [];
+            }
+        }
+
+        interface ExtendedRouteProvider extends RouteProvider
+        {
+        }
+
+        final class IndirectRouter implements ExtendedRouteProvider
         {
             public function getRoutes(): array
             {
@@ -2799,7 +2811,7 @@ checkArchitecture(
             analyzerPlugins: [],
             architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
                 buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(
-                    methods: ['\\Fixture\\BuildTime\\StaticScanner::scan'],
+                    methods: [['\\Fixture\\BuildTime\\StaticScanner', 'scan']],
                 ),
             ),
         )
@@ -2811,6 +2823,73 @@ checkArchitecture(
             use Fixture\BuildTime\StaticScanner;
 
             StaticScanner::scan();
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'build-time-only: union, indirect, parent and overlapping targets resolve without duplicates',
+    [
+        'src/Runtime/ParentCall.php:11 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Resolution.php:13 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Resolution.php:18 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Resolution.php:19 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+        'src/Runtime/Resolution.php:24 kaly/build-time-only: This method is restricted to build-time contexts. Move the operation to a compilation or warmup phase and consume its generated result at runtime.',
+    ],
+    analyzeArchitecture(<<<'PHP'
+        Kaly\Mago\KalyExtension::create(
+            analyzerPlugins: [],
+            architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
+                buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(methods: [
+                    [Fixture\BuildTime\RouteProvider::class, 'getRoutes'],
+                    [Fixture\BuildTime\Router::class, 'getRoutes'],
+                    [Fixture\BuildTime\BaseScanner::class, 'scan'],
+                ]),
+            ),
+        )
+        PHP, $buildTimeDeclarations
+    + [
+        'src/Runtime/Resolution.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\BuildTime\Runtime;
+
+            use Fixture\BuildTime\ExtendedRouteProvider;
+            use Fixture\BuildTime\IndirectRouter;
+            use Fixture\BuildTime\OtherRouter;
+            use Fixture\BuildTime\RouteProvider;
+            use Fixture\BuildTime\Router;
+
+            function unionReceiver(RouteProvider|OtherRouter $provider): void
+            {
+                $provider->getRoutes();
+            }
+
+            function indirectReceivers(ExtendedRouteProvider $extended, IndirectRouter $indirect): void
+            {
+                $extended->getRoutes();
+                $indirect->getRoutes();
+            }
+
+            function duplicate(Router $router): void
+            {
+                $router->getRoutes();
+            }
+            PHP,
+        'src/Runtime/ParentCall.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\BuildTime\Runtime;
+
+            use Fixture\BuildTime\BaseScanner;
+
+            final class ParentCallingScanner extends BaseScanner
+            {
+                public function scanParent(): array
+                {
+                    return parent::scan();
+                }
+            }
             PHP,
     ]),
 );
@@ -2889,7 +2968,7 @@ checkArchitecture(
             analyzerPlugins: [],
             architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
                 buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(
-                    methods: ['Fixture\\BuildTime\\ChildScanner::scan'],
+                    methods: [[Fixture\BuildTime\ChildScanner::class, 'scan']],
                 ),
             ),
         )
@@ -2924,8 +3003,8 @@ checkArchitecture(
             architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
                 buildTimeOnly: new Kaly\Mago\Architecture\BuildTimeOnlyRule(
                     methods: [
-                        'Fixture\BuildTime\MissingRouter::getRoutes',
-                        'Fixture\BuildTime\RouteProvider::missing',
+                        [Fixture\BuildTime\MissingRouter::class, 'getRoutes'],
+                        [Fixture\BuildTime\RouteProvider::class, 'missing'],
                     ],
                 ),
             ),
