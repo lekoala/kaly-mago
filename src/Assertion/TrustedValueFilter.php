@@ -57,7 +57,7 @@ final class TrustedValueFilter
             }
 
             $text = $source->getText($trivia->span);
-            if ($this->hasNamedVarAnnotation($text, $name) || $this->hasUnnamedVarAnnotationFor($source, $trivia, $text, $name)) {
+            if ($this->hasNamedVarAnnotation($text, $name) || $this->hasAssignmentVarAnnotationFor($source, $trivia, $text, $name)) {
                 return true;
             }
         }
@@ -67,28 +67,31 @@ final class TrustedValueFilter
 
     private function hasNamedVarAnnotation(string $text, string $name): bool
     {
-        $pattern = '/(?:@phpstan-var|@psalm-var|@var)\s+.+?\s+\$' . preg_quote($name, '/') . '\b/s';
+        $pattern = '/(?:@phpstan-var|@psalm-var|@var)\s+.+?\s+\$' . preg_quote($name, '/') . $this->variableEndPattern() . '/s';
 
         return preg_match($pattern, $text) === 1;
     }
 
-    private function hasUnnamedVarAnnotationFor(SourceFile $source, Trivia $trivia, string $text, string $name): bool
+    private function hasAssignmentVarAnnotationFor(SourceFile $source, Trivia $trivia, string $text, string $name): bool
     {
         if (!preg_match('/(?:@phpstan-var|@psalm-var|@var)\s+/', $text)) {
             return false;
         }
-        if (preg_match('/(?:@phpstan-var|@psalm-var|@var)\s+.+?\s+\$\w+\b/s', $text)) {
-            return false;
-        }
 
         $following = substr($source->contents, $trivia->span->end, 512);
+        $pattern = '/^\s*\$' . preg_quote($name, '/') . $this->variableEndPattern() . '[^;=]*=(?![=>])/s';
 
-        return preg_match('/^\s*\$' . preg_quote($name, '/') . '\b\s*=/', $following) === 1;
+        return preg_match($pattern, $following) === 1;
     }
 
     private function hasReferenceSyntax(SourceFile $source, string $name): bool
     {
-        return preg_match('/&\s*\$' . preg_quote($name, '/') . '\b/', $source->contents) === 1;
+        return preg_match('/&\s*\$' . preg_quote($name, '/') . $this->variableEndPattern() . '/', $source->contents) === 1;
+    }
+
+    private function variableEndPattern(): string
+    {
+        return '(?![A-Za-z0-9_\x80-\xff])';
     }
 
     private function unparenthesized(SourceFile $source, Node $node): Node

@@ -400,6 +400,18 @@ $phpUnitTrustedFiles = [
             $psalmDocumented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
             Assert::assertIsString($psalmDocumented);
 
+            /** @var string same as $other */
+            $describedDocumented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+            Assert::assertIsString($describedDocumented);
+
+            /** @var string */
+            $commentedDocumented /* runtime payload shape */ = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+            Assert::assertIsString($commentedDocumented);
+
+            /** @var string */
+            $donnée = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+            Assert::assertIsString($donnée);
+
             $reference = 'x';
             $alias =& $reference;
             Assert::assertIsString($reference);
