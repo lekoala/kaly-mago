@@ -173,7 +173,50 @@ $files = [
                 },
                 null,
                 ResourceScope::Worker,
+            )
+            ->factory(
+                'parenthesized-test',
+                static function (WorldSeeder $seeder): WorldSeeder {
+                    $seeder->seed(new WorldProfile());
+                    return $seeder;
+                },
+                null,
+                (Scope::Test),
             );
+
+        ResourceDefinitions::create()->factory(
+            id: 'named-test',
+            scope: Scope::Test,
+            factory: static function (WorldSeeder $seeder): WorldSeeder {
+                $seeder->seed(new WorldProfile());
+                return $seeder;
+            },
+            release: static function (WorldSeeder $seeder): void {
+                $seeder->seed(new WorldProfile());
+            },
+        );
+
+        $shared = (bool) getenv('SHARED_FIXTURE');
+        ResourceDefinitions::create()->factory(
+            'conditional-scope',
+            static function (WorldSeeder $seeder): WorldSeeder {
+                $seeder->seed(new WorldProfile());
+                return $seeder;
+            },
+            null,
+            $shared ? Scope::Worker : Scope::Test,
+        );
+
+        $unpackedWorkerArguments = [
+            'unpacked-worker',
+            static function (WorldSeeder $seeder): WorldSeeder {
+                $seeder->seed(new WorldProfile());
+                return $seeder;
+            },
+            null,
+            Scope::Worker,
+        ];
+        ResourceDefinitions::create()->factory(...$unpackedWorkerArguments);
 
         $dynamicScope = Scope::Test;
         ResourceDefinitions::create()->factory(
@@ -198,11 +241,9 @@ try {
         "<?php\nrequire "
         . var_export($package . '/vendor/autoload.php', true)
         . ";\n"
-        . "(new Mago\\Sdk\\Worker(new Mago\\Sdk\\Extension(\n"
-        . "    identifier: 'fixture-scope-fixture',\n"
-        . "    name: 'Fixture scope fixture',\n"
-        . "    version: '1',\n"
+        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(\n"
         . "    analyzerPlugins: [new Kaly\\Mago\\Lifecycle\\FixtureScopeRule(sharedFixtureMethods: ['Fixture\\\\WorldSeeder::seed'])],\n"
+        . "    architecture: true,\n"
         . ")))->run();\n",
     );
     file_put_contents(
@@ -259,6 +300,9 @@ try {
         'kaly-cases.php:33 Warning kaly/fixture-scope: ' . $message . ' (a kaly-tests Test resource lifecycle).',
         'kaly-cases.php:43 Warning kaly/fixture-scope: ' . $message . ' (a kaly-tests Test resource lifecycle).',
         'kaly-cases.php:49 Warning kaly/fixture-scope: ' . $message . ' (a kaly-tests Test resource lifecycle).',
+        'kaly-cases.php:67 Warning kaly/fixture-scope: ' . $message . ' (a kaly-tests Test resource lifecycle).',
+        'kaly-cases.php:78 Warning kaly/fixture-scope: ' . $message . ' (a kaly-tests Test resource lifecycle).',
+        'kaly-cases.php:82 Warning kaly/fixture-scope: ' . $message . ' (a kaly-tests Test resource lifecycle).',
         'phpunit-cases.php:19 Warning kaly/fixture-scope: ' . $message . ' (PHPUnit setUp()).',
     ];
     sort($expected, SORT_NATURAL);
