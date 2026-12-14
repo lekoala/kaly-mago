@@ -32,6 +32,7 @@ This skill uses Mago 1.66.3 as its evidence baseline and the Kaly architecture s
 | Required class modifiers, naming, attributes, public method surface | Mago Guard structural |
 | Unconditional ban on function calls or direct instantiation | Native `disallowed-functions` / `disallowed-type-instantiation` |
 | Restrict a particular method to exact lexical owner classes | Kaly `#[RestrictedTo]` or external `RestrictedCall` |
+| Restrict explicit methods to compilation/warmup source boundaries | Kaly `BuildTimeOnlyRule` architectural policy |
 | Restrict a symbol to explicit test source categories | Kaly `#[TestOnly]` |
 | Native permitted inheritance and type inference | `@inheritors` / `@sealed` |
 | Strict allowlist of direct descendants, including abstract/interface declarations | Kaly `#[Sealed]` |
@@ -51,11 +52,12 @@ Read [Native Mago usage](references/native-mago.md) for native examples, options
 
 ## Kaly Mago contracts
 
-The package is a dev dependency. Attributes express static metadata; they are not runtime interceptors. `KalyExtension::create()` enables the DI plugin by default, not architectural contracts, assertion analysis or custom lint rules. Pass `architecture: true` or an `ArchitecturePolicy` to enable all installed architecture contracts; configure custom lint rules separately. `analyzerPlugins: []` disables the default DI integration if unwanted. `PhpUnitRedundantAssertionPlugin` and `KalyTestsRedundantAssertionPlugin` are separate optional analyzer plugins with framework-specific diagnostic identifiers; do not treat them as one framework-neutral assertion engine.
+The package is a dev dependency. Attributes express static metadata; they are not runtime interceptors. `KalyExtension::create()` enables the DI plugin by default, not architectural contracts, assertion analysis or custom lint rules. Pass `architecture: true` or an `ArchitecturePolicy` to enable architectural analysis; configure custom lint rules separately. `ArchitecturePolicy` also owns consumer-configured `BuildTimeOnlyRule` method boundaries. `analyzerPlugins: []` disables the default DI integration if unwanted. `PhpUnitRedundantAssertionPlugin` and `KalyTestsRedundantAssertionPlugin` are separate optional analyzer plugins with framework-specific diagnostic identifiers; do not treat them as one framework-neutral assertion engine.
 
 - `RestrictedTo`: exact allowed lexical classes, no implicit self/subclass/test permission; use explicit `self::class` when intended. Local and external contracts intersect. Restrict canonical declarations, not receiver-specific inherited methods. Empty list allows no resolved caller.
 - `TestOnly`: explicit file-based categories, authorized separately using `testSourceCategories`; no inferred permission from names, attributes or report fallback. Class-like signatures and body edges are checked when present; methods/functions use body edges. Other contracts still apply.
 - `Sealed`: allow only listed direct descendants; reject unlisted abstract or interface branches; allowed branches may remain open or define their own contracts. Do not claim exhaustiveness or native type inference. Prefer native `@inheritors` when its semantics suffice.
+- `BuildTimeOnlyRule`: explicit configured methods restricted to file/directory build-time boundaries; uses native resolved direct instance/static method targets without transitive call-graph analysis.
 - Inventory is optional and target-specific; it reports aggregated resolved edges, not exact call sites or all dynamic uses. Never treat an empty inventory as proof of absence beyond its coverage.
 
 Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations and the eight existing lint rules. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.

@@ -56,6 +56,89 @@ regressions prevented, architectural instructions that become mechanically
 checkable, and hand-written architectural tests that become unnecessary. A few
 seconds of analysis can be inexpensive when it prevents a long investigation.
 
+## Build-time-only methods
+
+`BuildTimeOnlyRule` declares method calls reserved for compilation, warmup or
+other build-time phases. The invariant is framework-independent: consume the
+compiled artifact at runtime instead of repeating an expensive discovery or
+introspection operation.
+
+```php
+use Kaly\Mago\Architecture\ArchitecturePolicy;
+use Kaly\Mago\Architecture\BuildTimeOnlyRule;
+
+$policy = new ArchitecturePolicy(
+    buildTimeOnly: new BuildTimeOnlyRule(
+        methods: [
+            'Symfony\Component\Routing\RouterInterface::getRouteCollection',
+        ],
+        allowedDirectories: [
+            'src/Infrastructure/CacheWarmer',
+            'tests',
+        ],
+        allowedFiles: ['bin/compile-routes.php'],
+    ),
+);
+```
+
+Pass that policy through `architecture:` as shown above. The object is
+configuration for the semantic architectural analyzer, not a syntax-only linter
+rule passed through `rules:`. The rule is explicit and opt-in; Kaly Mago has no
+dependency on Symfony or another framework and does not activate this perimeter
+implicitly.
+
+A resolved runtime call is reported as `kaly/build-time-only`:
+
+> This method is restricted to build-time contexts. Move the operation to a
+> compilation or warmup phase and consume its generated result at runtime.
+
+Typical candidates are framework operations whose result can be generated once
+and then consumed cheaply:
+
+| Operation | Runtime alternative |
+|---|---|
+| `RouterInterface::getRouteCollection()` | Compiled route metadata |
+| Service discovery by reflection | Generated service definitions |
+| Scanning controller attributes | Compiled routing table |
+| Template discovery on disk | Generated template registry |
+| SQL schema introspection used to generate code | Generated schema metadata |
+
+These operations can be legitimate at runtime in some applications. That is why
+the methods and their exemptions are configuration rather than framework
+conventions hard-coded in Kaly Mago. Use `RestrictedCall` when ownership is a
+set of exact caller classes; use `BuildTimeOnlyRule` when the boundary is a
+build-time source area such as a warmer, compiler or test suite.
+
+Instance, null-safe and static calls are covered when Mago resolves them.
+Configured interfaces and parent classes also match their implementations and
+subclasses through Mago's native method-target resolution. A receiver-specific
+inherited target such as `ChildScanner::scan()` remains narrow: it covers that
+child receiver without widening the restriction to the parent. Method and class
+names follow PHP's case-insensitive resolution; unrelated homonymous methods
+are not matched.
+
+File and directory exemptions are separate and anchored at the workspace root.
+`tests` matches `tests/Runtime/CompileTest.php` but not `src/Module/tests/`;
+`src/Infrastructure/CacheWarmer` matches nested files below that directory but
+not `src/Nested/Infrastructure/CacheWarmer`. Windows separators are normalized.
+Use the narrowest boundary that actually owns compilation or warmup.
+
+Unknown class-like or method targets are `kaly/invalid-build-time-only-target`.
+Targets in vendor packages must be visible in Mago's metadata, normally through
+an appropriate `[source] includes` entry.
+
+The perimeter is deliberately narrow in this first version:
+
+- only direct method and static-method calls resolvable by Mago are checked;
+- dynamically constructed method names, reflection and invocation after an
+  untracked callable boundary are outside the guarantee;
+- there is no transitive call-graph analysis and no attempt to prove that every
+  compilation-like operation is absent from runtime;
+- an explicit `#[BuildTimeOnly]` attribute is not part of this version.
+
+The rule therefore protects declared build-time boundaries at identifiable call
+sites; it does not prove a global runtime-purity property.
+
 ## `#[RestrictedTo]`
 
 `RestrictedTo` declares the exact class-like callers authorized to use a method,

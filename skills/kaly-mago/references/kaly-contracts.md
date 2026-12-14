@@ -1,6 +1,6 @@
 # Kaly Mago contracts and rules
 
-This reference describes the architecture surface integrated in Kaly Mago 0.4: `RestrictedTo`, `TestOnly` and `Sealed`. Check the installed package release before using an API in a consumer; this file is versioned with the implementation.
+This reference describes the architecture surface integrated in Kaly Mago: `RestrictedTo`, `TestOnly`, `Sealed` and configurable build-time-only method boundaries. Check the installed package release before using an API in a consumer; this file is versioned with the implementation.
 
 ## Installation and activation
 
@@ -64,6 +64,25 @@ Pass `$policy` to `architecture:` in the worker. Multiple applicable local/inher
 External targets must be canonical declarations: if `OrderRepository` inherits `save()` from `Repository`, use `Repository::save()`, not the inherited receiver-specific name. This affects all receivers sharing that declaration. Likewise target the declaring trait, not a particular consuming class.
 
 Diagnostics: `kaly/restricted-access`, `kaly/invalid-contract`. Enforcement uses Mago's resolved `Body` reference edges. Origins are declaration-level, repeated occurrences collapse, invocation and acquisition are not distinguished. Known limits: private-parent/child homonym resolution, interface contracts implemented through ambiguous shared inherited/trait declarations, unresolved dynamic accesses and reflection, untracked callable invocation, incomplete vendor analysis, alternative mutation paths. No claim of complete ownership or security. Behavioral tests should prove the authorized owner actually performs required effects and is atomic where necessary.
+
+## BuildTimeOnlyRule
+
+```php
+use Kaly\Mago\Architecture\ArchitecturePolicy;
+use Kaly\Mago\Architecture\BuildTimeOnlyRule;
+
+$policy = new ArchitecturePolicy(
+    buildTimeOnly: new BuildTimeOnlyRule(
+        methods: ['Symfony\Component\Routing\RouterInterface::getRouteCollection'],
+        allowedDirectories: ['src/Infrastructure/CacheWarmer', 'tests'],
+        allowedFiles: ['bin/compile-routes.php'],
+    ),
+);
+```
+
+The rule is consumer-owned configuration for methods reserved to compilation, warmup or generated-artifact production. It has no framework dependency or framework-specific behavior; Symfony routing is only a documented use case. Diagnostics: `kaly/build-time-only` for a resolved runtime call and `kaly/invalid-build-time-only-target` for an unknown target.
+
+Mago's native method targeting covers direct instance, null-safe and static calls. Interface and parent targets match implementations/subclasses; receiver-specific inherited targets remain narrow. Unrelated homonyms are not matched. File and directory exemptions are separate, workspace-root anchored and normalize Windows separators. Dynamic method names, reflection, untracked callable invocation and transitive call-graph reasoning are outside the perimeter. Vendor targets must be visible in Mago metadata, normally through `[source] includes`.
 
 ## TestOnly
 
