@@ -10,7 +10,9 @@ use InvalidArgumentException;
  * An application-owned restriction for a method it does not necessarily control.
  *
  * External restrictions compose by intersection with attribute-based contracts:
- * they can narrow an owner declaration, never silently widen it.
+ * they can narrow an owner declaration, never silently widen it. Targets must
+ * name the canonical declaration itself rather than a receiver-specific subclass
+ * or trait-consuming class.
  */
 final class RestrictedCall
 {

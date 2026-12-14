@@ -6,237 +6,244 @@ namespace Kaly\Mago\Architecture;
 
 use Kaly\Mago\Attribute\RestrictedTo;
 use Mago\Sdk\Analyzer\Codebase;
-use Mago\Sdk\Analyzer\Metadata\AttributeMetadata;
-use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
+use Mago\Sdk\Analyzer\Metadata\ClassLikeKind;
+use Mago\Sdk\Analyzer\Metadata\MethodFields;
 use Mago\Sdk\Analyzer\Type\Visibility;
+use Mago\Sdk\SourceLocation;
 
 /**
- * Resolves local and external restrictions into one effective contract.
+ * Resolves architectural declarations to native semantic method declarations.
+ *
+ * Receiver-specific methods are deliberately unsupported: Mago's reference
+ * graph identifies canonical declarations, not the class syntactically named at
+ * each call site.
  *
  * @internal
- * @mago-expect lint:cyclomatic-complexity — hierarchy traversal and attribute forms each branch on metadata shape.
+ * @mago-expect lint:cyclomatic-complexity — declaration validation branches on the supported metadata forms.
  * @mago-expect lint:kan-defect — the score follows those metadata forms, not a business workflow.
  */
 final class RestrictionResolver
 {
-    /** @var array<string, array{restrictions: list<Restriction>, invalid: list<InvalidRestriction>}> */
-    private array $cache = [];
-
     /** @param list<RestrictedCall> $externalRestrictions */
     public function __construct(
         private readonly array $externalRestrictions,
     ) {}
 
-    public function clear(): void
-    {
-        $this->cache = [];
-    }
-
     /**
-     * @return array{restrictions: list<Restriction>, invalid: list<InvalidRestriction>}
+     * @return array{
+     *     targets: array<string, array{class: string, method: string, restrictions: list<Restriction>}>,
+     *     invalid: list<InvalidRestriction>
+     * }
      */
-    public function forMethod(Codebase $codebase, string $class, string $method): array
+    public function resolve(Codebase $codebase, SourceLocation $configurationLocation): array
     {
-        $key = strtolower($class) . "\0" . strtolower($method);
-        if (array_key_exists($key, $this->cache)) {
-            return $this->cache[$key];
-        }
-
-        $restrictions = [];
+        $targets = [];
         $invalid = [];
-        $candidates = $this->hierarchyCandidates($codebase, $class);
-        $rootDeclaration = $codebase->getDeclaringMethod($class, $method);
-        $rootDeclarationKey = $rootDeclaration?->identifier->class === null
-            ? null
-            : strtolower($rootDeclaration->identifier->class) . "\0" . strtolower($rootDeclaration->identifier->name);
-        $declarations = [];
-        $declarationCandidates = [];
-        foreach ($candidates as $candidate) {
-            $declaration = $codebase->getDeclaringMethod($candidate, $method);
-            if ($declaration === null || $declaration->identifier->class === null) {
+
+        $methods = $codebase->findMethods(
+            withAnyAttribute: [RestrictedTo::class],
+            fields: MethodFields::NAMES | MethodFields::LOCATIONS | MethodFields::ATTRIBUTES | MethodFields::METHOD_DETAILS,
+        );
+        $seenDeclarations = [];
+        foreach ($methods as $method) {
+            $declaringClass = $method->identifier->class;
+            if ($declaringClass === null) {
                 continue;
             }
-
-            $declarationKey = strtolower($declaration->identifier->class) . "\0" . strtolower($declaration->identifier->name);
-            $declarations[$declarationKey] = $declaration;
-            $declarationCandidates[$declarationKey][] = $candidate;
-        }
-
-        foreach ($declarations as $declarationKey => $declaration) {
-            if ($declaration->visibility === Visibility::Private && $declarationKey !== $rootDeclarationKey) {
+            $declarationKey = self::key($declaringClass, $method->identifier->name);
+            if (array_key_exists($declarationKey, $seenDeclarations)) {
                 continue;
             }
+            $seenDeclarations[$declarationKey] = true;
 
-            $scan = $this->scanAttributes($declaration);
-            foreach ($scan['restrictions'] as $restriction) {
-                $restrictions[] = $restriction;
-            }
+            $declaringClass = $this->originalClassName($codebase, $declaringClass);
+            $methodName = $method->originalName ?? $method->identifier->name;
+            $scan = (new RestrictedToAttributeParser())->parse($method->attributes ?? [], $declaringClass, $methodName);
             foreach ($scan['invalid'] as $invalidRestriction) {
                 $invalid[] = $invalidRestriction;
             }
+            foreach ($scan['restrictions'] as $restriction) {
+                $this->validateAllowedCallers($codebase, $restriction, $invalid);
+                $this->addRestrictionTargets($codebase, $targets, $declaringClass, $methodName, $restriction);
+            }
         }
 
-        foreach ($this->externalRestrictionsFor($declarations, $declarationCandidates, $rootDeclarationKey, $method) as $restriction) {
-            $restrictions[] = $restriction;
-        }
-
-        return $this->cache[$key] = [
-            'restrictions' => $restrictions,
-            'invalid' => $invalid,
-        ];
-    }
-
-    /**
-     * @param array<string, FunctionLikeMetadata> $declarations
-     * @param array<string, list<string>> $declarationCandidates
-     * @return list<Restriction>
-     */
-    private function externalRestrictionsFor(
-        array $declarations,
-        array $declarationCandidates,
-        ?string $rootDeclarationKey,
-        string $method,
-    ): array {
-        $restrictions = [];
         foreach ($this->externalRestrictions as $externalRestriction) {
-            foreach ($declarations as $declarationKey => $declaration) {
-                if ($declaration->visibility === Visibility::Private && $declarationKey !== $rootDeclarationKey) {
-                    continue;
-                }
-                if (!$this->externalRestrictionMatches(
-                    $declarationCandidates[$declarationKey] ?? [],
-                    $declaration,
-                    $method,
-                    $externalRestriction,
-                )) {
-                    continue;
-                }
+            $resolution = $this->resolveConfiguredTarget($codebase, $externalRestriction->class, $externalRestriction->method);
+            if ($resolution['error'] !== null) {
+                $invalid[] = new InvalidRestriction($resolution['error'], $configurationLocation);
+                continue;
+            }
 
-                $restrictions[] = new Restriction(
+            foreach ($externalRestriction->allowedCallers as $caller) {
+                if ($codebase->classLikeExists($caller)) {
+                    continue;
+                }
+                $invalid[] = new InvalidRestriction(
+                    "External restriction authorizes unknown class-like `{$caller}`.",
+                    $configurationLocation,
+                );
+            }
+
+            $this->addResolvedTargets(
+                $targets,
+                $resolution['targets'],
+                new Restriction(
                     $externalRestriction->allowedCallers,
                     "external declaration for {$externalRestriction->class}::{$externalRestriction->method}()",
                     null,
                     $externalRestriction->reason,
-                );
-                break;
-            }
-        }
-
-        return $restrictions;
-    }
-
-    /** @param list<string> $candidates */
-    private function externalRestrictionMatches(
-        array $candidates,
-        FunctionLikeMetadata $declaration,
-        string $visibleMethod,
-        RestrictedCall $externalRestriction,
-    ): bool {
-        if (strcasecmp($externalRestriction->method, $visibleMethod) === 0) {
-            foreach ($candidates as $candidate) {
-                if (strcasecmp($candidate, $externalRestriction->class) === 0) {
-                    return true;
-                }
-            }
-        }
-
-        $declarationClass = $declaration->identifier->class;
-
-        return (
-            $declarationClass !== null
-            && strcasecmp($declarationClass, $externalRestriction->class) === 0
-            && strcasecmp($declaration->identifier->name, $externalRestriction->method) === 0
-        );
-    }
-
-    /**
-     * Extracts restrictions from one declaration without applying hierarchy or external declarations.
-     *
-     * @return array{restrictions: list<Restriction>, invalid: list<InvalidRestriction>}
-     */
-    public function scanAttributes(FunctionLikeMetadata $declaration): array
-    {
-        $restrictions = [];
-        $invalid = [];
-        foreach ($declaration->attributes as $attribute) {
-            if (!$this->isRestrictedTo($attribute)) {
-                continue;
-            }
-
-            $callers = [];
-            $valid = true;
-            foreach ($attribute->arguments as $argument) {
-                $caller = $argument->valueType?->getLiteralClassString();
-                if ($argument->name !== null || !is_string($caller) || $caller === '') {
-                    $invalid[] = new InvalidRestriction(
-                        'RestrictedTo arguments must be positional static class strings, normally written as `ClassName::class`.',
-                        $argument->valueLocation ?? $argument->location,
-                    );
-                    $valid = false;
-                    continue;
-                }
-
-                $callers[] = $caller;
-            }
-
-            if (!$valid) {
-                continue;
-            }
-
-            $declaringClass = $declaration->identifier->class ?? 'unknown-class';
-            $restrictions[] = new Restriction(
-                array_values($callers),
-                "{$declaringClass}::{$declaration->originalName}()",
-                $attribute->location,
+                ),
             );
         }
 
         return [
-            'restrictions' => $restrictions,
+            'targets' => $targets,
             'invalid' => $invalid,
         ];
     }
 
-    /** @return list<string> */
-    private function hierarchyCandidates(Codebase $codebase, string $class): array
-    {
-        $candidates = [];
-        $queue = [$class];
-        while ($queue !== []) {
-            $current = array_shift($queue);
-            if ($current === '') {
-                continue;
-            }
-            $key = strtolower($current);
-            if (array_key_exists($key, $candidates)) {
-                continue;
-            }
-            $candidates[$key] = $current;
-
-            $metadata = $codebase->getClassLike($current);
-            if ($metadata === null) {
-                continue;
-            }
-            foreach ([
-                $metadata->directParentClass,
-                ...$metadata->directParentInterfaces,
-                ...$metadata->parentInterfaces,
-                ...$metadata->parentClasses,
-                ...$metadata->usedTraits,
-                ...$metadata->requiredExtends,
-                ...$metadata->requiredImplements,
-            ] as $ancestor) {
-                if (is_string($ancestor) && $ancestor !== '') {
-                    $queue[] = $ancestor;
-                }
-            }
+    /**
+     * Resolves a configured method only when it names the declaration itself.
+     *
+     * @return array{
+     *     targets: list<array{class: string, method: string}>,
+     *     error: string|null
+     * }
+     */
+    public function resolveConfiguredTarget(
+        Codebase $codebase,
+        string $class,
+        string $method,
+        string $targetDescription = 'External restriction',
+    ): array {
+        if (!$codebase->classLikeExists($class)) {
+            return [
+                'targets' => [],
+                'error' => "{$targetDescription} targets unknown class-like `{$class}`.",
+            ];
         }
 
-        return array_values($candidates);
+        $metadata = $codebase->getDeclaringMethod($class, $method);
+        if ($metadata === null || $metadata->identifier->class === null) {
+            return [
+                'targets' => [],
+                'error' => "{$targetDescription} targets unknown method `{$class}::{$method}()`.",
+            ];
+        }
+
+        $declaringClass = $metadata->identifier->class;
+        if (strcasecmp($declaringClass, $class) !== 0) {
+            $declaration = $this->originalClassName($codebase, $declaringClass) . '::' . $metadata->originalName . '()';
+
+            return [
+                'targets' => [],
+                'error' => "{$targetDescription} target `{$class}::{$method}()` is receiver-specific and resolves to `{$declaration}`; configure that declaration instead.",
+            ];
+        }
+
+        return [
+            'targets' => $this->targetsForDeclaration($codebase, $declaringClass, $metadata->originalName),
+            'error' => null,
+        ];
     }
 
-    private function isRestrictedTo(AttributeMetadata $attribute): bool
+    /**
+     * Returns the declaration and, for non-private class/interface methods,
+     * the native overriding or implementing declarations to which its contract applies.
+     *
+     * @return list<array{class: string, method: string}>
+     */
+    public function targetsForDeclaration(Codebase $codebase, string $class, string $method): array
     {
-        return strcasecmp(ltrim($attribute->name, '\\'), RestrictedTo::class) === 0;
+        $metadata = $codebase->getMethod($class, $method);
+        $declaringClass = $metadata?->identifier->class ?? $class;
+        $methodName = $metadata?->originalName ?? $method;
+        $declarations = [
+            self::key($declaringClass, $methodName) => [
+                'class' => $this->originalClassName($codebase, $declaringClass),
+                'method' => $methodName,
+            ],
+        ];
+
+        $classMetadata = $codebase->getClassLike($declaringClass);
+        if ($metadata?->visibility === Visibility::Private || $classMetadata?->kind === ClassLikeKind::Trait) {
+            return array_values($declarations);
+        }
+
+        foreach ($codebase->findMethods(
+            descendantsOf: $declaringClass,
+            name: $methodName,
+            fields: MethodFields::NAMES | MethodFields::METHOD_DETAILS,
+        ) as $implementation) {
+            if ($implementation->visibility === Visibility::Private || $implementation->identifier->class === null) {
+                continue;
+            }
+            $implementationClass = $implementation->identifier->class;
+            $implementationMethod = $implementation->originalName ?? $implementation->identifier->name;
+            $declarations[self::key($implementationClass, $implementationMethod)] = [
+                'class' => $this->originalClassName($codebase, $implementationClass),
+                'method' => $implementationMethod,
+            ];
+        }
+
+        return array_values($declarations);
+    }
+
+    /**
+     * @param array<string, array{class: string, method: string, restrictions: list<Restriction>}> $targets
+     */
+    private function addRestrictionTargets(
+        Codebase $codebase,
+        array &$targets,
+        string $class,
+        string $method,
+        Restriction $restriction,
+    ): void {
+        $this->addResolvedTargets($targets, $this->targetsForDeclaration($codebase, $class, $method), $restriction);
+    }
+
+    /**
+     * @param array<string, array{class: string, method: string, restrictions: list<Restriction>}> $targets
+     * @param list<array{class: string, method: string}> $declarations
+     */
+    private function addResolvedTargets(array &$targets, array $declarations, Restriction $restriction): void
+    {
+        foreach ($declarations as $declaration) {
+            $key = self::key($declaration['class'], $declaration['method']);
+            if (!array_key_exists($key, $targets)) {
+                $targets[$key] = [
+                    'class' => $declaration['class'],
+                    'method' => $declaration['method'],
+                    'restrictions' => [],
+                ];
+            }
+            $targets[$key]['restrictions'][] = $restriction;
+        }
+    }
+
+    /** @param list<InvalidRestriction> $invalid */
+    private function validateAllowedCallers(Codebase $codebase, Restriction $restriction, array &$invalid): void
+    {
+        foreach ($restriction->allowedCallers as $caller) {
+            if ($codebase->classLikeExists($caller)) {
+                continue;
+            }
+
+            $invalid[] = new InvalidRestriction(
+                "RestrictedTo authorizes unknown class-like `{$caller}`.",
+                $restriction->location ?? throw new \LogicException('A local restriction requires a declaration location.'),
+            );
+        }
+    }
+
+    private function originalClassName(Codebase $codebase, string $class): string
+    {
+        return $codebase->getClassLike($class)?->originalName ?? $class;
+    }
+
+    private static function key(string $class, string $method): string
+    {
+        return strtolower($class) . "\0" . strtolower($method);
     }
 }

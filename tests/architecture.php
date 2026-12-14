@@ -190,8 +190,8 @@ $mutationOwnership = [
 checkArchitecture(
     'restricted-to: the mutation-ownership operation cannot be bypassed',
     [
-        'src/Account.php:20 kaly/restricted-access: Fixture\Account\Account::replaceEmail() cannot be used from Fixture\Account\Account. [Authorized caller: Fixture\Account\ChangeAccountEmail]',
-        'src/Account.php:36 kaly/restricted-access: Fixture\Account\Account::replaceEmail() cannot be used from Fixture\Account\ImportAccounts. [Authorized caller: Fixture\Account\ChangeAccountEmail]',
+        'src/Account.php:18 kaly/restricted-access: Fixture\\Account\\Account::replaceEmail() cannot be referenced from Fixture\\Account\\Account::updateFromImport(). [Authorized caller: Fixture\\Account\\ChangeAccountEmail]',
+        'src/Account.php:34 kaly/restricted-access: Fixture\\Account\\Account::replaceEmail() cannot be referenced from Fixture\\Account\\ImportAccounts::update(). [Authorized caller: Fixture\\Account\\ChangeAccountEmail]',
     ],
     analyzeArchitecture($defaultExtension, $mutationOwnership),
 );
@@ -199,8 +199,8 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: unrelated homonymous methods and explicit self authorization',
     [
-        'src/SelfAccess.php:24 kaly/restricted-access: Fixture\SelfAccess\Target::mutate() cannot be used from Fixture\SelfAccess\Intruder. [Authorized caller: Fixture\SelfAccess\Target]',
-        'src/SelfAccess.php:42 kaly/restricted-access: Fixture\SelfAccess\StaticTarget::create() cannot be used from Fixture\SelfAccess\StaticTarget. [Authorized caller: Fixture\SelfAccess\Owner]',
+        'src/SelfAccess.php:22 kaly/restricted-access: Fixture\\SelfAccess\\Target::mutate() cannot be referenced from Fixture\\SelfAccess\\Intruder::run(). [Authorized caller: Fixture\\SelfAccess\\Target]',
+        'src/SelfAccess.php:40 kaly/restricted-access: Fixture\\SelfAccess\\StaticTarget::create() cannot be referenced from Fixture\\SelfAccess\\StaticTarget::internal(). [Authorized caller: Fixture\\SelfAccess\\Owner]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/SelfAccess.php' => <<<'PHP'
@@ -262,9 +262,9 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: constructors, static methods, closures and first-class callables',
     [
-        'src/Calls.php:24 kaly/restricted-access: Fixture\Calls\Document::__construct() cannot be used from Fixture\Calls\DirectFactory. [Authorized caller: Fixture\Calls\DocumentFactory]',
-        'src/Calls.php:57 kaly/restricted-access: Fixture\Calls\Token::create() cannot be used from Fixture\Calls\StaticIntruder. [Authorized caller: Fixture\Calls\StaticOwner]',
-        'src/Calls.php:73 kaly/restricted-access: Fixture\Calls\Document::seal() cannot be referenced from Fixture\Calls\CallableIntruder. [Authorized caller: Fixture\Calls\CallableOwner]',
+        'src/Calls.php:22 kaly/restricted-access: Fixture\\Calls\\Document::__construct() cannot be referenced from Fixture\\Calls\\DirectFactory::create(). [Authorized caller: Fixture\\Calls\\DocumentFactory]',
+        'src/Calls.php:55 kaly/restricted-access: Fixture\\Calls\\Token::create() cannot be referenced from Fixture\\Calls\\StaticIntruder::create(). [Authorized caller: Fixture\\Calls\\StaticOwner]',
+        'src/Calls.php:71 kaly/restricted-access: Fixture\\Calls\\Document::seal() cannot be referenced from Fixture\\Calls\\CallableIntruder::callback(). [Authorized caller: Fixture\\Calls\\CallableOwner]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/Calls.php' => <<<'PHP'
@@ -350,7 +350,7 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: private method contracts still apply to their declaring class',
     [
-        'src/PrivateDirect.php:16 kaly/restricted-access: Fixture\PrivateDirect\Service::execute() cannot be used from Fixture\PrivateDirect\Service. [Authorized caller: Fixture\PrivateDirect\Collaborator]',
+        'src/PrivateDirect.php:14 kaly/restricted-access: Fixture\\PrivateDirect\\Service::execute() cannot be referenced from Fixture\\PrivateDirect\\Service::internal(). [Authorized caller: Fixture\\PrivateDirect\\Collaborator]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/PrivateDirect.php' => <<<'PHP'
@@ -422,10 +422,8 @@ checkArchitecture(
 );
 
 checkArchitecture(
-    'restricted-to: private parent scope selects the parent method on child receivers',
-    [
-        'src/PrivateScope.php:16 kaly/restricted-access: Fixture\PrivateScope\ParentService::execute() cannot be used from Fixture\PrivateScope\ParentService. [Authorized caller: Fixture\PrivateScope\Owner]',
-    ],
+    'upstream limitation: private parent scope with a child homonym is not guaranteed',
+    [],
     analyzeArchitecture($defaultExtension, [
         'src/PrivateScope.php' => <<<'PHP'
             <?php
@@ -464,8 +462,7 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: explicit child static calls do not use the parent private scope',
     [
-        'src/StaticPrivateScope.php:16 kaly/restricted-access: Fixture\StaticPrivateScope\ChildService::execute() cannot be used from Fixture\StaticPrivateScope\ParentService. [Authorized caller: Fixture\StaticPrivateScope\ChildCollaborator]',
-        'src/StaticPrivateScope.php:17 kaly/restricted-access: Fixture\StaticPrivateScope\ChildService::execute() cannot be referenced from Fixture\StaticPrivateScope\ParentService. [Authorized caller: Fixture\StaticPrivateScope\ChildCollaborator]',
+        'src/StaticPrivateScope.php:14 kaly/restricted-access: Fixture\\StaticPrivateScope\\ChildService::execute() cannot be referenced from Fixture\\StaticPrivateScope\\ParentService::callChild(). [Authorized caller: Fixture\\StaticPrivateScope\\ChildCollaborator]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/StaticPrivateScope.php' => <<<'PHP'
@@ -511,8 +508,7 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: inherited private static methods use the parent scope',
     [
-        'src/InheritedStaticPrivateScope.php:16 kaly/restricted-access: Fixture\InheritedStaticPrivateScope\ParentService::execute() cannot be used from Fixture\InheritedStaticPrivateScope\ParentService. [Authorized caller: Fixture\InheritedStaticPrivateScope\ParentCollaborator]',
-        'src/InheritedStaticPrivateScope.php:17 kaly/restricted-access: Fixture\InheritedStaticPrivateScope\ParentService::execute() cannot be referenced from Fixture\InheritedStaticPrivateScope\ParentService. [Authorized caller: Fixture\InheritedStaticPrivateScope\ParentCollaborator]',
+        'src/InheritedStaticPrivateScope.php:14 kaly/restricted-access: Fixture\\InheritedStaticPrivateScope\\ParentService::execute() cannot be referenced from Fixture\\InheritedStaticPrivateScope\\ParentService::callChild(). [Authorized caller: Fixture\\InheritedStaticPrivateScope\\ParentCollaborator]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/InheritedStaticPrivateScope.php' => <<<'PHP'
@@ -550,7 +546,7 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: intersection receivers include every object type',
     [
-        'src/Intersection.php:33 kaly/restricted-access: Fixture\Intersection\RestrictedBoundary::act() cannot be used from Fixture\Intersection\Intruder. [Authorized caller: Fixture\Intersection\Owner]',
+        'src/Intersection.php:31 kaly/restricted-access: Fixture\\Intersection\\RestrictedBoundary::act() cannot be referenced from Fixture\\Intersection\\Intruder::run(). [Authorized caller: Fixture\\Intersection\\Owner]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/Intersection.php' => <<<'PHP'
@@ -593,41 +589,47 @@ checkArchitecture(
     ]),
 );
 
-checkArchitecture('restricted-to: array callables are outside the documented static perimeter', [], analyzeArchitecture($defaultExtension, [
-    'src/ArrayCallable.php' => <<<'PHP'
-        <?php
+checkArchitecture(
+    'restricted-to: resolved array callables are references within the contract perimeter',
+    [
+        'src/ArrayCallable.php:21 kaly/restricted-access: Fixture\\ArrayCallable\\Document::seal() cannot be referenced from Fixture\\ArrayCallable\\Intruder::bypass(). [Authorized caller: Fixture\\ArrayCallable\\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/ArrayCallable.php' => <<<'PHP'
+            <?php
 
-        namespace Fixture\ArrayCallable;
+            namespace Fixture\ArrayCallable;
 
-        use Kaly\Mago\Attribute\RestrictedTo;
+            use Kaly\Mago\Attribute\RestrictedTo;
 
-        final class Document
-        {
-            #[RestrictedTo(Owner::class)]
-            public function seal(): void
+            final class Document
+            {
+                #[RestrictedTo(Owner::class)]
+                public function seal(): void
+                {
+                }
+            }
+
+            final class Owner
             {
             }
-        }
 
-        final class Owner
-        {
-        }
-
-        final class Intruder
-        {
-            public function bypass(Document $document): void
+            final class Intruder
             {
-                $callback = [$document, 'seal'];
-                call_user_func($callback);
+                public function bypass(Document $document): void
+                {
+                    $callback = [$document, 'seal'];
+                    call_user_func($callback);
+                }
             }
-        }
-        PHP,
-]));
+            PHP,
+    ]),
+);
 
 checkArchitecture(
     'restricted-to: parent calls in anonymous classes are not dropped',
     [
-        'src/AnonymousParent.php:26 kaly/restricted-access: Fixture\AnonymousParent\Document::seal() cannot be used from <no class>. [Authorized caller: Fixture\AnonymousParent\Owner]',
+        'src/AnonymousParent.php:24 kaly/restricted-access: Fixture\\AnonymousParent\\Document::seal() cannot be referenced from <no class>. [Authorized caller: Fixture\\AnonymousParent\\Owner]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/AnonymousParent.php' => <<<'PHP'
@@ -668,7 +670,7 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: anonymous constructor arguments use the enclosing parent scope',
     [
-        'src/AnonymousConstructor.php:40 kaly/restricted-access: Fixture\AnonymousConstructor\OuterParent::outerSeed() cannot be used from Fixture\AnonymousConstructor\Outer. [Authorized caller: Fixture\AnonymousConstructor\Owner]',
+        'src/AnonymousConstructor.php:37 kaly/restricted-access: Fixture\\AnonymousConstructor\\OuterParent::outerSeed() cannot be referenced from Fixture\\AnonymousConstructor\\Outer::create(). [Authorized caller: Fixture\\AnonymousConstructor\\Owner]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/AnonymousConstructor.php' => <<<'PHP'
@@ -731,8 +733,8 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: anonymous classes and closures are not implicit callers',
     [
-        'src/Anonymous.php:26 kaly/restricted-access: Fixture\AnonymousAccess\Document::seal() cannot be used from <no class>. [Authorized caller: Fixture\AnonymousAccess\Owner]',
-        'src/Anonymous.php:37 kaly/restricted-access: Fixture\AnonymousAccess\Document::seal() cannot be used from Fixture\AnonymousAccess\Intruder. [Authorized caller: Fixture\AnonymousAccess\Owner]',
+        'src/Anonymous.php:24 kaly/restricted-access: Fixture\\AnonymousAccess\\Document::seal() cannot be referenced from <no class>. [Authorized caller: Fixture\\AnonymousAccess\\Owner]',
+        'src/Anonymous.php:34 kaly/restricted-access: Fixture\\AnonymousAccess\\Document::seal() cannot be referenced from Fixture\\AnonymousAccess\\Intruder::closure(). [Authorized caller: Fixture\\AnonymousAccess\\Owner]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/Anonymous.php' => <<<'PHP'
@@ -783,8 +785,8 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: inherited attribute contracts cannot be widened',
     [
-        'src/InheritanceIntersection.php:25 kaly/restricted-access: Fixture\InheritanceIntersection\Account::run() cannot be used from Fixture\InheritanceIntersection\Owner. [The effective contract authorizes no PHP caller.]',
-        'src/InheritanceIntersection.php:33 kaly/restricted-access: Fixture\InheritanceIntersection\Account::run() cannot be used from Fixture\InheritanceIntersection\Importer. [The effective contract authorizes no PHP caller.]',
+        'src/InheritanceIntersection.php:23 kaly/restricted-access: Fixture\\InheritanceIntersection\\Account::run() cannot be referenced from Fixture\\InheritanceIntersection\\Owner::apply(). [The effective contract authorizes no PHP caller.]',
+        'src/InheritanceIntersection.php:31 kaly/restricted-access: Fixture\\InheritanceIntersection\\Account::run() cannot be referenced from Fixture\\InheritanceIntersection\\Importer::apply(). [The effective contract authorizes no PHP caller.]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/InheritanceIntersection.php' => <<<'PHP'
@@ -830,7 +832,7 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: trait aliases preserve the implementation contract',
     [
-        'src/TraitAlias.php:30 kaly/restricted-access: Fixture\TraitAlias\Document::sealInternal() cannot be used from Fixture\TraitAlias\Intruder. [Authorized caller: Fixture\TraitAlias\Owner]',
+        'src/TraitAlias.php:28 kaly/restricted-access: Fixture\\TraitAlias\\DocumentOperations::seal() cannot be referenced from Fixture\\TraitAlias\\Intruder::run(). [Authorized caller: Fixture\\TraitAlias\\Owner]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/TraitAlias.php' => <<<'PHP'
@@ -881,7 +883,7 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: traits are exact lexical callers',
     [
-        'src/Traits.php:27 kaly/restricted-access: Fixture\TraitAccess\Document::seal() cannot be used from Fixture\TraitAccess\IntruderTrait. [Authorized caller: Fixture\TraitAccess\SealDocument]',
+        'src/Traits.php:25 kaly/restricted-access: Fixture\\TraitAccess\\Document::seal() cannot be referenced from Fixture\\TraitAccess\\IntruderTrait::seal(). [Authorized caller: Fixture\\TraitAccess\\SealDocument]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/Traits.php' => <<<'PHP'
@@ -921,8 +923,8 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: interface contracts survive implementation omission',
     [
-        'src/Inheritance.php:28 kaly/restricted-access: Fixture\Inheritance\Account::replaceEmail() cannot be used from Fixture\Inheritance\Importer. [Authorized caller: Fixture\Inheritance\ChangeAccountEmail]',
-        'src/Inheritance.php:29 kaly/restricted-access: Fixture\Inheritance\MutableAccount::replaceEmail() cannot be used from Fixture\Inheritance\Importer. [Authorized caller: Fixture\Inheritance\ChangeAccountEmail]',
+        'src/Inheritance.php:26 kaly/restricted-access: Fixture\\Inheritance\\Account::replaceEmail() cannot be referenced from Fixture\\Inheritance\\Importer::run(). [Authorized caller: Fixture\\Inheritance\\ChangeAccountEmail]',
+        'src/Inheritance.php:26 kaly/restricted-access: Fixture\\Inheritance\\MutableAccount::replaceEmail() cannot be referenced from Fixture\\Inheritance\\Importer::run(). [Authorized caller: Fixture\\Inheritance\\ChangeAccountEmail]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/Inheritance.php' => <<<'PHP'
@@ -964,7 +966,7 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: inherited contracts apply across file boundaries',
     [
-        'src/ImportAccounts.php:9 kaly/restricted-access: Fixture\CrossFile\Account::replaceEmail() cannot be used from Fixture\CrossFile\ImportAccounts. [Authorized caller: Fixture\CrossFile\ChangeAccountEmail]',
+        'src/ImportAccounts.php:7 kaly/restricted-access: Fixture\\CrossFile\\Account::replaceEmail() cannot be referenced from Fixture\\CrossFile\\ImportAccounts::run(). [Authorized caller: Fixture\\CrossFile\\ChangeAccountEmail]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/MutableAccount.php' => <<<'PHP'
@@ -1024,7 +1026,7 @@ checkArchitecture(
 checkArchitecture(
     'restricted-to: empty authorization is intentional and exact',
     [
-        'src/Empty.php:16 kaly/restricted-access: Fixture\EmptyAccess\EntryPoint::handle() cannot be used from Fixture\EmptyAccess\EntryPoint. [The effective contract authorizes no PHP caller.]',
+        'src/Empty.php:14 kaly/restricted-access: Fixture\\EmptyAccess\\EntryPoint::handle() cannot be referenced from Fixture\\EmptyAccess\\EntryPoint::invoke(). [The effective contract authorizes no PHP caller.]',
     ],
     analyzeArchitecture($defaultExtension, [
         'src/Empty.php' => <<<'PHP'
@@ -1066,7 +1068,7 @@ $externalPolicy = 'Kaly\\Mago\\KalyExtension::create(
 checkArchitecture(
     'restricted-call: external policies restrict methods without local attributes',
     [
-        'src/External.php:24 kaly/restricted-access: Fixture\External\Gateway::send() cannot be used from Fixture\External\Reporter. [Authorized caller: Fixture\External\WebhookDelivery | Reason: Network access is owned by webhook delivery.]',
+        'src/External.php:22 kaly/restricted-access: Fixture\\External\\Gateway::send() cannot be referenced from Fixture\\External\\Reporter::run(). [Authorized caller: Fixture\\External\\WebhookDelivery | Reason: Network access is owned by webhook delivery.]',
     ],
     analyzeArchitecture($externalPolicy, [
         'src/External.php' => <<<'PHP'
@@ -1115,9 +1117,9 @@ $intersectionPolicy = 'Kaly\\Mago\\KalyExtension::create(
 checkArchitecture(
     'restricted-call: external declarations cannot widen owner contracts',
     [
-        'src/Intersection.php:16 kaly/restricted-access: Fixture\Intersection\Account::replaceEmail() cannot be used from Fixture\Intersection\Account. [The effective contract authorizes no PHP caller.]',
-        'src/Intersection.php:24 kaly/restricted-access: Fixture\Intersection\Account::replaceEmail() cannot be used from Fixture\Intersection\ChangeAccountEmail. [The effective contract authorizes no PHP caller.]',
-        'src/Intersection.php:32 kaly/restricted-access: Fixture\Intersection\Account::replaceEmail() cannot be used from Fixture\Intersection\Importer. [The effective contract authorizes no PHP caller.]',
+        'src/Intersection.php:14 kaly/restricted-access: Fixture\\Intersection\\Account::replaceEmail() cannot be referenced from Fixture\\Intersection\\Account::internal(). [The effective contract authorizes no PHP caller.]',
+        'src/Intersection.php:22 kaly/restricted-access: Fixture\\Intersection\\Account::replaceEmail() cannot be referenced from Fixture\\Intersection\\ChangeAccountEmail::apply(). [The effective contract authorizes no PHP caller.]',
+        'src/Intersection.php:30 kaly/restricted-access: Fixture\\Intersection\\Account::replaceEmail() cannot be referenced from Fixture\\Intersection\\Importer::apply(). [The effective contract authorizes no PHP caller.]',
     ],
     analyzeArchitecture($intersectionPolicy, [
         'src/Intersection.php' => <<<'PHP'
@@ -1178,7 +1180,7 @@ $multipleExternalPolicy = 'Kaly\\Mago\\KalyExtension::create(
 checkArchitecture(
     'restricted-call: external interface contracts apply to implementations',
     [
-        'src/ExternalInheritance.php:29 kaly/restricted-access: Fixture\ExternalInheritance\Gateway::send() cannot be used from Fixture\ExternalInheritance\Intruder. [Authorized caller: Fixture\ExternalInheritance\Client]',
+        'src/ExternalInheritance.php:27 kaly/restricted-access: Fixture\\ExternalInheritance\\Gateway::send() cannot be referenced from Fixture\\ExternalInheritance\\Intruder::run(). [Authorized caller: Fixture\\ExternalInheritance\\Client]',
     ],
     analyzeArchitecture(
         'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ExternalInheritance\Boundary::class, "send"], [Fixture\ExternalInheritance\Client::class])]))',
@@ -1223,8 +1225,8 @@ checkArchitecture(
 checkArchitecture(
     'restricted-call: multiple external declarations intersect',
     [
-        'src/MultipleExternal.php:24 kaly/restricted-access: Fixture\MultipleExternal\Gateway::send() cannot be used from Fixture\MultipleExternal\Importer. [Authorized caller: Fixture\MultipleExternal\Owner]',
-        'src/MultipleExternal.php:32 kaly/restricted-access: Fixture\MultipleExternal\Gateway::send() cannot be used from Fixture\MultipleExternal\Reporter. [Authorized caller: Fixture\MultipleExternal\Owner]',
+        'src/MultipleExternal.php:22 kaly/restricted-access: Fixture\\MultipleExternal\\Gateway::send() cannot be referenced from Fixture\\MultipleExternal\\Importer::run(). [Authorized caller: Fixture\\MultipleExternal\\Owner]',
+        'src/MultipleExternal.php:30 kaly/restricted-access: Fixture\\MultipleExternal\\Gateway::send() cannot be referenced from Fixture\\MultipleExternal\\Reporter::run(). [Authorized caller: Fixture\\MultipleExternal\\Owner]',
     ],
     analyzeArchitecture($multipleExternalPolicy, [
         'src/MultipleExternal.php' => <<<'PHP'
@@ -1266,58 +1268,52 @@ checkArchitecture(
     ]),
 );
 
-checkArchitecture(
-    'restricted-call: external private parent contracts preserve PHP private scope',
+checkArchitecture('upstream limitation: external private parent scope with a child homonym is not guaranteed', [], analyzeArchitecture(
+    'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ExternalPrivate\ParentService::class, "execute"], [Fixture\ExternalPrivate\Owner::class])]))',
     [
-        'src/ExternalPrivate.php:13 kaly/restricted-access: Fixture\ExternalPrivate\ParentService::execute() cannot be used from Fixture\ExternalPrivate\ParentService. [Authorized caller: Fixture\ExternalPrivate\Owner]',
+        'src/ExternalPrivate.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\ExternalPrivate;
+
+            class ParentService
+            {
+                private function execute(): void
+                {
+                }
+
+                public function passThrough(ChildService $service): void
+                {
+                    $service->execute();
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+                public function execute(): void
+                {
+                }
+            }
+
+            final class Caller
+            {
+                public function run(ChildService $service): void
+                {
+                    $service->execute();
+                }
+            }
+
+            final class Owner
+            {
+            }
+            PHP,
     ],
-    analyzeArchitecture(
-        'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ExternalPrivate\ParentService::class, "execute"], [Fixture\ExternalPrivate\Owner::class])]))',
-        [
-            'src/ExternalPrivate.php' => <<<'PHP'
-                <?php
-
-                namespace Fixture\ExternalPrivate;
-
-                class ParentService
-                {
-                    private function execute(): void
-                    {
-                    }
-
-                    public function passThrough(ChildService $service): void
-                    {
-                        $service->execute();
-                    }
-                }
-
-                final class ChildService extends ParentService
-                {
-                    public function execute(): void
-                    {
-                    }
-                }
-
-                final class Caller
-                {
-                    public function run(ChildService $service): void
-                    {
-                        $service->execute();
-                    }
-                }
-
-                final class Owner
-                {
-                }
-                PHP,
-        ],
-    ),
-);
+));
 
 checkArchitecture(
     'restricted-call: external trait contracts apply to aliases without affecting homonyms',
     [
-        'src/ExternalTraitAlias.php:27 kaly/restricted-access: Fixture\ExternalTraitAlias\Document::sealInternal() cannot be used from Fixture\ExternalTraitAlias\Intruder. [Authorized caller: Fixture\ExternalTraitAlias\Owner]',
+        'src/ExternalTraitAlias.php:25 kaly/restricted-access: Fixture\\ExternalTraitAlias\\DocumentOperations::seal() cannot be referenced from Fixture\\ExternalTraitAlias\\Intruder::run(). [Authorized caller: Fixture\\ExternalTraitAlias\\Owner]',
     ],
     analyzeArchitecture(
         'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ExternalTraitAlias\DocumentOperations::class, "seal"], [Fixture\ExternalTraitAlias\Owner::class])]))',
@@ -1359,6 +1355,96 @@ checkArchitecture(
                     public function sealInternal(): void
                     {
                     }
+                }
+                PHP,
+        ],
+    ),
+);
+
+checkArchitecture(
+    'restricted-call: canonical external declarations apply across sibling receivers',
+    [
+        'src/CanonicalExternal.php:22 kaly/restricted-access: Fixture\CanonicalExternal\Repository::save() cannot be referenced from Fixture\CanonicalExternal\UseRepositories::run(). [Authorized caller: Fixture\CanonicalExternal\Owner]',
+    ],
+    analyzeArchitecture(
+        'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\CanonicalExternal\Repository::class, "save"], [Fixture\CanonicalExternal\Owner::class])]))',
+        [
+            'src/CanonicalExternal.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\CanonicalExternal;
+
+                class Repository
+                {
+                    public function save(): void
+                    {
+                    }
+                }
+
+                final class OrderRepository extends Repository
+                {
+                }
+
+                final class ProductRepository extends Repository
+                {
+                }
+
+                final class UseRepositories
+                {
+                    public function run(OrderRepository $order, ProductRepository $product): void
+                    {
+                        $order->save();
+                        $product->save();
+                    }
+                }
+
+                final class Owner
+                {
+                }
+                PHP,
+        ],
+    ),
+);
+
+checkArchitecture(
+    'restricted-call: receiver-specific external targets are rejected explicitly',
+    [
+        'src/ReceiverSpecific.php:1 kaly/invalid-contract: External restriction target `Fixture\ReceiverSpecific\AlphaUse::shared()` is receiver-specific and resolves to `Fixture\ReceiverSpecific\SharedOperations::shared()`; configure that declaration instead.',
+        'src/ReceiverSpecific.php:1 kaly/invalid-contract: External restriction target `Fixture\ReceiverSpecific\OrderRepository::save()` is receiver-specific and resolves to `Fixture\ReceiverSpecific\Repository::save()`; configure that declaration instead.',
+    ],
+    analyzeArchitecture(
+        'Kaly\Mago\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(restrictedCalls: [new Kaly\Mago\Architecture\RestrictedCall([Fixture\ReceiverSpecific\OrderRepository::class, "save"], [Fixture\ReceiverSpecific\Owner::class]), new Kaly\Mago\Architecture\RestrictedCall([Fixture\ReceiverSpecific\AlphaUse::class, "shared"], [Fixture\ReceiverSpecific\Owner::class])]))',
+        [
+            'src/ReceiverSpecific.php' => <<<'PHP'
+                <?php
+
+                namespace Fixture\ReceiverSpecific;
+
+                class Repository
+                {
+                    public function save(): void
+                    {
+                    }
+                }
+
+                final class OrderRepository extends Repository
+                {
+                }
+
+                trait SharedOperations
+                {
+                    public function shared(): void
+                    {
+                    }
+                }
+
+                final class AlphaUse
+                {
+                    use SharedOperations;
+                }
+
+                final class Owner
+                {
                 }
                 PHP,
         ],

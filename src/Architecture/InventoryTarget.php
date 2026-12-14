@@ -7,7 +7,7 @@ namespace Kaly\Mago\Architecture;
 use InvalidArgumentException;
 
 /**
- * Selects a method for the experimental architectural reference inventory.
+ * Selects a method for the optional architectural reference report.
  */
 final class InventoryTarget
 {

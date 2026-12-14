@@ -27,7 +27,7 @@ final class Restriction
      * Effective authorization is the intersection of every applicable restriction.
      * An empty result is meaningful: it authorizes no PHP caller.
      *
-     * @param non-empty-list<self> $restrictions
+     * @param list<self> $restrictions
      * @return list<string> Normalized exact caller names
      */
     public static function effectiveAllowedCallers(array $restrictions): array
@@ -42,6 +42,6 @@ final class Restriction
             $effective = $effective === null ? $allowed : array_intersect_key($effective, $allowed);
         }
 
-        return array_keys($effective);
+        return $effective === null ? [] : array_keys($effective);
     }
 }

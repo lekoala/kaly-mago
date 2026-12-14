@@ -87,6 +87,18 @@ try {
             }
         }
 
+        trait InventoryOperations
+        {
+            public function shared(): void
+            {
+            }
+        }
+
+        final class InventoryConsumer
+        {
+            use InventoryOperations;
+        }
+
         final class AccountEditor
         {
             public function apply(Account $account): void
@@ -144,6 +156,8 @@ try {
         . ";\n"
         . '$policy = new Kaly\\Mago\\Architecture\\ArchitecturePolicy('
         . "\n"
+        . '    restrictedCalls: [new Kaly\\Mago\\Architecture\\RestrictedCall([InventoryFixture\\Account::class, \'replaceEmail\'], [InventoryFixture\\AccountEditor::class])],'
+        . "\n"
         . '    inventoryTargets: ['
         . "\n"
         . '        new Kaly\\Mago\\Architecture\\InventoryTarget([InventoryFixture\\Account::class, \'replaceEmail\']),'
@@ -175,7 +189,7 @@ try {
     );
 
     $first = runInventoryAnalysis($workspace);
-    if ($first['status'] !== 0) {
+    if ($first['status'] !== 0 && $first['status'] !== 1) {
         throw new RuntimeException("Inventory analysis failed:\n{$first['stdout']}\n{$first['stderr']}");
     }
     $reportPath = $workspace . '/build/inventory.json';
@@ -201,51 +215,50 @@ try {
     }
 
     $projection = [];
-    foreach ($account['callSites'] as $callSite) {
-        $function = $callSite['caller']['function'];
+    foreach ($account['references'] as $reference) {
         $projection[] = implode('|', [
-            $callSite['kind'],
-            $callSite['access'],
-            $callSite['resolution'],
-            $callSite['caller']['class'] ?? '<no class>',
-            (string) ($function['name'] ?? '<none>'),
-            $function['insideClosure'] ? 'closure' : 'direct',
-            $callSite['location']['file'] . ':' . $callSite['location']['line'],
-            $callSite['category'],
+            $reference['origin']['label'],
+            $reference['authorized'] === true ? 'authorized' : ($reference['authorized'] === false ? 'unauthorized' : 'unrestricted'),
+            $reference['category'],
         ]);
     }
 
     $expected = [
-        'method-call|invocation|resolved|InventoryFixture\Account|internally|direct|src/Account.php:18|production',
-        'method-call|invocation|resolved|<no class>|apply|direct|src/Account.php:60|production',
-        'method-call|invocation|resolved|InventoryFixture\AccountEditor|apply|direct|src/Account.php:35|production',
-        'method-call|invocation|resolved|InventoryFixture\AccountEditor|closure|closure|src/Account.php:51|production',
-        'first-class-method-reference|callable-acquisition|resolved|InventoryFixture\AccountEditor|acquire|direct|src/Account.php:45|production',
-        'method-call|invocation|resolved|InventoryFixture\Fixtures\AccountFixture|create|direct|tests/Fixtures/AccountFixture.php:11|fixture',
+        '<no class>|unauthorized|production',
+        'InventoryFixture\Account::internally()|unauthorized|production',
+        'InventoryFixture\AccountEditor::acquire()|authorized|production',
+        'InventoryFixture\AccountEditor::apply()|authorized|production',
+        'InventoryFixture\AccountEditor::closure()|authorized|production',
+        'InventoryFixture\Fixtures\AccountFixture::create()|unauthorized|fixture',
     ];
     sort($expected, SORT_NATURAL);
     sort($projection, SORT_NATURAL);
     if ($projection !== $expected) {
         throw new RuntimeException(
-            "Unexpected inventory call sites.\nExpected:\n  " . implode("\n  ", $expected) . "\nActual:\n  " . implode("\n  ", $projection),
+            "Unexpected inventory references.\nExpected:\n  " . implode("\n  ", $expected) . "\nActual:\n  " . implode("\n  ", $projection),
         );
     }
 
     $expectedSummary = [
-        'distinctCallerClasses' => 3,
-        'resolvedCallSites' => 6,
-        'potentialPolymorphicTargets' => 0,
-        'callableAcquisitions' => 1,
-        'symbolReferenceEdges' => 6,
-        'distinctSymbolReferenceSources' => 6,
+        'referenceEdges' => 6,
+        'authorizedReferences' => 3,
+        'unauthorizedReferences' => 3,
+        'unrestrictedReferences' => 0,
+        'distinctOrigins' => 6,
     ];
     if ($account['summary'] !== $expectedSummary) {
         throw new RuntimeException('Unexpected inventory summary: ' . json_encode($account['summary'], JSON_THROW_ON_ERROR));
     }
-    if (($contract['summary']['potentialPolymorphicTargets'] ?? null) !== 6) {
+    if (($contract['summary']['referenceEdges'] ?? null) !== 7) {
         throw new RuntimeException(
-            'Interface-target inventory does not mark implementation call sites as potential polymorphic targets: '
+            'Interface-target inventory does not include implementation and interface reference edges: '
                 . json_encode($contract['summary'], JSON_THROW_ON_ERROR),
+        );
+    }
+    if (($account['effectiveAllowedCallers'] ?? null) !== ['InventoryFixture\\AccountEditor']) {
+        throw new RuntimeException(
+            'Inventory does not expose the effective authorized callers: '
+                . json_encode($account['effectiveAllowedCallers'], JSON_THROW_ON_ERROR),
         );
     }
     $staticTarget = $symbols['InventoryFixture\\Account::replenish'] ?? null;
@@ -253,21 +266,21 @@ try {
         throw new RuntimeException('The inventory report does not contain the static method target');
     }
     $staticCallers = [];
-    foreach ($staticTarget['callSites'] as $callSite) {
-        $staticCallers[] = ($callSite['caller']['class'] ?? '') . '::' . ($callSite['caller']['function']['name'] ?? '');
+    foreach ($staticTarget['references'] as $reference) {
+        $staticCallers[] = $reference['origin']['label'];
     }
-    if ($staticCallers !== ['InventoryFixture\\Account::internalStatic']) {
+    if ($staticCallers !== ['InventoryFixture\\Account::internalStatic()']) {
         throw new RuntimeException('Static self inventory resolution failed: ' . json_encode($staticCallers, JSON_THROW_ON_ERROR));
     }
 
-    if (($report['coverage']['dynamicCalls'] ?? null) !== 'not-analyzed') {
-        throw new RuntimeException('Inventory coverage does not keep dynamic-call coverage explicit');
+    if (($report['coverage']['occurrences'] ?? null) !== 'not-available') {
+        throw new RuntimeException('Inventory coverage does not keep occurrence coverage explicit');
     }
-    if (($report['coverage']['arrayStringCallables'] ?? null) !== 'not-analyzed') {
-        throw new RuntimeException('Inventory coverage does not keep array-callable coverage explicit');
+    if (($report['coverage']['accessForms'] ?? null) !== 'invocations-and-callable-acquisitions-not-distinguished') {
+        throw new RuntimeException('Inventory coverage does not keep access-form coverage explicit');
     }
-    if (($report['coverage']['symbolReferences'] ?? null) !== 'dependency-graph-edges-not-source-occurrences') {
-        throw new RuntimeException('Inventory coverage does not distinguish dependency references from occurrences');
+    if (($report['coverage']['receiverIdentity'] ?? null) !== 'canonical-declarations-not-static-receivers') {
+        throw new RuntimeException('Inventory coverage does not keep receiver identity explicit');
     }
 
     $fixture = file_get_contents($workspace . '/tests/Fixtures/AccountFixture.php');
@@ -278,7 +291,7 @@ try {
     );
     file_put_contents($workspace . '/tests/Fixtures/AccountFixture.php', $fixture);
     $third = runInventoryAnalysis($workspace);
-    if ($third['status'] !== 0) {
+    if ($third['status'] !== 0 && $third['status'] !== 1) {
         throw new RuntimeException("Incremental inventory analysis failed:\n{$third['stdout']}\n{$third['stderr']}");
     }
     $incremental = json_decode((string) file_get_contents($reportPath), true, 512, JSON_THROW_ON_ERROR);
@@ -290,14 +303,14 @@ try {
         }
     }
     $incrementalFunctions = [];
-    foreach ($incrementalAccount['callSites'] ?? [] as $callSite) {
-        $incrementalFunctions[] = ($callSite['caller']['class'] ?? '') . '::' . ($callSite['caller']['function']['name'] ?? '');
+    foreach ($incrementalAccount['references'] ?? [] as $reference) {
+        $incrementalFunctions[] = $reference['origin']['label'];
     }
     foreach ([
-        'InventoryFixture\\Account::internally',
-        'InventoryFixture\\AccountEditor::apply',
-        'InventoryFixture\\Fixtures\\AccountFixture::create',
-        'InventoryFixture\\Fixtures\\AccountFixture::createAgain',
+        'InventoryFixture\\Account::internally()',
+        'InventoryFixture\\AccountEditor::apply()',
+        'InventoryFixture\\Fixtures\\AccountFixture::create()',
+        'InventoryFixture\\Fixtures\\AccountFixture::createAgain()',
     ] as $requiredCaller) {
         if (!in_array($requiredCaller, $incrementalFunctions, true)) {
             throw new RuntimeException(
@@ -305,6 +318,33 @@ try {
                     . json_encode($incrementalFunctions, JSON_THROW_ON_ERROR),
             );
         }
+    }
+
+    file_put_contents(
+        $workspace . '/.mago/worker.php',
+        "<?php\nrequire "
+        . var_export($package . '/vendor/autoload.php', true)
+        . ";\n"
+        . '$policy = new Kaly\\Mago\\Architecture\\ArchitecturePolicy('
+        . "\n"
+        . "    inventoryTargets: [new Kaly\\Mago\\Architecture\\InventoryTarget([InventoryFixture\\InventoryConsumer::class, 'shared'])],"
+        . "\n"
+        . "    inventoryReportPath: 'build/receiver-specific.json',"
+        . "\n"
+        . ");\n"
+        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: \$policy)))->run();\n",
+    );
+    $receiverSpecific = runInventoryAnalysis($workspace);
+    $receiverReport = json_decode($receiverSpecific['stdout'], true);
+    $receiverMessages = array_map(
+        static fn(mixed $issue): mixed => is_array($issue) ? $issue['message'] ?? null : null,
+        is_array($receiverReport) ? $receiverReport['issues'] ?? [] : [],
+    );
+    $expectedReceiverError = 'Inventory target `InventoryFixture\\InventoryConsumer::shared()` is receiver-specific and resolves to `InventoryFixture\\InventoryOperations::shared()`; configure that declaration instead.';
+    if ($receiverSpecific['status'] !== 1 || !in_array($expectedReceiverError, $receiverMessages, true)) {
+        throw new RuntimeException(
+            "Receiver-specific inventory target was not rejected explicitly:\n{$receiverSpecific['stdout']}\n{$receiverSpecific['stderr']}",
+        );
     }
 
     echo "Inventory corpus passed\n";

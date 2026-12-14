@@ -33,20 +33,50 @@ try {
     file_put_contents($workspace . '/composer.json', json_encode(
         [
             'name' => 'kaly-mago/architectural-consumer',
-            'require-dev' => ['lekoala/kaly-mago' => 'dev-fixture'],
-            'repositories' => [[
-                'type' => 'path',
-                'url' => $package,
-                'options' => [
-                    'symlink' => true,
-                    'versions' => ['lekoala/kaly-mago' => 'dev-fixture'],
+            'require-dev' => [
+                'lekoala/kaly-mago' => 'dev-fixture',
+                'acme/external-lib' => 'dev-fixture',
+            ],
+            'repositories' => [
+                [
+                    'type' => 'path',
+                    'url' => $package,
+                    'options' => [
+                        'symlink' => true,
+                        'versions' => ['lekoala/kaly-mago' => 'dev-fixture'],
+                    ],
                 ],
-            ]],
+                [
+                    'type' => 'path',
+                    'url' => $workspace . '/packages/external-lib',
+                    'options' => [
+                        'symlink' => true,
+                        'versions' => ['acme/external-lib' => 'dev-fixture'],
+                    ],
+                ],
+            ],
         ],
         JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
     ));
     mkdir($workspace . '/src', 0700, true);
     mkdir($workspace . '/public', 0700, true);
+    mkdir($workspace . '/packages/external-lib/src', 0700, true);
+    file_put_contents($workspace . '/packages/external-lib/composer.json', json_encode([
+        'name' => 'acme/external-lib',
+        'autoload' => ['psr-4' => ['Acme\\ExternalLib\\' => 'src/']],
+    ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
+    file_put_contents($workspace . '/packages/external-lib/src/Gateway.php', <<<'PHP'
+        <?php
+
+        namespace Acme\ExternalLib;
+
+        final class Gateway
+        {
+            public function send(): void
+            {
+            }
+        }
+        PHP);
     file_put_contents($workspace . '/src/Account.php', <<<'PHP'
         <?php
 
@@ -66,6 +96,27 @@ try {
 
         final class ChangeAccountEmail
         {
+        }
+
+        final class Owner
+        {
+        }
+        PHP);
+    file_put_contents($workspace . '/src/Reporter.php', <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        namespace ArchitecturalConsumer;
+
+        use Acme\ExternalLib\Gateway;
+
+        final class Reporter
+        {
+            public function run(Gateway $gateway): void
+            {
+                $gateway->send();
+            }
         }
         PHP);
     file_put_contents($workspace . '/public/run.php', <<<'PHP'
@@ -101,7 +152,7 @@ try {
     );
     file_put_contents(
         $workspace . '/mago.toml',
-        "[source]\npaths = [\"src\"]\n[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
+        "[source]\npaths = [\"src\"]\nincludes = [\"vendor/acme/external-lib/src\"]\n[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
     );
 
     $analysis = proc_open(
@@ -118,6 +169,41 @@ try {
     $analysisStatus = proc_close($analysis);
     if ($analysisStatus !== 0 || !str_contains((string) $analysisOutput, '"issues": []')) {
         throw new RuntimeException("Architectural consumer analysis failed:\n{$analysisOutput}");
+    }
+
+    file_put_contents(
+        $workspace . '/.mago/worker.php',
+        "<?php\nrequire "
+        . var_export($workspace . '/vendor/autoload.php', true)
+        . ";\n"
+        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(restrictedCalls: [new Kaly\\Mago\\Architecture\\RestrictedCall([Acme\\ExternalLib\\Gateway::class, 'send'], [ArchitecturalConsumer\\Owner::class])]))))->run();\n",
+    );
+    $vendorAnalysis = proc_open(
+        [PHP_BINARY, $workspace . '/vendor/bin/mago', '--workspace', $workspace, 'analyze', '--reporting-format', 'json'],
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+    );
+    if ($vendorAnalysis === false) {
+        throw new RuntimeException('Unable to start Mago for the vendor restriction proof');
+    }
+    $vendorOutput = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $vendorStatus = proc_close($vendorAnalysis);
+    $vendorReport = json_decode($vendorOutput, true);
+    $vendorMessages = array_map(
+        static fn(mixed $issue): mixed => is_array($issue) ? $issue['message'] ?? null : null,
+        is_array($vendorReport) ? $vendorReport['issues'] ?? [] : [],
+    );
+    if (
+        $vendorStatus !== 1
+        || !in_array(
+            'Acme\\ExternalLib\\Gateway::send() cannot be referenced from ArchitecturalConsumer\\Reporter::run().',
+            $vendorMessages,
+            true,
+        )
+    ) {
+        throw new RuntimeException("Vendor restriction analysis failed:\n{$vendorOutput}");
     }
 
     if (runConsumerCommand([PHP_BINARY, 'public/run.php'], $workspace, 'Development runtime failed') !== "runtime-ok\n") {

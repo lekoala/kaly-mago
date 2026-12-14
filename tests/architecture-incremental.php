@@ -181,7 +181,7 @@ try {
     assertIncrementalIssues(
         'Adding a restriction must affect unchanged callers',
         [
-            'src/Caller.php:13 kaly/restricted-access: Fixture\Incremental\Target::act() cannot be used from Fixture\Incremental\Intruder.',
+            'src/Caller.php:11 kaly/restricted-access: Fixture\Incremental\Target::act() cannot be referenced from Fixture\Incremental\Intruder::run().',
         ],
         $restricted,
     );

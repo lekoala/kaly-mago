@@ -135,6 +135,9 @@ final class Account
 $account->replaceEmail($email); // kaly/restricted-access
 ```
 
+Formally, a restricted method may only be referenced from explicitly authorized
+lexical callers within Mago's resolved reference graph.
+
 Authorization is deliberately exact. The analyzer does **not** implicitly
 authorize the declaring class, subclasses of an authorized caller, classes in
 the same namespace, tests, or unrelated collaborators. Write `self::class` when
@@ -162,7 +165,7 @@ First-class callable acquisition is an access even when the callable is invoked
 elsewhere:
 
 ```php
-$callback = $document->seal(...); // checked at the acquisition site
+$callback = $document->seal(...); // checked as a resolved reference
 ```
 
 #### Composition and inheritance
@@ -186,36 +189,63 @@ partially applied.
 
 #### Analysis perimeter and limitations
 
-The checker uses Mago's static receiver types and exact analyzed syntax. It
-covers instance method calls, null-safe calls, static calls, constructors and
-first-class method references. `self::` and `parent::` are resolved through the
-lexical declaration. Closure bodies belong architecturally to the enclosing
-named class; a trait method's lexical caller is the trait and must be authorized
-explicitly if it performs the access. An anonymous class has no stable lexical
-caller name and therefore cannot satisfy class-based authorization.
+The implementation intentionally uses Mago's final native reference graph as its
+source of truth. It does not parse PHP a second time, reconstruct lexical call
+sites, or implement another receiver-resolution engine. Only reference edges
+that Mago classifies as body references are enforcement candidates; unrelated
+structural edges such as inheritance or override metadata are not access.
 
-The following are outside the guaranteed perimeter:
+This gives symbol-level architectural enforcement with less precision than an
+occurrence analyzer:
 
-- trait-alias visibility adaptations (`method as private alias` or `method as
-  public alias`): Mago exposes the original trait declaration visibility, not
-  the adaptation, so inheritance semantics involving a visibility-changing
-  alias remain outside the guaranteed perimeter. Aliases that preserve the
-  original visibility are supported;
+- diagnostics are attached to the originating method or function declaration,
+  not to each individual call-site line;
+- repeated accesses from the same origin to the same target collapse to one
+  native reference edge;
+- invocations and first-class callable acquisitions are both references and
+  are not distinguished;
+- targets are canonical resolved declarations, not the class syntactically
+  named by the receiver expression.
+
+Authorization remains exact and lexical. Closure bodies belong architecturally
+to the enclosing named function or method. A trait method's lexical caller is
+the trait and must be authorized explicitly if it performs the access. An
+anonymous class has no stable lexical caller name and therefore cannot satisfy
+class-based authorization.
+
+External restrictions are declaration-level contracts. Configure the canonical
+declaration itself. For example, when `OrderRepository` inherits `save()` from
+`Repository`, targeting `OrderRepository::save()` is rejected as
+receiver-specific; target `Repository::save()` instead. That declaration-level
+contract then applies consistently across sibling repositories sharing the
+same declaration. The same rule applies to trait methods used by classes:
+target the trait declaration, not one consuming class.
+
+Instance methods, static methods, constructors, null-safe access and resolved
+first-class callables are covered when Mago records them as resolved body
+references. The following remain outside the guaranteed perimeter:
+
+- private parent methods when the child declares a homonymous method: PHP
+  scope rules can select the parent private method inside the parent scope,
+  but Mago's current reference graph may resolve the edge to the child
+  declaration. Without occurrence receiver metadata, enforcing it would also
+  prohibit unrelated child-method access, so this case is explicitly not
+  guaranteed;
 - dynamically constructed method names, class names or callables;
-- array/string callable construction and `Closure::fromCallable()`; a literal
-  array does not by itself prove callable acquisition, while first-class `...`
-  acquisition is unambiguous and is the supported callable form;
-- runtime reflection;
+- unresolved array/string callables and runtime reflection;
 - invocation of a callable after it crosses an untracked boundary;
-- runtime subclass resolution behind an interface or parent type;
-- receivers whose type Mago cannot resolve;
 - mutation through other properties or methods of the same object.
 
 A restriction declared only on a concrete implementation is not applied to a
-call statically typed as an interface: the runtime implementation is unknown.
-Declare shared contracts on the interface or parent when polymorphic callers
-must be constrained. Conversely, once declared there, inheritance composition
-prevents implementations from weakening them.
+reference that Mago resolves to an interface or parent declaration. Declare
+shared contracts on the interface or parent declaration when polymorphic
+callers must be constrained. Conversely, once declared there, inheritance
+composition prevents implementations from weakening them.
+
+References into vendor declarations are available only when the relevant
+vendor sources are part of Mago's analysis source, for example through a
+targeted `[source] includes` entry. Merely having vendor metadata available
+for type analysis is not enough for the reference graph to expose every edge.
 
 `RestrictedTo` is an architectural access contract, not a complete
 mutation-ownership, encapsulation, or security mechanism. It does not protect
@@ -238,7 +268,7 @@ signature, so consumers can keep either source layout.
 
 ### Targeted architectural inventory
 
-The inventory is an optional discovery prototype for explicitly selected methods.
+The inventory is an optional discovery report for explicitly selected methods.
 It never emits a diagnostic merely because a symbol has many callers.
 
 ```php
@@ -264,52 +294,33 @@ wins. Categories are never inferred from class names. Unmatched files are
 `unclassified`.
 
 The JSON report is deterministic and has schema
-`kaly-mago/architectural-inventory@1`. For every selected symbol it contains:
+`kaly-mago/architectural-contract-report@1`. For every selected symbol it
+contains:
 
-- `callSites`: exact occurrences found in supported access forms, with kind,
-  invocation versus callable acquisition, caller class/function, file, line,
-  column, category, selected target, static receiver, and resolution status;
-- `symbolReferences`: Mago's symbol-level dependency edges, when available;
-- `summary`: distinct caller classes, resolved call sites, potential polymorphic
-  targets, callable acquisitions, and reference-edge counts;
+- `references`: native resolved body-reference edges, with canonical target,
+  origin type/label/class, declaration location, authorization state and
+  source category;
+- `restrictions`: applicable local and external declarations;
+- `effectiveAllowedCallers`: the intersection of those declarations;
+- `summary`: reference-edge, authorized/unauthorized/unrestricted and distinct
+  origin counts;
 - top-level `coverage`: explicit limitations.
 
-`symbolReferences` are dependency edges, not source occurrences. They are kept
-separate from exact `callSites`. Calls through a receiver typed as a descendant
-or implementation of the selected interface are marked
-`potential-polymorphic-target` rather than claimed as direct calls to the
-selected declaration. Dynamic calls, array/string callables and unresolved
-references are not counted; their coverage remains explicit as `not-analyzed`
-and `unknown`. A call typed
-only as an interface is not attributed to every possible implementation of that
-interface; select the interface itself to review those polymorphic access paths.
+The report is a projection of native reference edges, not an occurrence
+inventory. It does not rescan source files and does not reconstruct exact call
+sites. `occurrences` is explicitly `not-available`; access forms are not
+distinguished; receiver identity is limited to canonical declarations; dynamic
+references and source-package classification are unknown or unavailable. If a
+configured inventory target is receiver-specific, it is rejected with the same
+rule as an external restriction.
 
 Enforcement does not keep cross-run contract state; each analyzer run resolves
 the current metadata again. The integration corpus covers adding a restriction,
 removing an authorized caller, and changing an external restriction without
 touching the caller file, then compares warm diagnostics with a fresh analysis.
-Inventory collection scans the final merged project analysis, so callers in
-unchanged files remain present after a partial source change. This complete merged-project strategy is deliberate and avoids stale
-per-file inventory state. The extra traversal happens only when
-`inventoryReportPath` is configured.
-
-#### Performance snapshot
-
-Indicative local measurement, not a guarantee: on this project's PHP 8.4 /
-Mago 1.65.1 development VM, a synthetic warm workspace of 150 files and 8,850
-lines had median wall times around 0.30s without architectural analysis, 0.60s
-with `RestrictedTo` enforcement, and 0.9-1.1s when one inventory target was
-exported. On the same workspace with no architectural declarations at all,
-enabling enforcement cost about 0.13s. The small workspace means process
-startup dominates, individual runs vary widely, and these numbers must not be
-extrapolated linearly.
-
-Enforcement uses Mago's targeted node hooks. A method-name prefilter was
-evaluated and rejected: trait aliases can expose a restricted implementation
-under another visible method name, so name-only filtering is unsound. The
-inventory scan is opt-in and its cost grows with project size and syntax
-volume. Measure the real consumer workspace before deciding whether enforcement
-belongs in every local run or in a pre-push/PR gate.
+Report collection reads the final merged project analysis, so references in
+unchanged files remain present after a partial source change. The report query
+runs only when `inventoryReportPath` is configured.
 
 ### Representative use cases
 
@@ -317,9 +328,8 @@ Use `RestrictedTo` when an operation object or application service is the only
 intended write path for a mutation primitive. Use external restrictions for an
 application-owned boundary around a class that should not carry the attribute,
 while remembering that intersections can intentionally close all access. Use
-the inventory before tightening a boundary: identify actual callers, fixtures,
-first-class callable acquisitions and competing write paths, then encode the
-chosen perimeter explicitly.
+the inventory before tightening a boundary: identify actual reference origins,
+fixtures and competing write paths, then encode the chosen perimeter explicitly.
 
 ## Rules
 
@@ -739,7 +749,7 @@ Run `composer install`, `composer test`, `composer test:consumer`,
 `composer test` runs the binding, rule, architecture and inventory corpora. The
 rule and architecture corpora create throwaway Mago workspaces for every case
 and check exact diagnostics and locations. The inventory corpus also checks a
-deterministic report and a partial source change.
+deterministic reference-edge report and a partial source change.
 
 The consumer tests install the package into a temporary Composer project and
 load the worker through that project's own autoloader. `test:consumer-rules`
