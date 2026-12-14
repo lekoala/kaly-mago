@@ -71,6 +71,17 @@ try {
 
         namespace Acme\ExternalLib;
 
+        use Kaly\Mago\Attribute\Sealed;
+
+        #[Sealed(AcceptedGatewayResult::class)]
+        interface GatewayResult
+        {
+        }
+
+        final class AcceptedGatewayResult implements GatewayResult
+        {
+        }
+
         final class Gateway
         {
             public function send(): void
@@ -87,6 +98,12 @@ try {
 
         use Kaly\Mago\Attribute\RestrictedTo;
         use Kaly\Mago\Attribute\TestOnly;
+        use Kaly\Mago\Attribute\Sealed;
+
+        #[Sealed]
+        interface ClosedAccountResult
+        {
+        }
 
         final class Account
         {
@@ -113,6 +130,7 @@ try {
         namespace ArchitecturalConsumer;
 
         use Acme\ExternalLib\Gateway;
+        use Acme\ExternalLib\GatewayResult;
 
         final class Reporter
         {
@@ -121,6 +139,10 @@ try {
                 $gateway->send();
             }
         }
+
+        final class ConsumerGatewayResult implements GatewayResult
+        {
+        }
         PHP);
     file_put_contents($workspace . '/public/run.php', <<<'PHP'
         <?php
@@ -128,12 +150,17 @@ try {
         declare(strict_types=1);
 
         use ArchitecturalConsumer\Account;
+        use ArchitecturalConsumer\ClosedAccountResult;
 
         require dirname(__DIR__) . '/src/Account.php';
 
         $reflection = new ReflectionMethod(Account::class, 'replaceEmail');
         if (count($reflection->getAttributes()) !== 2) {
-            throw new RuntimeException('The architectural attribute metadata is unavailable.');
+            throw new RuntimeException('The architectural method attribute metadata is unavailable.');
+        }
+        $sealedReflection = new ReflectionClass(ClosedAccountResult::class);
+        if (count($sealedReflection->getAttributes()) !== 1) {
+            throw new RuntimeException('The sealed attribute metadata is unavailable.');
         }
 
         echo "runtime-ok\n";
@@ -170,7 +197,19 @@ try {
     fclose($pipes[1]);
     fclose($pipes[2]);
     $analysisStatus = proc_close($analysis);
-    if ($analysisStatus !== 0 || !str_contains((string) $analysisOutput, '"issues": []')) {
+    $initialReport = json_decode((string) $analysisOutput, true);
+    $initialIssues = array_map(
+        static fn(mixed $issue): mixed => is_array($issue) ? ($issue['code'] ?? '') . ':' . ($issue['message'] ?? '') : null,
+        is_array($initialReport) ? $initialReport['issues'] ?? [] : [],
+    );
+    if (
+        $analysisStatus !== 1
+        || !in_array(
+            'kaly/sealed-violation:`ArchitecturalConsumer\\ConsumerGatewayResult` may not directly implement sealed interface `Acme\\ExternalLib\\GatewayResult`.',
+            $initialIssues,
+            true,
+        )
+    ) {
         throw new RuntimeException("Architectural consumer analysis failed:\n{$analysisOutput}");
     }
 

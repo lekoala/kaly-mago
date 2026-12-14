@@ -2,7 +2,7 @@ PHP ?= php
 COMPOSER_BIN ?= composer
 MAGO ?= vendor/bin/mago
 
-.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-source-categories test-inventory test-consumer test-consumer-rules test-consumer-architecture format format-check lint
+.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-consumer test-consumer-rules test-consumer-architecture format format-check lint
 
 help:
 	@echo make install                       Install Composer dependencies
@@ -15,6 +15,7 @@ help:
 	@echo make test-architecture-incremental Run the incremental architecture corpus
 	@echo make test-source-categories        Run only the source category corpus
 	@echo make test-inventory                Run only the inventory corpus
+	@echo make test-native-contracts         Run the native Mago contract fixtures
 	@echo make test-consumer                 Test installation in a consumer project
 	@echo make test-consumer-rules           Test the rules without any Kaly package
 	@echo make test-consumer-architecture    Test architectural analysis in a consumer project
@@ -37,6 +38,7 @@ test-suite:
 	$(PHP) tests/architecture-incremental.php
 	$(PHP) tests/source-categories.php
 	$(PHP) tests/inventory.php
+	$(PHP) tests/native-contracts.php
 
 test-rules:
 	$(PHP) tests/rules.php
@@ -52,6 +54,9 @@ test-source-categories:
 
 test-inventory:
 	$(PHP) tests/inventory.php
+
+test-native-contracts:
+	$(PHP) tests/native-contracts.php
 
 test-consumer:
 	$(PHP) tests/run.php --consumer
