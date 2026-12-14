@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 $package = dirname(__DIR__);
 $workspace = sys_get_temp_dir() . '/kaly-mago-consumer-' . bin2hex(random_bytes(6));
+$composer = getenv('COMPOSER_BIN') ?: 'composer';
 mkdir($workspace, 0700, true);
 
 try {
@@ -30,7 +31,7 @@ try {
     ));
 
     $install = proc_open(
-        ['composer', 'install', '--no-interaction', '--no-progress', '--prefer-dist'],
+        [$composer, 'install', '--no-interaction', '--no-progress', '--prefer-dist'],
         [1 => STDOUT, 2 => STDERR],
         $pipes,
         $workspace,

@@ -1,0 +1,72 @@
+PHP ?= php
+COMPOSER_BIN ?= composer
+MAGO ?= vendor/bin/mago
+
+.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-source-categories test-inventory test-consumer test-consumer-rules test-consumer-architecture format format-check lint
+
+help:
+	@echo make install                       Install Composer dependencies
+	@echo make update                        Update Composer dependencies
+	@echo make check                         Run format and lint checks
+	@echo make test                          Run the full validation gate
+	@echo make test-suite                    Run the local analysis corpora
+	@echo make test-rules                    Run only the rule corpus
+	@echo make test-architecture             Run only the architecture corpus
+	@echo make test-architecture-incremental Run the incremental architecture corpus
+	@echo make test-source-categories        Run only the source category corpus
+	@echo make test-inventory                Run only the inventory corpus
+	@echo make test-consumer                 Test installation in a consumer project
+	@echo make test-consumer-rules           Test the rules without any Kaly package
+	@echo make test-consumer-architecture    Test architectural analysis in a consumer project
+	@echo make format                        Rewrite PHP files with Mago
+
+install:
+	$(COMPOSER_BIN) install --no-interaction --no-progress --prefer-dist
+
+update:
+	$(COMPOSER_BIN) update --no-interaction --no-progress --prefer-dist
+
+check: format-check lint
+
+test: check test-suite test-consumer test-consumer-rules test-consumer-architecture
+
+test-suite:
+	$(PHP) tests/run.php
+	$(PHP) tests/rules.php
+	$(PHP) tests/architecture.php
+	$(PHP) tests/architecture-incremental.php
+	$(PHP) tests/source-categories.php
+	$(PHP) tests/inventory.php
+
+test-rules:
+	$(PHP) tests/rules.php
+
+test-architecture:
+	$(PHP) tests/architecture.php
+
+test-architecture-incremental:
+	$(PHP) tests/architecture-incremental.php
+
+test-source-categories:
+	$(PHP) tests/source-categories.php
+
+test-inventory:
+	$(PHP) tests/inventory.php
+
+test-consumer:
+	$(PHP) tests/run.php --consumer
+
+test-consumer-rules:
+	$(PHP) tests/consumer-rules.php
+
+test-consumer-architecture:
+	$(PHP) tests/consumer-architecture.php
+
+format:
+	$(PHP) $(MAGO) fmt src tests
+
+format-check:
+	$(PHP) $(MAGO) fmt --check src tests
+
+lint:
+	$(PHP) $(MAGO) lint --minimum-report-level warning src
