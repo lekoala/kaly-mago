@@ -28,7 +28,9 @@ use Mago\Sdk\Syntax\SourceFile;
  * kaly-tests versions that do not publish that generic metadata yet, the plugin only follows the
  * explicit public `expect()` chain and asks Mago for the type of the original actual expression.
  * Earlier chain links are evaluated with kaly-tests semantics: positive type expectations narrow
- * the continuing chain, while an impossible link makes later links unreachable.
+ * the continuing chain, while an impossible link makes later links unreachable. `trustedValuesOnly`
+ * applies the same conservative documented-runtime-boundary perimeter as the PHPUnit integration
+ * when the original `expect()` argument is visible in the analyzed chain.
  *
  * @mago-expect lint:cyclomatic-complexity — the chain and assertion forms each require explicit semantic branches.
  * @mago-expect lint:kan-defect — the score follows those assertion forms, not a business workflow.
@@ -47,6 +49,8 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
         'toBeBool',
         'toBeNull',
     ];
+
+    private readonly TrustedValueFilter $trustedValueFilter;
 
     /** Methods that return the same expectation in the public kaly-tests API. */
     private const CHAIN_METHODS = [
@@ -82,6 +86,12 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
         'toBeDirectory',
         'toThrow',
     ];
+
+    public function __construct(
+        private readonly bool $trustedValuesOnly = false,
+    ) {
+        $this->trustedValueFilter = new TrustedValueFilter();
+    }
 
     public function getDefinition(): PluginDefinition
     {
@@ -135,6 +145,13 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
         }
         if ($actualType === null) {
             return;
+        }
+
+        if ($this->trustedValuesOnly) {
+            $actualNode = $chain['actualNode'];
+            if ($actualNode === null || !$this->trustedValueFilter->canReportValue($context->source, $actualNode, $actualType)) {
+                return;
+            }
         }
 
         [$actualType, $nullExcluded, $objectRequired, $reachable] = $this->applyEarlierChainLinks($context, $actualType, $chain['links']);
@@ -258,11 +275,12 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
     /**
      * Follows only the explicit public expectation chain. The returned links are in execution order.
      *
-     * @return array{actualType: Type|null, links: list<array{method: string, target: Type|null}>}
+     * @return array{actualType: Type|null, actualNode: Node|null, links: list<array{method: string, target: Type|null}>}
      */
     private function chainFacts(NodeAnalysisContext $context, ?Node $receiver): array
     {
         $actualType = null;
+        $actualNode = null;
         $links = [];
         $current = $receiver;
         for ($depth = 0; $current !== null && $depth < 32; $depth++) {
@@ -274,6 +292,7 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
             if ($call->isFunction()) {
                 if ($this->isExpectFunction($context->source, $call)) {
                     $actual = $this->argument($call, 0, 'actual');
+                    $actualNode = $actual?->value;
                     $actualType = $actual === null ? null : $context->analysis->getExpressionType($actual->value);
                 }
                 break;
@@ -306,6 +325,7 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
 
         return [
             'actualType' => $actualType,
+            'actualNode' => $actualNode,
             'links' => array_reverse($links),
         ];
     }

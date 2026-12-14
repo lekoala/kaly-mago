@@ -21,7 +21,6 @@ use Mago\Sdk\Syntax\CallExpression;
 use Mago\Sdk\Syntax\Node;
 use Mago\Sdk\Syntax\NodeKind;
 use Mago\Sdk\Syntax\SourceFile;
-use Mago\Sdk\Syntax\TriviaKind;
 
 /**
  * Reports PHPUnit type assertions that cannot fail according to Mago's semantic types.
@@ -63,9 +62,13 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
         'assertNotInstanceOf',
     ];
 
+    private readonly TrustedValueFilter $trustedValueFilter;
+
     public function __construct(
         private readonly bool $trustedValuesOnly = false,
-    ) {}
+    ) {
+        $this->trustedValueFilter = new TrustedValueFilter();
+    }
 
     public function getDefinition(): PluginDefinition
     {
@@ -259,54 +262,7 @@ final class PhpUnitRedundantAssertionPlugin implements Plugin, MethodCallAnalysi
 
     private function canReportValue(NodeAnalysisContext $context, Node $value, Type $actualType): bool
     {
-        if (!$this->trustedValuesOnly) {
-            return true;
-        }
-
-        $value = $this->unparenthesized($context->source, $value);
-
-        return match ($value->kind) {
-            NodeKind::Literal, NodeKind::LiteralFloat, NodeKind::LiteralInteger, NodeKind::LiteralString, NodeKind::Call => true,
-            NodeKind::Variable => $this->isTrustedVariable($context, $value, $actualType),
-            default => false,
-        };
-    }
-
-    private function isTrustedVariable(NodeAnalysisContext $context, Node $value, Type $actualType): bool
-    {
-        if ($actualType->flags->byReference) {
-            return false;
-        }
-
-        $text = trim($context->source->getText($value));
-        if (!preg_match('/^\$([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)$/', $text, $match)) {
-            return false;
-        }
-
-        $name = $match[1];
-
-        return !$this->hasVarAnnotation($context->source, $name) && !$this->hasReferenceSyntax($context->source, $name);
-    }
-
-    private function hasVarAnnotation(SourceFile $source, string $name): bool
-    {
-        foreach ($source->getTrivia() as $trivia) {
-            if ($trivia->kind !== TriviaKind::DocBlockComment) {
-                continue;
-            }
-
-            $pattern = '/@var\s+.+?\s+\$' . preg_quote($name, '/') . '\b/s';
-            if (preg_match($pattern, $source->getText($trivia->span)) === 1) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function hasReferenceSyntax(SourceFile $source, string $name): bool
-    {
-        return preg_match('/&\s*\$' . preg_quote($name, '/') . '\b/', $source->contents) === 1;
+        return !$this->trustedValuesOnly || $this->trustedValueFilter->canReportValue($context->source, $value, $actualType);
     }
 
     private function unparenthesized(SourceFile $source, Node $node): Node

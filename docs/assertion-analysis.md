@@ -176,21 +176,29 @@ expect($client->payload())->toBeString();
 Use the framework-specific identifier exactly as shown; suppressing one
 framework does not suppress the other.
 
-### PHPUnit trusted-values mode
+### Trusted-values mode
 
-PHPUnit consumers that intentionally validate documented external values can
-opt into a more conservative perimeter:
+Consumers that intentionally validate documented external values can opt each
+plugin independently into the same conservative perimeter:
 
 ```php
 new PhpUnitRedundantAssertionPlugin(trustedValuesOnly: true);
+new KalyTestsRedundantAssertionPlugin(trustedValuesOnly: true);
 ```
 
-In this mode the plugin reports only literals, direct call results and local
-variables. A local variable is ignored when it has a matching `@var` docblock
-in the file, when Mago marks its type as by-reference, or when the file
+In this mode the plugins report only literals, direct call results and local
+variables. A local variable is ignored when it has a matching `@var`,
+`@phpstan-var` or `@psalm-var` docblock in the file, including the unnamed
+assignment form, when Mago marks its type as by-reference, or when the file
 contains reference syntax for that variable. Property reads, array-element
 reads and other expression shapes are ignored because assertions on them often
 validate runtime contracts rather than restate compiler-enforced facts.
+
+For kaly-tests, the filter applies to the original `expect()` argument when
+the explicit chain is visible. Generic expectation variables assigned earlier
+are skipped in this mode because their original `expect()` argument is not
+available to the targeted chain analysis. This is shared internal filtering
+only; the plugins, diagnostics and activation remain framework-specific.
 
 This mode is deliberately conservative and lexical where Mago does not expose
 reference or provenance facts. It can miss genuinely redundant assertions, and
@@ -207,7 +215,9 @@ nullable and union types, intersection types, aliases, static and instance
 PHPUnit calls, inherited PHPUnit assertions, named arguments, unrelated
 homonyms, user-defined methods, assertion casing, visibility-sensitive callbacks,
 literal `assertTrue`/`assertFalse` conditions, trusted-values filtering of
-`@var` variables, references, properties and array elements, chain narrowing,
+named and unnamed `@var`/`@phpstan-var`/`@psalm-var` variables, references,
+properties and array elements in both framework integrations, direct and
+variable-held kaly-tests expectations in trusted-values mode, chain narrowing,
 negation, impossible chain links, impossible instance intersections, generic
 kaly-tests receivers, non-generic current API compatibility, warm-cache
 invalidation after a cross-file type change, independent activation and

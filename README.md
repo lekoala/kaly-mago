@@ -174,8 +174,9 @@ that cannot fail according to Mago's semantic types. Their diagnostics are
 `kaly/phpunit/redundant-assertion` and
 `kaly/kaly-tests/redundant-assertion`; neither plugin requires the corresponding
 testing framework as a package dependency. PHPUnit coverage includes type,
-null, instance and literal boolean assertions, with an opt-in trusted-values
-mode for suites that intentionally validate documented runtime boundaries. See
+null, instance and literal boolean assertions. Both integrations offer an
+opt-in trusted-values mode for suites that intentionally validate documented
+runtime boundaries. See
 [docs/assertion-analysis.md](docs/assertion-analysis.md) for activation,
 framework-specific perimeters, chain semantics and runtime-contract caveats.
 

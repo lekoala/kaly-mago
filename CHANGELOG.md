@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Independently activatable redundant assertion analyzer plugins for PHPUnit
   and kaly-tests, with framework-specific diagnostics and regression corpora.
-  PHPUnit coverage includes literal boolean assertions and an opt-in
-  trusted-values mode for documented runtime boundaries.
+  PHPUnit coverage includes literal boolean assertions, and both integrations
+  offer an opt-in trusted-values mode for documented runtime boundaries.
 
 ## [0.4.0] - 2026-12-14
 

@@ -166,6 +166,7 @@ function checkAssertions(string $name, array $expected, array $actual): void
 $phpUnitPlugin = 'new Kaly\\Mago\\Assertion\\PhpUnitRedundantAssertionPlugin()';
 $phpUnitTrustedPlugin = 'new Kaly\\Mago\\Assertion\\PhpUnitRedundantAssertionPlugin(trustedValuesOnly: true)';
 $kalyTestsPlugin = 'new Kaly\\Mago\\Assertion\\KalyTestsRedundantAssertionPlugin()';
+$kalyTestsTrustedPlugin = 'new Kaly\\Mago\\Assertion\\KalyTestsRedundantAssertionPlugin(trustedValuesOnly: true)';
 
 $phpUnitFiles = [
     'phpunit-stubs.php' => <<<'PHP'
@@ -386,6 +387,18 @@ $phpUnitTrustedFiles = [
             /** @var string $documented */
             $documented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
             Assert::assertIsString($documented);
+
+            /** @var string */
+            $unnamedDocumented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+            Assert::assertIsString($unnamedDocumented);
+
+            /** @phpstan-var string $stanDocumented */
+            $stanDocumented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+            Assert::assertIsString($stanDocumented);
+
+            /** @psalm-var string */
+            $psalmDocumented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+            Assert::assertIsString($psalmDocumented);
 
             $reference = 'x';
             $alias =& $reference;
@@ -716,6 +729,118 @@ checkAssertions(
             'unrelated-cases.php' => $kalyUnrelatedCases,
         ],
         [$kalyTestsPlugin],
+        'kaly/kaly-tests/',
+    ),
+);
+
+$kalyTrustedCases = <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    namespace Fixture\KalyTrusted;
+
+    use function Kaly\Tests\expect;
+
+    final class TrustedFixture
+    {
+        public string $name = 'x';
+    }
+
+    function trustedNative(): string
+    {
+        return 'x';
+    }
+
+    /** @return string */
+    function trustedDocblock()
+    {
+        return 'x';
+    }
+
+    function trustedCases(string $param, TrustedFixture $fixture): void
+    {
+        expect($param)->toBeString();
+        $local = 'x';
+        expect($local)->toBeString();
+        expect(trustedNative())->toBeString();
+        expect(trustedDocblock())->toBeString();
+        expect(($param))->toBeString();
+
+        /** @var string $documented */
+        $documented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+        expect($documented)->toBeString();
+
+        /** @var string */
+        $unnamedDocumented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+        expect($unnamedDocumented)->toBeString();
+
+        /** @phpstan-var string $stanDocumented */
+        $stanDocumented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+        expect($stanDocumented)->toBeString();
+
+        /** @psalm-var string */
+        $psalmDocumented = json_decode('"x"', false, 512, JSON_THROW_ON_ERROR);
+        expect($psalmDocumented)->toBeString();
+
+        $reference = 'x';
+        $alias =& $reference;
+        expect($reference)->toBeString();
+        expect($alias)->toBeString();
+
+        $filters = ['x'];
+        expect($filters[0])->toBeString();
+        expect($fixture->name)->toBeString();
+    }
+    PHP;
+
+checkAssertions(
+    'kaly-tests: trusted-values mode applies the same conservative runtime-boundary perimeter',
+    [
+        'kaly-trusted-cases.php:27 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-trusted-cases.php:29 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-trusted-cases.php:30 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-trusted-cases.php:31 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-trusted-cases.php:32 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+    ],
+    analyzeAssertions(
+        [
+            'kaly-stub.php' => $kalyActualStub,
+            'kaly-trusted-cases.php' => $kalyTrustedCases,
+        ],
+        [$kalyTestsTrustedPlugin],
+        'kaly/kaly-tests/',
+    ),
+);
+
+$kalyGenericTrustedCases = <<<'PHP'
+    <?php
+
+    declare(strict_types=1);
+
+    namespace Fixture\KalyGenericTrusted;
+
+    use function Kaly\Tests\expect;
+
+    function trustedGenericCases(string $param): void
+    {
+        expect($param)->toBeString();
+        $expectation = expect($param);
+        $expectation->toBeString();
+    }
+    PHP;
+
+checkAssertions(
+    'kaly-tests: trusted-values mode keeps direct chains but skips non-local expectation variables',
+    [
+        'kaly-generic-trusted-cases.php:11 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+    ],
+    analyzeAssertions(
+        [
+            'kaly-stub.php' => $kalyGenericStub,
+            'kaly-generic-trusted-cases.php' => $kalyGenericTrustedCases,
+        ],
+        [$kalyTestsTrustedPlugin],
         'kaly/kaly-tests/',
     ),
 );
