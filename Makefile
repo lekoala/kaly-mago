@@ -2,7 +2,7 @@ PHP ?= php
 COMPOSER_BIN ?= composer
 MAGO ?= vendor/bin/mago
 
-.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-consumer test-consumer-rules test-consumer-architecture format format-check lint
+.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-native-probes test-consumer test-consumer-rules test-consumer-architecture format format-check lint
 
 help:
 	@echo make install                       Install Composer dependencies
@@ -16,6 +16,7 @@ help:
 	@echo make test-source-categories        Run only the source category corpus
 	@echo make test-inventory                Run only the inventory corpus
 	@echo make test-native-contracts         Run the native Mago contract fixtures
+	@echo make test-native-probes            Run the pinned native capability probes
 	@echo make test-consumer                 Test installation in a consumer project
 	@echo make test-consumer-rules           Test the rules without any Kaly package
 	@echo make test-consumer-architecture    Test architectural analysis in a consumer project
@@ -39,6 +40,7 @@ test-suite:
 	$(PHP) tests/source-categories.php
 	$(PHP) tests/inventory.php
 	$(PHP) tests/native-contracts.php
+	$(PHP) skills/kaly-mago/scripts/native-probes.php $(PHP) $(MAGO)
 
 test-rules:
 	$(PHP) tests/rules.php
@@ -58,6 +60,9 @@ test-inventory:
 test-native-contracts:
 	$(PHP) tests/native-contracts.php
 
+test-native-probes:
+	$(PHP) skills/kaly-mago/scripts/native-probes.php $(PHP) $(MAGO)
+
 test-consumer:
 	$(PHP) tests/run.php --consumer
 
@@ -68,10 +73,10 @@ test-consumer-architecture:
 	$(PHP) tests/consumer-architecture.php
 
 format:
-	$(PHP) $(MAGO) fmt src tests
+	$(PHP) $(MAGO) fmt src tests skills/kaly-mago/scripts
 
 format-check:
-	$(PHP) $(MAGO) fmt --check src tests
+	$(PHP) $(MAGO) fmt --check src tests skills/kaly-mago/scripts
 
 lint:
 	$(PHP) $(MAGO) lint --minimum-report-level warning src

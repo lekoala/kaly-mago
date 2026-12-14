@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: lekoala/kaly-di
-          ref: 67bf64fb1380fcc286e6ce734849618054d49f92
+          ref: 1c44f67062e3c43d96f64a4da1e148965265d465
           path: .ci-deps/kaly-di
           persist-credentials: false
 

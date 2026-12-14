@@ -1,0 +1,83 @@
+---
+name: kaly-mago
+description: Use Mago and Kaly Mago to analyze PHP, enforce architecture, choose native PHPDoc and language contracts, configure Guard and lint rules, or develop Mago extensions. Apply when working with mago.toml, .mago/worker.php, Kaly Mago attributes, static-analysis diagnostics, deterministic PHP, dependency boundaries, or proposals for new architectural contracts.
+---
+
+# Mago and Kaly Mago
+
+Use the smallest mechanism that expresses the intended guarantee. **Kaly Mago must extend Mago's guarantees, not duplicate its knowledge of PHP.** Prefer native PHP, then native Mago, then project configuration, then Kaly Mago. Add custom analysis only for a demonstrated gap. Use behavioral tests for behavior that static contracts cannot prove.
+
+This skill uses Mago 1.66.3 as its evidence baseline and the Kaly architecture surface containing `RestrictedTo`, `TestOnly`, and `Sealed`. Verify the installed versions and supported API before editing an older or newer consumer. Do not infer the project's PHP target from the local CLI version.
+
+## Start here
+
+1. Inspect `composer.json`, `composer.lock`, `mago.toml` (including `extends`), `.mago/worker.php`, project instructions and Makefile/task definitions. Identify the PHP target, actual Mago version, enabled rules, extension hosts and analysis source boundaries.
+2. Use the existing project commands. Typical Composer-installed binary: `php vendor/bin/mago`. The examples below use `mago` as shorthand; use the actual executable in the project.
+3. Classify the requested guarantee with the decision table below. Read the relevant reference before changing configuration or adding attributes.
+4. Check whether the mechanism covers the required targets, origin, inheritance, access kind, and configuration. Separate parser recognition, metadata, inference, diagnostics and CI failure.
+5. Make the smallest change. Prove an allowed example and a forbidden example with actual diagnostics. Do not silence a native issue or invent an annotation to obtain a green check.
+
+## Choose the mechanism
+
+| Need | Prefer |
+|---|---|
+| Encapsulation, immutable property slots, no subclass | PHP visibility, `readonly`, asymmetric set visibility (PHP 8.4+), `final` |
+| Type relationships, assertions, generics, return/throw contracts | Native analyzer and PHPDoc |
+| Result must be consumed | `@must-use`; PHP 8.5 `#[NoDiscard]` |
+| Stable inherited parameter names | Native `incompatible-parameter-name`; not a custom attribute |
+| Forbid named arguments | Native `@no-named-arguments` |
+| Exhaustive enum decisions | Native `match-not-exhaustive`; omit `default` when every case should be explicit |
+| Library API designation | `@api`, `@internal`, `@experimental`; native analyzer options; Guard for actual namespace boundaries |
+| Layering, namespace or symbol dependency boundaries | Mago Guard perimeter |
+| Required class modifiers, naming, attributes, public method surface | Mago Guard structural |
+| Unconditional ban on function calls or direct instantiation | Native `disallowed-functions` / `disallowed-type-instantiation` |
+| Restrict a particular method to exact lexical owner classes | Kaly `#[RestrictedTo]` or external `RestrictedCall` |
+| Restrict a symbol to explicit test source categories | Kaly `#[TestOnly]` |
+| Native permitted inheritance and type inference | `@inheritors` / `@sealed` |
+| Strict allowlist of direct descendants, including abstract/interface declarations | Kaly `#[Sealed]` |
+| Argument-sensitive ambient clock/environment/state policy | Existing Kaly lint rules |
+| Framework-derived type, entry point or initialization fact | Native configuration or public SDK provider |
+| Required side effects, transactions, authorization, audit correctness | Design plus behavioral/integration tests; static contracts only complement these |
+
+## Native tools first
+
+- `mago lint` checks source patterns and conventions; `mago analyze` checks semantic facts; `mago guard` checks configured architecture. A green run of one does not prove the others ran.
+- `mago analyze --list-codes` lists native diagnostic IDs; `mago lint --list-rules --json` lists enabled lint rules; `mago lint --explain <code>` explains a rule; `mago list-files --command analyzer` checks the source perimeter.
+- Confirm which diagnostics are enabled and whether their severity fails CI. `incompatible-parameter-name` is a warning in the audited version; default minimum fail level is `error`.
+- `[source].paths` are analyzed; `includes` provide dependency metadata without ordinary body analysis; `patches` refine supported types/PHPDoc. Do not assume all vendor references are represented.
+- Use targeted per-rule excludes and path-scoped ignores only for justified exceptions; preserve the rest of the checks. Never exclude the relevant code just to pass CI.
+
+Read [Native Mago usage](references/native-mago.md) for native examples, options and caveats. Use [the versioned audit](references/native-mago-audit.md) for full catalogues and evidence links. The audit is a historical source review, not a fully executed native conformance suite.
+
+## Kaly Mago contracts
+
+The package is a dev dependency. Attributes express static metadata; they are not runtime interceptors. `KalyExtension::create()` enables the DI plugin by default, not architectural contracts or custom lint rules. Pass `architecture: true` or an `ArchitecturePolicy` to enable all installed architecture contracts; configure custom lint rules separately. `analyzerPlugins: []` disables the default DI integration if unwanted.
+
+- `RestrictedTo`: exact allowed lexical classes, no implicit self/subclass/test permission; use explicit `self::class` when intended. Local and external contracts intersect. Restrict canonical declarations, not receiver-specific inherited methods. Empty list allows no resolved caller.
+- `TestOnly`: explicit file-based categories, authorized separately using `testSourceCategories`; no inferred permission from names, attributes or report fallback. Class-like signatures and body edges are checked when present; methods/functions use body edges. Other contracts still apply.
+- `Sealed`: allow only listed direct descendants; reject unlisted abstract or interface branches; allowed branches may remain open or define their own contracts. Do not claim exhaustiveness or native type inference. Prefer native `@inheritors` when its semantics suffice.
+- Inventory is optional and target-specific; it reports aggregated resolved edges, not exact call sites or all dynamic uses. Never treat an empty inventory as proof of absence beyond its coverage.
+
+Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations and the eight existing lint rules. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
+
+## Design and verification workflow
+
+When adding a boundary, first identify the operation or declaration that owns it. Prefer one legitimate write path rather than a new wrapper for every caller. Inspect actual callers and competing mutation primitives; avoid inverse dependencies by configuring external restrictions in the consumer when needed. A restricted method proves only the allowed resolved accesses, not that the allowed owner performs the required work, or that all mutations pass through that method.
+
+For enforcement changes, verify the expected diagnostic code and the intended failure level, with both valid and invalid fixtures. If changing a contract, check inheritance and cross-file behavior, and ensure unchanged callers/descendants are rechecked after contract or configuration changes. Compare a warm analysis with a clean complete analysis if correctness matters. Treat engine/worker failures as failed validation, not clean results. Record checks actually run.
+
+For tight edit loops use the existing fast checks; run full architecture analysis before PR/merge when configured. Optional execution cadence does not make the declared contracts optional once enabled. Run the existing full validation gate before completing a change. Do not turn off architecture to bypass a finding.
+
+## Developing extensions
+
+Read [Extension development](references/extension-development.md) before touching analysis implementation or proposing a new feature.
+
+- Inventory native capabilities before implementing. Use version-pinned docs, SDK types, upstream source/tests and executable minimal probes.
+- Use Mago's native semantic facts, batched metadata and final merged reference graph. Do not write a second parser, receiver/type resolver, lexical-caller engine, inheritance engine or dependency graph.
+- Prefer public `Mago\Sdk` APIs. Choose providers for real framework semantics, final graph hooks for project-wide relation policy, targeted hooks for local semantic checks, and lint for syntax patterns.
+- If a native fact is unavailable or ambiguous, narrow the guarantee, reject unsupported configuration, or propose a minimal upstream improvement. Do not silently guess or add speculative infrastructure.
+- Preserve dev-only/no-dev behavior, positive/negative/cross-file/incremental proofs, precise diagnostics and documented coverage. Avoid runtime interception or reflection-dependent attributes.
+
+## Evidence and updates
+
+Use [the audit](references/native-mago-audit.md) as a reference, not a mandate to enable every rule. Reassess native overlap on Mago upgrades. Distinguish documented, source-derived, upstream-tested and locally verified behavior. The companion `scripts/native-probes.php` is a native-only smoke corpus pinned to and validated against Mago 1.66.3; it is not a complete conformance suite.

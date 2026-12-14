@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.4.0] - 2026-12-14
+
+### Added
+
+- Architectural contract analysis, enabled independently through `KalyExtension::create(architecture: ...)`.
+- `#[RestrictedTo]` method ownership contracts and consumer-owned `RestrictedCall` policies.
+- Canonical inheritance composition, exact lexical caller authorization,
+  external declaration-level restrictions and incremental architecture coverage.
+- `#[TestOnly]` method, function and class-like contracts with explicit source-category authorization.
+- `#[Sealed]` strict direct inheritance contracts, documented against native `@sealed`/`@inheritors` semantics.
+- Optional targeted architectural inventory reports using Mago's native reference graph.
+- `kaly/tpl-escaped-output` for explicit escaping in plain PHP templates.
+- `kaly/no-direct-environment-access` and expanded clock-signature handling.
+- `kaly/no-ambient-state-mutation` for process-wide state mutations outside bootstrap boundaries.
+- Native Mago capability audit, agent skill and executable native probe corpus under `skills/kaly-mago/`.
+- Documentation for native Mago contracts and for deciding between native PHP,
+  analyzer, Guard, lint and Kaly guarantees.
+
+### Changed
+
+- Requires Mago `^1.66` and tracks Mago 1.66.3 in the development lock file.
+- Development tasks are owned by Make; Composer is used for dependency installation rather than task orchestration.
+- The package is positioned as a Mago extension for architectural contracts,
+  deterministic-code rules, Kaly integrations and native-capability guidance
+  rather than only a small lint-rule collection.
+- README documentation is restructured as an entry point, with detailed
+  semantics moved to versioned documentation.
+- kaly-di and kaly-tpl integration documentation is aligned with their 0.7 APIs,
+  and CI validates the binding fixture against kaly-di 0.7.0.
+- Architectural enforcement uses Mago's merged native reference graph instead
+  of reconstructing lexical call sites or receiver resolution.
+- Formatting validation now covers the native probe corpus.
+
+### Fixed
+
+- Architectural resolution edge cases for private methods, inherited static
+  methods, traits and aliases, anonymous-class parent calls, intersection
+  receivers, homonymous members and incremental analysis.
+- Source-category matching across overlapping directories, Windows separators and glob patterns.
+
+## [0.3.0] - 2026-12-02
+
+### Added
+
+- `kaly/no-source-scan-test` for architecture tests that scan PHP source.
+- `kaly/prefer-list-helper` for recognized reindexed filter patterns.
+- `kaly/no-nested-array-pipeline` for deeply nested array/list pipelines.
+- Consumer proofs for using rules without installing Kaly packages.
+
+### Fixed
+
+- Rule resolution and argument-handling edge cases.
+- Documented resolution limits.
+
+## [0.2.0] - 2026-12-02
+
+### Added
+
+- Opt-in `kaly/no-exit` and `kaly/no-implicit-clock-read` rules.
+- Initial rule catalogue documentation.
+- PHP 8.6 test coverage.
+
+### Changed
+
+- Updated Mago support through 1.62.
+
+### Fixed
+
+- Relative clock literal handling.
+- PHP 8.3 syntax in generated rule workers.
+- Rule resolution and anchored path exemptions.
+
+## [0.1.0] - 2026-11-19
+
+### Added
+
+- Initial kaly-di static analysis integration for Mago.

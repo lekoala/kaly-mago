@@ -1,6 +1,6 @@
 {
     "name": "lekoala/kaly-mago",
-    "description": "Opinionated static analysis and lint rules for PHP applications, with first-class Kaly support",
+    "description": "Mago extension with architectural contracts, deterministic-code rules, native capability guidance and first-class Kaly integrations",
     "type": "library",
     "keywords": [
         "static analysis",
@@ -15,7 +15,8 @@
         "carthage-software/mago": "^1.66"
     },
     "suggest": {
-        "lekoala/kaly-di": "Analyzes explicit kaly-di bindings through the built-in DiPlugin."
+        "lekoala/kaly-di": "Analyzes explicit kaly-di bindings through the built-in DiPlugin.",
+        "lekoala/kaly-tpl": "Provides the Html/HtmlView vocabulary checked by TplEscapedOutputRule."
     },
     "autoload": {
         "psr-4": {
