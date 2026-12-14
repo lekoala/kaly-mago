@@ -8,6 +8,9 @@ PHP syntax, PHPDoc annotations, Mago analysis, or Mago Guard already expresses
 the required contract. This document describes native capabilities relevant to
 Kaly Mago and explains when its additional contracts are useful.
 
+For the broader decision guide covering PHP, analyzer, Guard, lint and Kaly
+contracts, see [the kaly-mago agent skill](../skills/kaly-mago/SKILL.md).
+
 ## Inheritance restrictions: `@inheritors` and `@sealed`
 
 Mago 1.66.3 supports two equivalent PHPDoc annotations for restricting
