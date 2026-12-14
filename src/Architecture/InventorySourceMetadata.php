@@ -22,7 +22,7 @@ final class InventorySourceMetadata
     {
         $file = $origin['location']?->file;
 
-        return is_string($file) ? SourceCategoryResolver::categoryForPath($file, $sourceCategories) : 'unclassified';
+        return is_string($file) ? SourceCategoryResolver::categoryForPath($file, $sourceCategories) ?? 'unclassified' : 'unclassified';
     }
 
     /** @return array{file: string, offset: int, line?: int}|null */

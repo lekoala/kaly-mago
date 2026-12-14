@@ -28,6 +28,7 @@
             "@php tests/rules.php",
             "@php tests/architecture.php",
             "@php tests/architecture-incremental.php",
+            "@php tests/source-categories.php",
             "@php tests/inventory.php"
         ],
         "test:rules": "@php tests/rules.php",
@@ -36,6 +37,7 @@
         "test:architecture": "@php tests/architecture.php",
         "test:architecture-incremental": "@php tests/architecture-incremental.php",
         "test:inventory": "@php tests/inventory.php",
-        "test:consumer-architecture": "@php tests/consumer-architecture.php"
+        "test:consumer-architecture": "@php tests/consumer-architecture.php",
+        "test:source-categories": "@php tests/source-categories.php"
     }
 }

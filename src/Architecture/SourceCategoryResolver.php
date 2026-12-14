@@ -14,7 +14,7 @@ use Mago\Sdk\SourceLocation;
 final class SourceCategoryResolver
 {
     /** @param array<string, list<string>> $sourceCategories */
-    public static function categoryForPath(string $path, array $sourceCategories): string
+    public static function categoryForPath(string $path, array $sourceCategories): ?string
     {
         $path = str_replace('\\', '/', $path);
         foreach ($sourceCategories as $category => $patterns) {
@@ -26,13 +26,14 @@ final class SourceCategoryResolver
                     }
                     continue;
                 }
-                if ($path === rtrim($pattern, '/') || str_starts_with($path, $pattern)) {
+                $directory = rtrim($pattern, '/');
+                if ($path === $directory || str_starts_with($path, $directory . '/')) {
                     return $category;
                 }
             }
         }
 
-        return 'unclassified';
+        return null;
     }
 
     /**
@@ -46,6 +47,8 @@ final class SourceCategoryResolver
             return false;
         }
 
-        return in_array(self::categoryForPath($file, $sourceCategories), $testSourceCategories, true);
+        $category = self::categoryForPath($file, $sourceCategories);
+
+        return $category !== null && in_array($category, $testSourceCategories, true);
     }
 }
