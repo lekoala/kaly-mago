@@ -195,6 +195,7 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
     {
         $nullExcluded = false;
         $objectRequired = false;
+        $instanceTargets = [];
         $reachable = true;
         foreach ($links as $link) {
             if (!$reachable) {
@@ -231,6 +232,13 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
                 continue;
             }
             if ($method === 'toBeInstanceOf') {
+                foreach ($instanceTargets as $instanceTarget) {
+                    if (!$context->types->canBeIdentical($instanceTarget, $target)) {
+                        $reachable = false;
+                        continue 2;
+                    }
+                }
+                $instanceTargets[] = $target;
                 $nullExcluded = true;
                 $objectRequired = true;
                 continue;
