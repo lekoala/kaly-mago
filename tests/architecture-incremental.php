@@ -83,10 +83,13 @@ function writeIncrementalWorkspace(string $workspace, string $extension, ?string
     if (!is_dir($workspace . '/.mago')) {
         mkdir($workspace . '/.mago', 0700, true);
     }
+    if (!is_dir($workspace . '/tests/Unit')) {
+        mkdir($workspace . '/tests/Unit', 0700, true);
+    }
     writeIncrementalWorker($workspace, $extension);
     file_put_contents(
         $workspace . '/mago.toml',
-        "[source]\npaths = [\"src\"]\n[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
+        "[source]\npaths = [\"src\", \"tests\"]\n[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
     );
     file_put_contents($workspace . '/src/Caller.php', <<<'PHP'
         <?php
@@ -105,7 +108,63 @@ function writeIncrementalWorkspace(string $workspace, string $extension, ?string
             }
         }
         PHP);
+    file_put_contents($workspace . '/src/ClassCaller.php', <<<'PHP'
+        <?php
+
+        namespace Fixture\Incremental;
+
+        final class ClassCaller
+        {
+            public function run(): void
+            {
+                new ClassTarget();
+            }
+        }
+        PHP);
+    file_put_contents($workspace . '/src/FunctionCaller.php', <<<'PHP'
+        <?php
+
+        namespace Fixture\Incremental;
+
+        final class FunctionCaller
+        {
+            public function run(): void
+            {
+                incremental_function();
+            }
+        }
+        PHP);
     writeIncrementalTarget($workspace, $attributeLine);
+    writeIncrementalClassTarget($workspace, false);
+    writeIncrementalFunctionTarget($workspace, false);
+}
+
+function writeIncrementalClassTarget(string $workspace, bool $testOnly): void
+{
+    $attribute = $testOnly ? "#[\\Kaly\\Mago\\Attribute\\TestOnly]\n" : '';
+    file_put_contents($workspace . '/src/ClassTarget.php', <<<PHP
+        <?php
+
+        namespace Fixture\\Incremental;
+
+        {$attribute}final class ClassTarget
+        {
+        }
+        PHP);
+}
+
+function writeIncrementalFunctionTarget(string $workspace, bool $testOnly): void
+{
+    $attribute = $testOnly ? "#[\\Kaly\\Mago\\Attribute\\TestOnly]\n" : '';
+    file_put_contents($workspace . '/src/FunctionTarget.php', <<<PHP
+        <?php
+
+        namespace Fixture\\Incremental;
+
+        {$attribute}function incremental_function(): void
+        {
+        }
+        PHP);
 }
 
 function writeIncrementalTarget(string $workspace, ?string $attributeLine): void
@@ -144,6 +203,10 @@ function copyIncrementalWorkspace(string $source, string $destination): void
     mkdir($destination . '/.mago', 0700, true);
     copy($source . '/src/Caller.php', $destination . '/src/Caller.php');
     copy($source . '/src/Target.php', $destination . '/src/Target.php');
+    copy($source . '/src/ClassCaller.php', $destination . '/src/ClassCaller.php');
+    copy($source . '/src/ClassTarget.php', $destination . '/src/ClassTarget.php');
+    copy($source . '/src/FunctionCaller.php', $destination . '/src/FunctionCaller.php');
+    copy($source . '/src/FunctionTarget.php', $destination . '/src/FunctionTarget.php');
     copy($source . '/.mago/worker.php', $destination . '/.mago/worker.php');
     copy($source . '/mago.toml', $destination . '/mago.toml');
 }
@@ -212,6 +275,79 @@ try {
     $allowedExternal = 'Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(restrictedCalls: [new Kaly\\Mago\\Architecture\\RestrictedCall([Fixture\\Incremental\\Target::class, "act"], [Fixture\\Incremental\\Intruder::class])]))';
     writeIncrementalWorker($workspace, $allowedExternal);
     assertIncrementalIssues('Changing external restrictions must affect unchanged callers', [], runIncrementalAnalysis($workspace));
+
+    writeIncrementalTarget($workspace, '#[\\Kaly\\Mago\\Attribute\\TestOnly]');
+    $testOnly = runIncrementalAnalysis($workspace);
+    assertIncrementalIssues(
+        'Adding TestOnly must affect unchanged callers',
+        [
+            'src/Caller.php:11 kaly/test-only-access: Fixture\Incremental\Target::act() is restricted to test code and cannot be referenced from Fixture\Incremental\Intruder::run().',
+        ],
+        $testOnly,
+    );
+
+    writeIncrementalTarget($workspace, null);
+    assertIncrementalIssues('Removing TestOnly must affect unchanged callers', [], runIncrementalAnalysis($workspace));
+
+    writeIncrementalClassTarget($workspace, true);
+    $testOnlyClass = [
+        'src/ClassCaller.php:7 kaly/test-only-access: Fixture\Incremental\ClassTarget is restricted to test code and cannot be referenced from Fixture\Incremental\ClassCaller::run().',
+    ];
+    assertIncrementalIssues('Adding TestOnly to a class must affect unchanged callers', $testOnlyClass, runIncrementalAnalysis($workspace));
+
+    writeIncrementalClassTarget($workspace, false);
+    assertIncrementalIssues('Removing TestOnly from a class must affect unchanged callers', [], runIncrementalAnalysis($workspace));
+
+    writeIncrementalFunctionTarget($workspace, true);
+    $testOnlyFunction = [
+        'src/FunctionCaller.php:7 kaly/test-only-access: Fixture\Incremental\incremental_function() is restricted to test code and cannot be referenced from Fixture\Incremental\FunctionCaller::run().',
+    ];
+    assertIncrementalIssues(
+        'Adding TestOnly to a function must affect unchanged callers',
+        $testOnlyFunction,
+        runIncrementalAnalysis($workspace),
+    );
+
+    writeIncrementalFunctionTarget($workspace, false);
+    assertIncrementalIssues('Removing TestOnly from a function must affect unchanged callers', [], runIncrementalAnalysis($workspace));
+
+    file_put_contents($workspace . '/tests/Unit/IncrementalTest.php', <<<'PHP'
+        <?php
+
+        namespace Fixture\Incremental\Tests;
+
+        use Fixture\Incremental\Target;
+
+        final class IncrementalTest
+        {
+            public function run(Target $target): void
+            {
+                $target->act();
+            }
+        }
+        PHP);
+
+    writeIncrementalTarget($workspace, '#[\\Kaly\\Mago\\Attribute\\TestOnly]');
+    $testOnlyBoundary = static fn(array $testCategories): string => (
+        'Kaly\\Mago\\KalyExtension::create(analyzerPlugins: [], architecture: new Kaly\\Mago\\Architecture\\ArchitecturePolicy(sourceCategories: ["test" => ["tests/"], "production" => ["src/"]], testSourceCategories: ['
+        . implode(', ', array_map(static fn(string $category): string => '"' . $category . '"', $testCategories))
+        . ']))'
+    );
+    writeIncrementalWorker($workspace, $testOnlyBoundary(['test']));
+    $productionOnly = [
+        'src/Caller.php:11 kaly/test-only-access: Fixture\Incremental\Target::act() is restricted to test code and cannot be referenced from Fixture\Incremental\Intruder::run().',
+    ];
+    assertIncrementalIssues('Configured test categories authorize test callers', $productionOnly, runIncrementalAnalysis($workspace));
+
+    writeIncrementalWorker($workspace, $testOnlyBoundary([]));
+    assertIncrementalIssues(
+        'Changing authorized test categories must affect unchanged callers',
+        [
+            ...$productionOnly,
+            'tests/Unit/IncrementalTest.php:9 kaly/test-only-access: Fixture\Incremental\Target::act() is restricted to test code and cannot be referenced from Fixture\Incremental\Tests\IncrementalTest::run().',
+        ],
+        runIncrementalAnalysis($workspace),
+    );
 
     echo "Incremental architecture corpus passed\n";
 } finally {

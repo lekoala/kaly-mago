@@ -86,10 +86,12 @@ try {
         namespace ArchitecturalConsumer;
 
         use Kaly\Mago\Attribute\RestrictedTo;
+        use Kaly\Mago\Attribute\TestOnly;
 
         final class Account
         {
             #[RestrictedTo(ChangeAccountEmail::class)]
+            #[TestOnly]
             public function replaceEmail(): void
             {
             }
@@ -130,7 +132,7 @@ try {
         require dirname(__DIR__) . '/src/Account.php';
 
         $reflection = new ReflectionMethod(Account::class, 'replaceEmail');
-        if (count($reflection->getAttributes()) !== 1) {
+        if (count($reflection->getAttributes()) !== 2) {
             throw new RuntimeException('The architectural attribute metadata is unavailable.');
         }
 

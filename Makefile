@@ -2,7 +2,7 @@ PHP ?= php
 COMPOSER_BIN ?= composer
 MAGO ?= vendor/bin/mago
 
-.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-inventory test-consumer test-consumer-rules test-consumer-architecture format format-check lint
+.PHONY: help install update check test test-suite test-rules test-architecture test-architecture-incremental test-source-categories test-inventory test-consumer test-consumer-rules test-consumer-architecture format format-check lint
 
 help:
 	@echo make install                       Install Composer dependencies
@@ -13,6 +13,7 @@ help:
 	@echo make test-rules                    Run only the rule corpus
 	@echo make test-architecture             Run only the architecture corpus
 	@echo make test-architecture-incremental Run the incremental architecture corpus
+	@echo make test-source-categories        Run only the source category corpus
 	@echo make test-inventory                Run only the inventory corpus
 	@echo make test-consumer                 Test installation in a consumer project
 	@echo make test-consumer-rules           Test the rules without any Kaly package
@@ -34,6 +35,7 @@ test-suite:
 	$(PHP) tests/rules.php
 	$(PHP) tests/architecture.php
 	$(PHP) tests/architecture-incremental.php
+	$(PHP) tests/source-categories.php
 	$(PHP) tests/inventory.php
 
 test-rules:
@@ -44,6 +46,9 @@ test-architecture:
 
 test-architecture-incremental:
 	$(PHP) tests/architecture-incremental.php
+
+test-source-categories:
+	$(PHP) tests/source-categories.php
 
 test-inventory:
 	$(PHP) tests/inventory.php

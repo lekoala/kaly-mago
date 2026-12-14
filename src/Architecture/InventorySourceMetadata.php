@@ -15,14 +15,14 @@ use Mago\Sdk\SourceLocation;
 final class InventorySourceMetadata
 {
     /**
-     * @param array{type: 'method'|'function'|'file'|'symbol', label: string, class: string|null, location: SourceLocation|null} $origin
+     * @param array{type: string, label: string, class: string|null, location: SourceLocation|null} $origin
      * @param array<string, list<string>> $sourceCategories
      */
     public static function originCategory(array $origin, array $sourceCategories): string
     {
         $file = $origin['location']?->file;
 
-        return is_string($file) ? self::sourceCategory($file, $sourceCategories) : 'unclassified';
+        return is_string($file) ? SourceCategoryResolver::categoryForPath($file, $sourceCategories) ?? 'unclassified' : 'unclassified';
     }
 
     /** @return array{file: string, offset: int, line?: int}|null */
@@ -45,27 +45,5 @@ final class InventorySourceMetadata
         $result['line'] = substr_count(substr($contents, 0, $location->span->start), "\n") + 1;
 
         return $result;
-    }
-
-    /** @param array<string, list<string>> $sourceCategories */
-    private static function sourceCategory(string $path, array $sourceCategories): string
-    {
-        $path = str_replace('\\', '/', $path);
-        foreach ($sourceCategories as $category => $patterns) {
-            foreach ($patterns as $pattern) {
-                $pattern = str_replace('\\', '/', $pattern);
-                if (strpbrk($pattern, '*?[') !== false) {
-                    if (fnmatch($pattern, $path)) {
-                        return $category;
-                    }
-                    continue;
-                }
-                if ($path === rtrim($pattern, '/') || str_starts_with($path, $pattern)) {
-                    return $category;
-                }
-            }
-        }
-
-        return 'unclassified';
     }
 }
