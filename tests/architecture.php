@@ -1957,7 +1957,7 @@ checkArchitecture(
 checkArchitecture(
     'test-only: homonymous target symbols are rejected explicitly',
     [
-        'src/CollidingSymbols.php:8 kaly/test-only-ambiguous-symbol: Fixture\TestOnlyCollision\SameName cannot be enforced as TestOnly because its name is shared by multiple symbol kinds. [Mago reference targets do not distinguish same-named class-like symbols, functions and constants; rename one symbol or remove TestOnly.]',
+        'src/CollidingSymbols.php:8 kaly/test-only-ambiguous-symbol: Fixture\TestOnlyCollision\SameName cannot be enforced as TestOnly because its name is shared by multiple symbol kinds. [Mago reference targets do not carry a symbol-kind discriminator; rename one symbol or remove TestOnly.]',
     ],
     analyzeArchitecture($testOnlyPolicy, [
         'src/CollidingSymbols.php' => <<<'PHP'
@@ -2033,6 +2033,40 @@ checkArchitecture(
 
             final class Helper
             {
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'test-only: homonymous method constants reject the target explicitly',
+    [
+        'src/CollidingMembers.php:12 kaly/test-only-ambiguous-symbol: Fixture\TestOnlyMemberCollision\ReplacementTarget::replace() cannot be enforced as TestOnly because its name is shared by multiple symbol kinds. [Mago reference targets do not carry a symbol-kind discriminator; rename one symbol or remove TestOnly.]',
+    ],
+    analyzeArchitecture($testOnlyPolicy, [
+        'src/CollidingMembers.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyMemberCollision;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            final class ReplacementTarget
+            {
+                public const REPLACE = 'constant';
+
+                #[TestOnly]
+                public function replace(): void
+                {
+                }
+            }
+
+            final class ProductionCaller
+            {
+                public function run(ReplacementTarget $target): void
+                {
+                    $target->replace();
+                }
             }
             PHP,
     ]),

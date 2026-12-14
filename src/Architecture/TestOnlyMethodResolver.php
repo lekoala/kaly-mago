@@ -42,11 +42,13 @@ final class TestOnlyMethodResolver
                     continue;
                 }
 
+                $symbol = new MemberIdentifier($declaration['class'], $declaration['method']);
                 $targets[$targetKey] = new TestOnlyTarget(
-                    new MemberIdentifier($declaration['class'], $declaration['method']),
+                    $symbol,
                     $declaration['class'] . '::' . $declaration['method'] . '()',
                     'method',
                     $location,
+                    NativeMemberIdentity::isAmbiguous($codebase, $symbol),
                 );
             }
         }

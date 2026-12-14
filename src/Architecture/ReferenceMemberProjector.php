@@ -6,6 +6,7 @@ namespace Kaly\Mago\Architecture;
 
 use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\Metadata\ClassConstantMetadata;
+use Mago\Sdk\Analyzer\Metadata\EnumCaseMetadata;
 use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\PropertyMetadata;
@@ -29,12 +30,9 @@ final class ReferenceMemberProjector
     public static function project(Codebase $codebase, MemberIdentifier $symbol): array
     {
         $class = self::originalClassName($codebase, $symbol->class);
-        $method = $codebase->getDeclaringMethod($symbol->class, $symbol->member);
-        $property = $codebase->getDeclaringProperty($symbol->class, $symbol->member);
-        $constant = $codebase->getClassConstant($symbol->class, $symbol->member);
-        $matches = ($method !== null ? 1 : 0) + ($property !== null ? 1 : 0) + ($constant !== null ? 1 : 0);
+        $candidates = NativeMemberIdentity::candidates($codebase, $symbol);
 
-        if ($matches > 1) {
+        if ($candidates['matches'] > 1) {
             return [
                 'type' => 'ambiguous',
                 'label' => $class . '::' . $symbol->member,
@@ -42,14 +40,17 @@ final class ReferenceMemberProjector
                 'location' => null,
             ];
         }
-        if ($property !== null) {
-            return self::projectProperty($class, $property);
+        if ($candidates['property'] !== null) {
+            return self::projectProperty($class, $candidates['property']);
         }
-        if ($constant !== null) {
-            return self::projectConstant($class, $constant);
+        if ($candidates['constant'] !== null) {
+            return self::projectConstant($class, $candidates['constant']);
+        }
+        if ($candidates['enumCase'] !== null) {
+            return self::projectEnumCase($class, $candidates['enumCase']);
         }
 
-        return self::projectMethod($codebase, $class, $symbol, $method);
+        return self::projectMethod($codebase, $class, $symbol, $candidates['method']);
     }
 
     /**
@@ -68,6 +69,14 @@ final class ReferenceMemberProjector
     private static function projectConstant(string $class, ClassConstantMetadata $constant): array
     {
         return self::finish($class, 'constant', $class . '::' . $constant->name, $constant->location);
+    }
+
+    /**
+     * @return array{type: string, label: string, class: string|null, location: SourceLocation|null}
+     */
+    private static function projectEnumCase(string $class, EnumCaseMetadata $case): array
+    {
+        return self::finish($class, 'enum-case', $class . '::' . $case->name, $case->nameLocation);
     }
 
     /**
