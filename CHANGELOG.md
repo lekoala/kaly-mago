@@ -25,7 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Requires Mago `^1.66` and tracks Mago 1.66.3 in the development lock file.
+- Requires Mago `^1.66.3`; Mago 1.66.3 is the native-audit reference version,
+  while probe validation can run in candidate mode against newer compatible releases.
+- Consumer validation now covers the realistic combined worker: default kaly-di
+  analysis, architectural contracts and lint rules together.
 - Development tasks are owned by Make; Composer is used for dependency installation rather than task orchestration.
 - The package is positioned as a Mago extension for architectural contracts,
   deterministic-code rules, Kaly integrations and native-capability guidance

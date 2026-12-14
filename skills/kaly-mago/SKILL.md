@@ -80,4 +80,4 @@ Read [Extension development](references/extension-development.md) before touchin
 
 ## Evidence and updates
 
-Use [the audit](references/native-mago-audit.md) as a reference, not a mandate to enable every rule. Reassess native overlap on Mago upgrades. Distinguish documented, source-derived, upstream-tested and locally verified behavior. The companion `scripts/native-probes.php` is a native-only smoke corpus pinned to and validated against Mago 1.66.3; it is not a complete conformance suite.
+Use [the audit](references/native-mago-audit.md) as a reference, not a mandate to enable every rule. Reassess native overlap on Mago upgrades. Distinguish documented, source-derived, upstream-tested and locally verified behavior. The companion `scripts/native-probes.php` is a native-only smoke corpus whose assertions are pinned to and validated against Mago 1.66.3; use `--candidate` to evaluate another installed version. It is not a complete conformance suite.

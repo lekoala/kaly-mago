@@ -15,7 +15,7 @@ architectural attributes add no runtime machinery.
 
 ## Quick start
 
-Require the package as a development dependency (PHP `^8.3`, Mago `^1.66`):
+Require the package as a development dependency (PHP `^8.3`, Mago `^1.66.3`):
 
 ```sh
 composer require --dev lekoala/kaly-mago:^0.4
@@ -50,7 +50,10 @@ architectural analysis and analyzer plugins are configured independently:
         ),
     ],
     analyzerPlugins: [], // omit the kaly-di integration
-    architecture: true,
+    architecture: new Kaly\Mago\Architecture\ArchitecturePolicy(
+        sourceCategories: ['test' => ['tests/']],
+        testSourceCategories: ['test'],
+    ),
 )))->run();
 ```
 
@@ -190,9 +193,11 @@ guidance, Kaly contract caveats, extension-development rules and a native-only
 probe corpus. Use it when consuming the package and before changing analyzer or
 architectural contracts.
 
-The probe corpus is pinned to Mago 1.66.3 and is part of `make test`; run it
-alone with `make test-native-probes` when upgrading Mago or revising the native
-capability documentation.
+Mago 1.66.3 is the audit reference version. `make test` runs the probe corpus
+in candidate mode against the installed Mago binary, so a newer compatible
+release is evaluated rather than rejected only for its version. Use
+`make test-native-probes-reference` to reproduce the exact 1.66.3 baseline
+when revising the audit.
 
 ## Development
 
@@ -206,8 +211,9 @@ corpora create throwaway Mago workspaces for every case and check exact
 diagnostics and locations. The inventory corpus also checks a deterministic
 reference-edge report and a partial source change. Focused targets such as
 `make test-rules`, `make test-architecture`, `make test-source-categories`,
-`make test-inventory`, `make test-native-contracts` and
-`make test-native-probes` run one corpus at a time.
+`make test-inventory`, `make test-native-contracts`,
+`make test-native-probes` and `make test-native-probes-reference` run one
+corpus at a time.
 
 The consumer tests install the package into a temporary Composer project and
 load the worker through that project's own autoloader. The rules-only consumer

@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 /**
  * Native-only Mago 1.66.3 smoke corpus. No Kaly worker is registered.
- * Usage: php native-probes.php /absolute/path/to/mago
- *    or: php native-probes.php php /absolute/path/to/vendor/bin/mago
- * Expected codes are validated against Mago 1.66.3.
+ * Usage: php native-probes.php [--candidate] /absolute/path/to/mago
+ *    or: php native-probes.php [--candidate] php /absolute/path/to/vendor/bin/mago
+ * Expected codes are validated against Mago 1.66.3. The default mode requires
+ * that exact reference version; --candidate runs the same assertions against
+ * the installed Mago binary when evaluating an upgrade.
  */
-$command = array_slice($argv, 1) ?: ['mago'];
+$arguments = array_slice($argv, 1);
+$candidate = in_array('--candidate', $arguments, true);
+$command = array_values(array_filter($arguments, static fn(string $argument): bool => $argument !== '--candidate')) ?: ['mago'];
 $cases = [
     'parameter-name-mismatch' => ['expected' => ['incompatible-parameter-name'], 'source' => <<<'PHP'
         interface Transfer { public function execute(int $source): int; }
@@ -204,8 +208,12 @@ if (!mkdir($root, 0700, true)) {
 $failures = 0;
 try {
     [$status, $version, $stderr] = runCommand([...$command, '--version'], $root);
-    if ($status !== 0 || !preg_match('/\b1\.66\.3\b/', $version . ' ' . $stderr)) {
+    $referenceVersion = preg_match('/\b1\.66\.3\b/', $version . ' ' . $stderr) === 1;
+    if ($status !== 0 || !$referenceVersion && !$candidate) {
         throw new RuntimeException("Expected Mago 1.66.3; got status {$status}: {$version}{$stderr}");
+    }
+    if (!$referenceVersion) {
+        fwrite(STDERR, "Candidate mode: assertions remain the 1.66.3 reference baseline.\n");
     }
     echo trim($version) . "\n";
     foreach ($cases as $name => $case) {

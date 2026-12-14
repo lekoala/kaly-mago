@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace KalyMagoFixtures;
 
 use Kaly\Di\Definitions;
+use Kaly\Mago\Attribute\RestrictedTo;
 
 interface Search {}
 
@@ -20,6 +21,22 @@ class ParentClient implements Search
 final class SearchClient extends ParentClient {}
 
 final class Incompatible {}
+
+final class MutationBoundary
+{
+    #[RestrictedTo(AllowedMutation::class)]
+    public function mutate(): void {}
+}
+
+final class AllowedMutation {}
+
+final class DisallowedMutation
+{
+    public function run(MutationBoundary $boundary): void
+    {
+        $boundary->mutate();
+    }
+}
 
 final class NoConstructor implements Search {}
 
