@@ -239,7 +239,7 @@ Final findings:
 | Diagnostic | Findings | Assessment |
 |---|---:|---|
 | `kaly/complex-condition` | 4 | Worth keeping as an exploratory diagnostic |
-| `kaly/hidden-mutation` | 0 | High-precision but unproven recall; keep opt-in and re-evaluate in consumers |
+| `kaly/hidden-mutation` | 0 | No observed false positives, but unproven recall; keep opt-in and re-evaluate in consumers |
 
 Representative complex-condition findings:
 
@@ -269,8 +269,8 @@ Useful narrowing evidence:
   name. That limitation is reflected in the advisory wording rather than hidden
   behind a false precision claim.
 - No final hidden-mutation finding was found in the local corpus. The rule is
-  therefore supported by precise fixtures and by a real coverage gap relative to
-  `no-assign-in-condition`, not yet by a representative real-world positive.
+  therefore supported by behavioral fixtures and by a real coverage gap relative
+  to `no-assign-in-condition`, not yet by a representative real-world positive.
   If consumer evaluation also produces no useful findings, remove or redesign it
   rather than compensating with broader matching.
 

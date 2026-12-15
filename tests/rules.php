@@ -1930,6 +1930,20 @@ check(
 );
 
 check(
+    'complex-condition: negated logical groups are part of the concrete reason',
+    [
+        'src/Negated.php:2 kaly/complex-condition: This decision combines 5 logical operators and mixes conjunction with disjunction, including a negated logical group.',
+    ],
+    lint($complexCondition, $complexConditionCode, [
+        'src/Negated.php' => <<<'PHP'
+            <?php
+            if ($a && !($b || $c) && ($d || $e) && $f) {
+            }
+            PHP,
+    ]),
+);
+
+check(
     'complex-condition: elseif decisions are reported once',
     [
         'src/ElseIf.php:3 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
