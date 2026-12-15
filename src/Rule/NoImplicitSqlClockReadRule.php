@@ -168,6 +168,7 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         return [
             FileAnalysisRequirement::TargetSubtree,
             FileAnalysisRequirement::SourceText,
+            FileAnalysisRequirement::ReceiverType,
             FileAnalysisRequirement::ArgumentTypes,
         ];
     }
@@ -193,7 +194,7 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         }
 
         foreach ($this->sinks as $sink) {
-            if (strtolower($sink['method']) !== $method) {
+            if (strtolower($sink['method']) !== $method || !$this->receiverMatches($context, $sink['class'])) {
                 continue;
             }
 
@@ -231,6 +232,18 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
             'argument' => $argument,
             'label' => $class . '::' . $method . '#' . $argument,
         ];
+    }
+
+    private function receiverMatches(NodeAnalysisContext $context, string $class): bool
+    {
+        $receiverType = $context->receiverType;
+        if ($receiverType === null) {
+            return false;
+        }
+
+        $targetType = Type::namedObject($class);
+
+        return $context->types->canBeIdentical($receiverType, $targetType) || $context->types->isContainedBy($receiverType, $targetType);
     }
 
     private function inScope(string $path): bool

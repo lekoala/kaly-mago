@@ -107,6 +107,15 @@ $files = [
                 return [];
             }
         }
+
+        final class TaggedConnection
+        {
+            /** @return list<array<string, mixed>> */
+            public function executeQuery(string $tag, string $sql): array
+            {
+                return [];
+            }
+        }
         PHP,
     'src/cases.php' => <<<'PHP'
         <?php
@@ -116,6 +125,7 @@ $files = [
         namespace Fixture\Sql;
 
         use Doctrine\DBAL\Connection;
+        use Doctrine\DBAL\TaggedConnection;
 
         final class ProjectConnection extends Connection {}
 
@@ -130,7 +140,7 @@ $files = [
 
             private string $propertySql = 'select now()';
 
-            public function run(Connection $db, ProjectConnection $project, string $parameterSql): void
+            public function run(Connection $db, ProjectConnection $project, TaggedConnection $tagged, string $parameterSql): void
             {
                 $db->fetchAllAssociative('SELECT * FROM appointment WHERE starts_at > now()');
                 $db->executeQuery('SELECT * FROM x WHERE date = CURRENT_DATE');
@@ -165,6 +175,8 @@ $files = [
                 $db->fetchAllAssociative(sql: 'select now()');
                 $db->executeWithTag('report', 'select current_date');
                 $db->executePair('select current_date', 'select clock_timestamp()');
+                $tagged->executeQuery('select now()', 'select 1');
+                $tagged->executeQuery('report', 'select current_time');
 
                 $db->executeQuery('select * from x where starts_at > :now');
                 $db->executeQuery('select * from x where starts_at > ?');
@@ -324,6 +336,7 @@ try {
         . "            'Doctrine\\\\DBAL\\\\Connection::executeWithTag#1',\n"
         . "            'Doctrine\\\\DBAL\\\\Connection::executePair#0',\n"
         . "            'Doctrine\\\\DBAL\\\\Connection::executePair#1',\n"
+        . "            'Doctrine\\\\DBAL\\\\TaggedConnection::executeQuery#1',\n"
         . "        ],\n"
         . "        allowedFiles: ['src/allowed.php'],\n"
         . "        allowedDirectories: ['src/allowed-nested'],\n"
@@ -386,6 +399,7 @@ try {
         $expect($line('src/cases.php', "executeWithTag('report'"), 'current_date'),
         $expect($line('src/cases.php', 'executePair'), 'current_date'),
         $expect($line('src/cases.php', 'executePair'), 'clock_timestamp()'),
+        $expect($line('src/cases.php', "'report', 'select current_time'"), 'current_time'),
     ];
 
     $expected = [];
