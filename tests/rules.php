@@ -2278,6 +2278,7 @@ check(
         "src/Durations.php:4 {$civilDayCode}: {$civilDayMessage}",
         "src/Durations.php:5 {$civilDayCode}: {$civilDayMessage}",
         "src/Durations.php:6 {$civilDayCode}: {$civilDayMessage}",
+        "src/Durations.php:7 {$civilDayCode}: {$civilDayMessage}",
     ],
     lint($civilDay, $civilDayCode, [
         'src/Durations.php' => <<<'PHP'
@@ -2287,6 +2288,7 @@ check(
             if ($maximumDays * 86400 < $end->getTimestamp() - $start->getTimestamp()) {}
             if (86400 * $maximumDays <= ($end->getTimestamp() - $start->getTimestamp())) {}
             if (($end?->getTimestamp() - $start?->getTimestamp()) !== 86400) {}
+            if ($end->getTimestamp() - $start->getTimestamp() > $weeks * 86400 * 7) {}
             PHP,
     ]),
 );

@@ -121,9 +121,6 @@ final class CivilDayDurationComparisonRule implements Rule
             return false;
         }
 
-        return (
-            LiteralValue::decimalInteger($file, $parts['left']) === self::DAY_SECONDS
-            || LiteralValue::decimalInteger($file, $parts['right']) === self::DAY_SECONDS
-        );
+        return $this->isDaySizedLimit($file, $parts['left']) || $this->isDaySizedLimit($file, $parts['right']);
     }
 }
