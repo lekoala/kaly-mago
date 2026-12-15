@@ -2007,6 +2007,7 @@ check(
         'src/Decisions.php:7 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
         'src/Decisions.php:8 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
         'src/Decisions.php:9 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+        'src/NegatedFor.php:2 kaly/complex-condition: This decision combines 5 logical operators and mixes conjunction with disjunction, including a negated logical group.',
     ],
     lint($complexCondition, $complexConditionCode, [
         'src/Decisions.php' => <<<'PHP'
@@ -2019,6 +2020,12 @@ check(
             } while ($a && $b && ($c || $d) && $e);
             $result = $a && $b && ($c || $d) && $e ? 'yes' : 'no';
             for (; $a && $b && ($c || $d) && $e;) {
+                work();
+            }
+            PHP,
+        'src/NegatedFor.php' => <<<'PHP'
+            <?php
+            for ($i = 0; !($a && $b && ($c || $d)) && $i < 3 && $e; $i++) {
                 work();
             }
             PHP,

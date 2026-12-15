@@ -170,7 +170,7 @@ final class ComplexConditionRule implements Rule
                 continue;
             }
             $inner = $this->unwrap($file, $child);
-            if (in_array($inner->kind, [NodeKind::Assignment, NodeKind::UnaryPrefix, NodeKind::UnaryPostfix], true)) {
+            if ($inner->kind === NodeKind::Assignment) {
                 continue;
             }
             $expressions[] = $child;
