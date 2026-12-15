@@ -2331,6 +2331,7 @@ check(
         "src/DayEnd.php:7 {$artificialDayEndCode}: {$artificialDayEndMessage}",
         "src/DayEnd.php:8 {$artificialDayEndCode}: {$artificialDayEndMessage}",
         "src/DayEnd.php:9 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:10 {$artificialDayEndCode}: {$artificialDayEndMessage}",
     ],
     lint($artificialDayEnd, $artificialDayEndCode, [
         'src/DayEnd.php' => <<<'PHP'
@@ -2343,6 +2344,7 @@ check(
             new \DateTime('2026-12-15 23:59:59');
             new DateTimeImmutable(datetime: '2026-12-15 23:59:59.000000');
             new DateTimeImmutable('2026-12-15T23:59:59');
+            new DateTimeImmutable(timezone: null, datetime: '2026-12-15 23:59:59');
             PHP,
     ]),
 );
@@ -2356,6 +2358,7 @@ check('artificial-day-end: ordinary clock times, display strings and out-of-scop
             $date->setTime(23, 59);
             $date->setTime(23, 59, 0);
             $date->setTime(23, 59, 59, 654321);
+            $date->setTime(023, 59, 59);
             $date->setTime(0, 0);
             $label = '23:59:59';
             new DateTimeImmutable('2026-12-15 23:59:58');

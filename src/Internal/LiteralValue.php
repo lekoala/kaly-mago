@@ -67,6 +67,9 @@ final class LiteralValue
         if (!preg_match('/^\d+$/', $text)) {
             return null;
         }
+        if (strlen($text) > 1 && $text[0] === '0') {
+            return null;
+        }
 
         return (int) $text;
     }

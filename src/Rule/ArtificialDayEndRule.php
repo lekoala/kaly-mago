@@ -152,6 +152,7 @@ final class ArtificialDayEndRule implements Rule
             if ($name !== null && strtolower(trim($file->getText($name))) === 'datetime') {
                 return $parts[1] ?? null;
             }
+            continue;
         }
 
         return null;
