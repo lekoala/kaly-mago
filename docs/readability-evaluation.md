@@ -105,6 +105,15 @@ without overlap because it is outside the first and inside the second. These
 behavioral examples explain the diagnostics; no temporal runtime library was
 introduced to execute them.
 
+A separate probe confirmed that local midnight does not always exist. In
+`America/Sao_Paulo`, constructing `2018-11-04` locally produces
+`2018-11-04 01:00:00 -02`; adding one calendar day produces
+`2018-11-05 01:00:00 -02`, while independently constructing `2018-11-05`
+locally produces `2018-11-05 00:00:00 -02`. Civil-day boundaries therefore need
+independently constructed civil dates rather than arithmetic from a possibly
+normalized start instant. This is documentation guidance, not an additional
+lint rule.
+
 ### Real-code evaluation
 
 The final temporal rules were run independently against the `src` trees of
@@ -137,20 +146,70 @@ repositories. Consumer evaluation should classify any finding as confirmed
 defect, useful review signal, intentional behavior, false positive or
 unconfirmed before changing code.
 
+### Anonymized consumer evaluation
+
+The merged temporal diagnostics were evaluated against a real application
+containing 4,524 PHP files with Mago 1.66.3. All eight findings were in
+production source code; application names, paths and implementation details are
+intentionally omitted:
+
+| Diagnostic | Findings |
+|---|---:|
+| `kaly/civil-day-duration-comparison` | 6 |
+| `kaly/artificial-day-end` | 1 |
+| `kaly/ambiguous-midnight-boundary` | 1 |
+| Total | 8 |
+
+The findings need distinct review classifications rather than one success/failure
+verdict:
+
+- **Confirmed functional defects:** two civil-duration findings identified the
+  same defect in separate endpoints. A maximum range of 45 civil days was
+  implemented as 1080 elapsed hours, so a range crossing the spring clock
+  transition was accepted while an equivalent range crossing the autumn
+  transition was rejected. The appropriate correction uses calendar-relative
+  arithmetic on civil dates.
+- **Contract questions:** three other civil-duration findings concern API
+  contracts whose inputs are instants rather than civil dates. The findings are
+  useful because the contract should state whether the limit is elapsed time or
+  calendar-relative.
+- **Intentional behavior:** one civil-duration finding appears to be an
+  intentional elapsed-duration contract. Leaving it unchanged is a valid
+  outcome.
+- **Precision-dependent behavior:** the artificial-day-end finding was a real
+  civil-date database filter using `setTime(23, 59, 59, 999_999)` and an
+  inclusive upper bound. No functional defect was demonstrated because storage
+  precision matches the artificial boundary, but using the start of the
+  following local day as an exclusive boundary would remove that precision
+  assumption.
+- **Local reproduction outside the declared domain precision:** the midnight
+  finding matched the motivating direct ternary exactly. An isolated overlap
+  calculation showed that `00:00:30` could be interpreted as extending to the
+  end of the day, but the application reservation model uses minute-level
+  precision, so this defect is not expected through valid reservation inputs.
+  It is a useful review signal, not a confirmed production bug.
+
+This consumer evidence supports retaining all three diagnostics without
+broadening their heuristics. They remain advisory, disabled by default and
+fixer-free.
+
 ### Coverage limits and recommendation
 
-Keep all three rules experimental and opt-in, with different expectations:
+Consumer evidence supports retaining all three rules as experimental and
+opt-in diagnostics, with different expectations:
 
-- `CivilDayDurationComparisonRule` is the most promising application-level
-  signal because its motivating defect is concrete and its syntax is narrow.
+- `CivilDayDurationComparisonRule` is a confirmed application-level signal:
+  its narrow syntax found a real civil-day/elapsed-hour defect and several
+  contracts that merit clarification.
 - `ArtificialDayEndRule` is worth keeping after fraction narrowing, but
   receiver types, variables, constants and temporal uses of `86400 - 1` remain
-  outside scope.
-- `AmbiguousMidnightBoundaryRule` detects only direct ternary and `match`
-  rewrites. Its intermediate-variable form is a deliberate false negative;
-  do not broaden it without native data-flow facts or a clearly bounded local
-  analysis. If consumers only need the intermediate form, removing this rule
-  is preferable to guessing.
+  outside scope. Findings may be precision assumptions rather than functional
+  defects.
+- `AmbiguousMidnightBoundaryRule` detected the real direct-ternary pattern
+  that motivated it. Its intermediate-variable form is a deliberate false
+  negative; do not broaden it without native data-flow facts or a clearly
+  bounded local analysis. Interpret findings against the declared domain
+  precision before treating them as defects.
 
 ## Integration lessons
 
