@@ -103,7 +103,7 @@ lint:
 
 readability:
 	$(PHP) $(MAGO) --config mago-readability.toml lint \
-		--only no-assign-in-condition,no-nested-ternary,no-multi-assignments,excessive-nesting,prefer-early-return,cyclomatic-complexity,excessive-parameter-list,halstead,kaly/complex-condition,kaly/hidden-mutation \
+		--only no-assign-in-condition,no-nested-ternary,no-multi-assignments,excessive-nesting,prefer-early-return,cyclomatic-complexity,excessive-parameter-list,halstead,kaly/complex-condition,kaly/hidden-mutation,kaly/civil-day-duration-comparison,kaly/artificial-day-end,kaly/ambiguous-midnight-boundary \
 		--minimum-fail-level error \
 		--minimum-report-level help \
 		--reporting-format short \

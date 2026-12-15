@@ -2266,6 +2266,224 @@ check(
     ),
 );
 
+$civilDay = 'new Kaly\\Mago\\Rule\\CivilDayDurationComparisonRule()';
+$civilDayCode = 'kaly/civil-day-duration-comparison';
+$civilDayMessage = 'This comparison measures elapsed seconds against a day-based limit. Check whether the contract counts civil days or elapsed time.';
+
+check(
+    'civil-day-duration-comparison: timestamp differences compared with day-sized limits are reported',
+    [
+        "src/Durations.php:2 {$civilDayCode}: {$civilDayMessage}",
+        "src/Durations.php:3 {$civilDayCode}: {$civilDayMessage}",
+        "src/Durations.php:4 {$civilDayCode}: {$civilDayMessage}",
+        "src/Durations.php:5 {$civilDayCode}: {$civilDayMessage}",
+        "src/Durations.php:6 {$civilDayCode}: {$civilDayMessage}",
+        "src/Durations.php:7 {$civilDayCode}: {$civilDayMessage}",
+    ],
+    lint($civilDay, $civilDayCode, [
+        'src/Durations.php' => <<<'PHP'
+            <?php
+            if ($end->getTimestamp() - $start->getTimestamp() > 45 * 86_400) {}
+            if (($end->getTimestamp() - $start->getTimestamp()) >= $days * 86400) {}
+            if ($maximumDays * 86400 < $end->getTimestamp() - $start->getTimestamp()) {}
+            if (86400 * $maximumDays <= ($end->getTimestamp() - $start->getTimestamp())) {}
+            if (($end?->getTimestamp() - $start?->getTimestamp()) !== 86400) {}
+            if ($end->getTimestamp() - $start->getTimestamp() > $weeks * 86400 * 7) {}
+            PHP,
+    ]),
+);
+
+check('civil-day-duration-comparison: ordinary elapsed-time operations and unrelated arithmetic pass', [], lint($civilDay, $civilDayCode, [
+    'src/Elapsed.php' => <<<'PHP'
+        <?php
+        $ttlInSeconds = 86400;
+        $expiresAt = $createdAt->getTimestamp() + $ttlInSeconds;
+        if ($now > $deadline) {}
+        if ($end->getTimestamp() - $start->getTimestamp() > $timeoutInSeconds) {}
+        if ($end->getTimestamp() + 86400 > $start->getTimestamp()) {}
+        if ($end->getTimestamp() - $start->getTimestamp() > 24 * 3600) {}
+        PHP,
+]));
+
+check(
+    'civil-day-duration-comparison: registration alone does not activate the advisory rule',
+    [],
+    lint(
+        $civilDay,
+        $civilDayCode,
+        [
+            'src/Inactive.php' => "<?php\nif (\$end->getTimestamp() - \$start->getTimestamp() > 86400) {}\n",
+        ],
+        useOnly: false,
+    ),
+);
+
+$artificialDayEnd = 'new Kaly\\Mago\\Rule\\ArtificialDayEndRule()';
+$artificialDayEndCode = 'kaly/artificial-day-end';
+$artificialDayEndMessage = 'This expression constructs an artificial end-of-day timestamp. Check whether an exclusive boundary at the following local midnight would better express the intended range.';
+
+check(
+    'artificial-day-end: precision-dependent end-of-day construction is reported',
+    [
+        "src/DayEnd.php:2 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:3 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:4 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:5 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:6 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:7 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:8 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:9 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:10 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:11 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+    ],
+    lint($artificialDayEnd, $artificialDayEndCode, [
+        'src/DayEnd.php' => <<<'PHP'
+            <?php
+            $date->setTime(23, 59, 59);
+            $date?->setTime(23, 59, 59, 0);
+            $date->setTime(hour: 23, minute: 59, second: 59, microsecond: 999_999);
+            new DateTimeImmutable($day . ' 23:59:59');
+            new DateTimeImmutable('2026-12-15 23:59:59.999999');
+            new \DateTime('2026-12-15 23:59:59');
+            new DateTimeImmutable(datetime: '2026-12-15 23:59:59.000000');
+            new DateTimeImmutable('2026-12-15T23:59:59');
+            new DateTimeImmutable(timezone: null, datetime: '2026-12-15 23:59:59');
+            new DateTimeImmutable($day . ' 23:59:59' . '.000000');
+            PHP,
+    ]),
+);
+
+check('artificial-day-end: ordinary clock times, display strings and out-of-scope arithmetic pass', [], lint(
+    $artificialDayEnd,
+    $artificialDayEndCode,
+    [
+        'src/OrdinaryTimes.php' => <<<'PHP'
+            <?php
+            $date->setTime(23, 59);
+            $date->setTime(23, 59, 0);
+            $date->setTime(23, 59, 59, 654321);
+            $date->setTime(023, 59, 59);
+            $date->setTime(0, 0);
+            $label = '23:59:59';
+            new DateTimeImmutable('2026-12-15 23:59:58');
+            new DateTimeImmutable('2026-12-15 23:59:59.654321');
+            new DateTimeImmutable($value);
+            new DateTimeImmutable($day . ' 23:59:59' . '.654321');
+            new DateTimeImmutable($prefix . '23:59:59');
+            new DateTimeImmutable(['end' => '23:59:59']);
+            new DateTimeImmutable($formatter->wrap('23:59:59'));
+            $endOfDay = 86400 - 1;
+            $dayLength - 1;
+            PHP,
+    ],
+));
+
+check(
+    'artificial-day-end: registration alone does not activate the advisory rule',
+    [],
+    lint(
+        $artificialDayEnd,
+        $artificialDayEndCode,
+        [
+            'src/Inactive.php' => "<?php\n\$date->setTime(23, 59, 59);\n",
+        ],
+        useOnly: false,
+    ),
+);
+
+$ambiguousMidnight = 'new Kaly\\Mago\\Rule\\AmbiguousMidnightBoundaryRule()';
+$ambiguousMidnightCode = 'kaly/ambiguous-midnight-boundary';
+$ambiguousMidnightMessage = 'A minute-precision midnight value is being reinterpreted as an end-of-day boundary. Verify the actual date and midnight instant before discarding temporal precision.';
+
+check(
+    'ambiguous-midnight-boundary: direct ternary and match rewrites are reported',
+    [
+        "src/GroupedMatch.php:2 {$ambiguousMidnightCode}: {$ambiguousMidnightMessage}",
+        "src/InvertedTernary.php:2 {$ambiguousMidnightCode}: {$ambiguousMidnightMessage}",
+        "src/Match.php:2 {$ambiguousMidnightCode}: {$ambiguousMidnightMessage}",
+        "src/ReversedTernary.php:2 {$ambiguousMidnightCode}: {$ambiguousMidnightMessage}",
+        "src/Ternary.php:2 {$ambiguousMidnightCode}: {$ambiguousMidnightMessage}",
+    ],
+    lint($ambiguousMidnight, $ambiguousMidnightCode, [
+        'src/Ternary.php' => <<<'PHP'
+            <?php
+            $endTime = $end->format('H:i') === '00:00'
+                ? '24:00'
+                : $end->format('H:i');
+            PHP,
+        'src/ReversedTernary.php' => <<<'PHP'
+            <?php
+            $endTime = '00:00' === $end->format('H:i') ? '24:00' : $end->format('H:i');
+            PHP,
+        'src/InvertedTernary.php' => <<<'PHP'
+            <?php
+            $endTime = $end->format('H:i') !== '00:00' ? $end->format('H:i') : '24:00';
+            PHP,
+        'src/GroupedMatch.php' => <<<'PHP'
+            <?php
+            $endTime = match ($end->format('H:i')) {
+                '00:00', '12:00' => '24:00',
+                default => $end->format('H:i'),
+            };
+            PHP,
+        'src/Match.php' => <<<'PHP'
+            <?php
+            $endTime = match ($end->format('H:i')) {
+                '00:00' => '24:00',
+                default => $end->format('H:i'),
+            };
+            PHP,
+    ]),
+);
+
+check('ambiguous-midnight-boundary: ordinary formatting and non-midnight rewrites pass', [], lint(
+    $ambiguousMidnight,
+    $ambiguousMidnightCode,
+    [
+        'src/Ordinary.php' => <<<'PHP'
+            <?php
+            $clock = $end->format('H:i');
+            $endTime = $end->format('H:i') === '00:00' ? '00:00' : $end->format('H:i');
+            $wrongPolarity = $end->format('H:i') === '00:00' ? $end->format('H:i') : '24:00';
+            $wrongInequality = $end->format('H:i') !== '00:00' ? '24:00' : $end->format('H:i');
+            $endTime = $end->format('H:i:s') === '00:00:00' ? '24:00' : $end->format('H:i:s');
+            $label = $flag ? '24:00' : '00:00';
+            $endTime = match ($end->format('H:i')) {
+                '00:00' => '00:00',
+                '01:00', '12:00' => '24:00',
+                default => $end->format('H:i'),
+            };
+            PHP,
+    ],
+));
+
+check('ambiguous-midnight-boundary: intermediate-variable rewrites are a documented false negative', [], lint(
+    $ambiguousMidnight,
+    $ambiguousMidnightCode,
+    [
+        'src/Intermediate.php' => <<<'PHP'
+            <?php
+            $endTime = $end->format('H:i');
+            if ($endTime === '00:00') {
+                $endTime = '24:00';
+            }
+            PHP,
+    ],
+));
+
+check(
+    'ambiguous-midnight-boundary: registration alone does not activate the advisory rule',
+    [],
+    lint(
+        $ambiguousMidnight,
+        $ambiguousMidnightCode,
+        [
+            'src/Inactive.php' => "<?php\n\$endTime = \$end->format('H:i') === '00:00' ? '24:00' : \$end->format('H:i');\n",
+        ],
+        useOnly: false,
+    ),
+);
+
 expectFailure('rule harness: a broken extension is an error, not an empty pass', static function (): void {
     lint(
         'new Kaly\\Mago\\Rule\\NoExitRule()',
