@@ -2398,6 +2398,7 @@ $ambiguousMidnightMessage = 'A minute-precision midnight value is being reinterp
 check(
     'ambiguous-midnight-boundary: direct ternary and match rewrites are reported',
     [
+        "src/GroupedMatch.php:2 {$ambiguousMidnightCode}: {$ambiguousMidnightMessage}",
         "src/InvertedTernary.php:2 {$ambiguousMidnightCode}: {$ambiguousMidnightMessage}",
         "src/Match.php:2 {$ambiguousMidnightCode}: {$ambiguousMidnightMessage}",
         "src/ReversedTernary.php:2 {$ambiguousMidnightCode}: {$ambiguousMidnightMessage}",
@@ -2418,6 +2419,13 @@ check(
             <?php
             $endTime = $end->format('H:i') !== '00:00' ? $end->format('H:i') : '24:00';
             PHP,
+        'src/GroupedMatch.php' => <<<'PHP'
+            <?php
+            $endTime = match ($end->format('H:i')) {
+                '00:00', '12:00' => '24:00',
+                default => $end->format('H:i'),
+            };
+            PHP,
         'src/Match.php' => <<<'PHP'
             <?php
             $endTime = match ($end->format('H:i')) {
@@ -2436,10 +2444,13 @@ check('ambiguous-midnight-boundary: ordinary formatting and non-midnight rewrite
             <?php
             $clock = $end->format('H:i');
             $endTime = $end->format('H:i') === '00:00' ? '00:00' : $end->format('H:i');
+            $wrongPolarity = $end->format('H:i') === '00:00' ? $end->format('H:i') : '24:00';
+            $wrongInequality = $end->format('H:i') !== '00:00' ? '24:00' : $end->format('H:i');
             $endTime = $end->format('H:i:s') === '00:00:00' ? '24:00' : $end->format('H:i:s');
             $label = $flag ? '24:00' : '00:00';
             $endTime = match ($end->format('H:i')) {
                 '00:00' => '00:00',
+                '01:00', '12:00' => '24:00',
                 default => $end->format('H:i'),
             };
             PHP,
@@ -2459,6 +2470,19 @@ check('ambiguous-midnight-boundary: intermediate-variable rewrites are a documen
             PHP,
     ],
 ));
+
+check(
+    'ambiguous-midnight-boundary: registration alone does not activate the advisory rule',
+    [],
+    lint(
+        $ambiguousMidnight,
+        $ambiguousMidnightCode,
+        [
+            'src/Inactive.php' => "<?php\n\$endTime = \$end->format('H:i') === '00:00' ? '24:00' : \$end->format('H:i');\n",
+        ],
+        useOnly: false,
+    ),
+);
 
 expectFailure('rule harness: a broken extension is an error, not an empty pass', static function (): void {
     lint(

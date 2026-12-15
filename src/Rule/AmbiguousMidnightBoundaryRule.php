@@ -21,6 +21,7 @@ use Mago\Sdk\Syntax\SourceFile;
  * scope; proving an intermediate-variable rewrite would require data flow.
  *
  * @mago-expect lint:cyclomatic-complexity — the ternary, match and comparison grammar branches stay explicit.
+ * @mago-expect lint:kan-defect — the score follows those syntax-node classification branches, not a business workflow.
  */
 final class AmbiguousMidnightBoundaryRule implements Rule
 {
@@ -64,14 +65,16 @@ final class AmbiguousMidnightBoundaryRule implements Rule
         if ($condition === null || $firstOutcome === null || $secondOutcome === null) {
             return false;
         }
-        if (!$this->isMidnightComparison($file, $condition)) {
+        $equality = $this->midnightComparisonPolarity($file, $condition);
+        if ($equality === null) {
             return false;
         }
 
-        return (
-            $this->isMinuteFormat($file, $firstOutcome) && $this->isLiteral($file, $secondOutcome, '24:00')
-            || $this->isLiteral($file, $firstOutcome, '24:00') && $this->isMinuteFormat($file, $secondOutcome)
-        );
+        if ($equality) {
+            return $this->isLiteral($file, $firstOutcome, '24:00') && $this->isMinuteFormat($file, $secondOutcome);
+        }
+
+        return $this->isMinuteFormat($file, $firstOutcome) && $this->isLiteral($file, $secondOutcome, '24:00');
     }
 
     private function isMidnightMatch(SourceFile $file, Node $node): bool
@@ -92,26 +95,27 @@ final class AmbiguousMidnightBoundaryRule implements Rule
             }
 
             $parts = $file->getChildren($arm);
-            $pattern = $parts[0] ?? null;
-            $result = $parts[1] ?? null;
-            if (
-                $pattern !== null
-                && $result !== null
-                && $this->isLiteral($file, $pattern, '00:00')
-                && $this->isLiteral($file, $result, '24:00')
-            ) {
-                return true;
+            $result = end($parts);
+            if (!$result instanceof Node || !$this->isLiteral($file, $result, '24:00')) {
+                continue;
+            }
+
+            array_pop($parts);
+            foreach ($parts as $pattern) {
+                if ($this->isLiteral($file, $pattern, '00:00')) {
+                    return true;
+                }
             }
         }
 
         return false;
     }
 
-    private function isMidnightComparison(SourceFile $file, Node $node): bool
+    private function midnightComparisonPolarity(SourceFile $file, Node $node): ?bool
     {
         $node = LiteralValue::unwrap($file, $node);
         if ($node->kind !== NodeKind::Binary) {
-            return false;
+            return null;
         }
 
         $children = $file->getChildren($node);
@@ -119,16 +123,22 @@ final class AmbiguousMidnightBoundaryRule implements Rule
         $operator = $children[1] ?? null;
         $right = $children[2] ?? null;
         if ($left === null || $operator === null || $right === null) {
-            return false;
-        }
-        if (!in_array(strtolower(trim($file->getText($operator))), ['==', '===', '!=', '!==', '<>'], true)) {
-            return false;
+            return null;
         }
 
-        return (
+        $operator = strtolower(trim($file->getText($operator)));
+        if (!in_array($operator, ['==', '===', '!=', '!==', '<>'], true)) {
+            return null;
+        }
+
+        $comparesMidnight =
             $this->isMinuteFormat($file, $left) && $this->isLiteral($file, $right, '00:00')
-            || $this->isLiteral($file, $left, '00:00') && $this->isMinuteFormat($file, $right)
-        );
+            || $this->isLiteral($file, $left, '00:00') && $this->isMinuteFormat($file, $right);
+        if (!$comparesMidnight) {
+            return null;
+        }
+
+        return in_array($operator, ['==', '==='], true);
     }
 
     private function isMinuteFormat(SourceFile $file, Node $node): bool
