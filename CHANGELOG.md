@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Opt-in `NoImplicitSqlClockReadRule` analyzer plugin reporting
+  `kaly/no-implicit-sql-clock-read` when statically visible SQL passed to
+  configured execution methods reads the database clock.
+- SQL clock scanning for PostgreSQL/ANSI, MySQL, SQLite and Doctrine DQL
+  dialect presets, including quoted-cast special inputs, PostgreSQL catalog
+  qualification and nested comments, backtick identifiers, SQLite argument-less
+  clock functions and configurable column-default exemptions.
+- Static SQL extraction for literals, heredoc/nowdoc, statically visible
+  interpolation and concatenation prefixes, statically evaluable
+  `sprintf`/`implode` calls and class constants or local variables exposed as
+  literals by Mago's native type inference, with documented false negatives.
+- Semantic `kaly/invalid-sql-clock-sink` validation for explicitly configured
+  sink classes, methods and argument indexes, both standalone and composed with
+  architectural analysis.
+- SQL clock activation, dialect, coverage and adoption documentation in
+  `docs/sql-clock.md`.
 - Opt-in `DisallowedPropertyNamesRule` for consumer-owned property declaration
   naming policies, with exact case-sensitive property matching, per-name
   explanations, source boundaries and declaring class-like exceptions. Registering

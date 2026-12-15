@@ -16,6 +16,7 @@
     },
     "suggest": {
         "lekoala/kaly-di": "Analyzes explicit kaly-di bindings through the built-in DiPlugin.",
+        "lekoala/kaly-db": "Provides Database SQL methods targetable by the SQL clock analyzer preset.",
         "lekoala/kaly-tpl": "Provides the Html/HtmlView vocabulary checked by TplEscapedOutputRule."
     },
     "autoload": {
