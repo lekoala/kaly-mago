@@ -314,6 +314,8 @@ $files = [
                 $db->executeQuery(sprintf("select '%s'", 'now()'));
                 $db->executeQuery(implode('', ["select '", 'now()', "'"]));
                 $db->executeQuery(implode('', ['now()' => 'select 1']));
+                $db->executeQuery(implode('', ['same' => 'select now()', 'same' => 'select 1']));
+                $db->executeQuery(implode('', ['select now()', 0 => 'select 1']));
                 $db->executeQuery("select '" . $parameterSql . "now()' ");
                 $db->executeQuery("select '{$parameterSql}now()' ");
                 $db->executeQuery('select current_' . $parameterSql . 'date');

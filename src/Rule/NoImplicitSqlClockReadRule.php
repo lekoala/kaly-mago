@@ -539,17 +539,34 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         }
 
         $values = [];
+        $keyed = null;
+        $keys = [];
         foreach ($source->getChildren($array) as $element) {
             if ($element->kind === NodeKind::ArrayElement) {
                 $element = $source->getChildren($element)[0] ?? $element;
             }
 
             $elementChildren = $source->getChildren($element);
-            $valueNode = match ($element->kind) {
-                NodeKind::ValueArrayElement => $elementChildren[0] ?? null,
-                NodeKind::KeyValueArrayElement => $elementChildren[1] ?? null,
-                default => null,
-            };
+            $valueNode = null;
+            if ($element->kind === NodeKind::ValueArrayElement) {
+                if ($keyed === true) {
+                    return null;
+                }
+                $keyed = false;
+                $valueNode = $elementChildren[0] ?? null;
+            } elseif ($element->kind === NodeKind::KeyValueArrayElement) {
+                if ($keyed === false) {
+                    return null;
+                }
+                $keyed = true;
+                $keyNode = $elementChildren[0] ?? null;
+                $key = $keyNode === null ? null : self::staticArrayKey($source, $keyNode);
+                if ($key === null || array_key_exists($key, $keys)) {
+                    return null;
+                }
+                $keys[$key] = true;
+                $valueNode = $elementChildren[1] ?? null;
+            }
             if ($valueNode === null) {
                 return null;
             }
@@ -562,6 +579,32 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         }
 
         return $values;
+    }
+
+    private static function staticArrayKey(SourceFile $source, Node $node): string|int|null
+    {
+        $node = self::unwrap($source, $node);
+        if ($node->kind === NodeKind::Literal) {
+            $node = $source->getChildren($node)[0] ?? $node;
+        }
+
+        if ($node->kind === NodeKind::LiteralString) {
+            $literal = $source->getLiteralString($node);
+            if ($literal === null) {
+                $text = $source->getText($node);
+                $literal = strlen($text) >= 2 ? substr($text, 1, -1) : $text;
+            }
+
+            return preg_match('/^[+-]?\d+$/', $literal) === 1 ? null : $literal;
+        }
+
+        if ($node->kind === NodeKind::LiteralInteger) {
+            $text = str_replace('_', '', trim($source->getText($node)));
+
+            return preg_match('/^\d+$/', $text) === 1 ? (int) $text : null;
+        }
+
+        return null;
     }
 
     /** @param array{pieces: list<array{text: string, node: Node, joinPrevious: bool}>, startsStatic: bool, endsStatic: bool} $extraction */
