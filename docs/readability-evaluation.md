@@ -122,8 +122,12 @@ The wider pass initially reported `kaly/tests/DatesTest.php`: a constructor
 contains `23:59:59.654321` as an arbitrary same-day time used to verify date
 comparison. That is not an artificial end-of-day maximum. Constructor and
 `setTime` detection were narrowed so arbitrary fractional seconds are ignored;
-only no fraction, zero padding or nines padding remains in scope. The final
-wide pass produced no findings.
+only no fraction, zero padding or nines padding remains in scope. Constructor
+matching was later narrowed again to direct literals and simple concatenation
+suffixes: strings in arrays, nested calls or other unrelated argument structure
+are insufficient evidence, and a later fractional concatenation segment
+overrides an earlier `23:59:59` fragment. The final wide pass produced no
+findings.
 
 Zero findings do not make the diagnostics useless: these libraries mostly
 provide infrastructure rather than application deadline and scheduling policy.

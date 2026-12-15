@@ -550,10 +550,12 @@ new DateTimeImmutable('2026-12-15 23:59:59.999999');
 `setTime` requires literal hour/minute/second values and supports positional or
 named arguments. The microsecond argument is in scope only when absent, zero or
 `999999`. DateTime constructor detection uses resolved `DateTime` or
-`DateTimeImmutable` names and string endings with no fraction, zero padding or
-nines padding. Arbitrary fractions such as `.654321`, ordinary `23:59` and
-display-only strings are not the target. Variables, constants and temporal uses
-of `86400 - 1` remain unsupported because the lint snapshot cannot establish
+`DateTimeImmutable` names and direct literal or simple concatenation suffixes
+with no fraction, zero padding or nines padding. Arbitrary fractions such as
+`.654321`, ordinary `23:59` and display-only strings are not the target.
+Strings hidden in arrays, nested calls or other unrelated argument structure
+are insufficient evidence. Variables, constants and temporal uses of
+`86400 - 1` remain unsupported because the lint snapshot cannot establish
 the boundary context reliably.
 
 ```php
@@ -572,9 +574,11 @@ $endTime = $end->format('H:i') === '00:00'
     : $end->format('H:i');
 ```
 
-The intermediate-variable form is a deliberate false negative because reliable
-detection would require data-flow analysis. Display-only conversion of an
-already established next-day midnight can be legitimate; the diagnostic asks
+Ternary polarity must select `24:00` for midnight, and grouped `match`
+patterns are supported when `00:00` maps to `24:00`. The intermediate-variable
+form is a deliberate false negative because reliable detection would require
+data-flow analysis. Display-only conversion of an already established next-day
+midnight can be legitimate; the diagnostic asks
 for review rather than claiming a defect.
 
 ```php

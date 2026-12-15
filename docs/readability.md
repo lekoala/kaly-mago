@@ -366,8 +366,10 @@ new DateTimeImmutable('2026-12-15 23:59:59.999999');
 arguments are supported. A microsecond argument is in scope only when absent,
 zero or `999999`: arbitrary fractions such as `.654321` are ordinary times,
 not necessarily artificial end-of-day maxima. Constructor detection is limited
-to resolved `DateTime`/`DateTimeImmutable` names whose datetime argument ends
-at `23:59:59` with no fraction, zero padding or nines padding.
+to resolved `DateTime`/`DateTimeImmutable` names whose datetime argument is a
+direct literal or simple concatenation suffix ending at `23:59:59` with no
+fraction, zero padding or nines padding. Strings hidden in arrays, nested calls
+or other unrelated argument structure are insufficient evidence.
 
 A scheduled event at exactly `23:59:59` and a display-only string can be
 legitimate. Ordinary `23:59` remains unreported. The rule intentionally does
@@ -391,7 +393,10 @@ $endTime = match ($end->format('H:i')) {
 };
 ```
 
-Only direct ternary and `match` relationships are detected. The common
+Only direct ternary and `match` relationships are detected. Ternary comparison
+polarity must select `24:00` for midnight: equality maps it to the true branch
+and inequality to the false branch. Grouped match patterns are supported when
+`00:00` is one of the values mapping to `24:00`. The common
 intermediate-variable form is a deliberate false negative because reliable
 detection would require local data-flow analysis:
 
