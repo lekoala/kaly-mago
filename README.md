@@ -201,13 +201,14 @@ into the single `kaly` plugin identifier required by the analyzer SDK.
 applications that inject their clock. It reports `kaly/no-implicit-sql-clock-read`
 when SQL passed to a configured database execution method reads the database
 clock through tokens such as `now()`, `CURRENT_DATE` or `clock_timestamp()`.
-The analyzer understands literals, heredoc/nowdoc, interpolated literal parts,
-concatenation, literal `sprintf()`/`implode()` pieces, class constants and
-single-assigned local SQL variables; dynamic query construction remains a
-documented false negative. Column defaults such as `DEFAULT CURRENT_TIMESTAMP`
-are accepted by default. Sinks, source roots, exemptions and SQL dialects are
-configurable, with presets for Doctrine DBAL-style connections, kaly-db and
-opt-in Doctrine DQL. See [docs/sql-clock.md](docs/sql-clock.md).
+The analyzer understands literals, heredoc/nowdoc, statically visible
+interpolation/concatenation prefixes, statically evaluable
+`sprintf()`/`implode()` calls, and constants or local SQL variables exposed as
+literals by Mago; dynamic query construction remains a documented false
+negative. Column defaults such as `DEFAULT CURRENT_TIMESTAMP` are reported by
+default. Sinks, source roots, exemptions and SQL dialects are configurable,
+with presets for Doctrine DBAL-style connections, kaly-db and opt-in Doctrine
+DQL. See [docs/sql-clock.md](docs/sql-clock.md).
 
 ## Native Mago
 

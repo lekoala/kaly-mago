@@ -82,7 +82,9 @@ are also recognized as a fallback for incomplete third-party metadata.
 lexical rather than a SQL parser. It skips single-quoted text, quoted
 identifiers, placeholders, line/block comments and PostgreSQL dollar-quoted
 strings before matching identifiers case-insensitively. Qualified names such as
-`t.now()` and suffixes such as `now_column` are not clock reads.
+`t.now()` and suffixes such as `now_column` are not clock reads. PostgreSQL's
+explicit `pg_catalog.now()` qualification is still recognized as the same
+catalog function.
 
 | PostgreSQL / ANSI token | Meaning |
 |---|---|
@@ -109,9 +111,9 @@ Additional presets are available and the token lists are configurable:
 - `SqlClockDialect::mysql()` — `NOW()`, `SYSDATE()`, `CURDATE()`,
   `CURTIME()`, `UTC_TIMESTAMP()`, `UTC_DATE()`, argument-less
   `UNIX_TIMESTAMP()` and `CURRENT_*` keywords;
-- `SqlClockDialect::sqlite()` — `CURRENT_*` keywords and
-  `date`/`time`/`datetime`/`julianday`/`strftime`/`unixepoch` calls using a
-  literal `'now'` input;
+- `SqlClockDialect::sqlite()` — `CURRENT_*` keywords, argument-less
+  `date`/`time`/`datetime`/`julianday`/`unixepoch` calls, the same functions
+  with a literal `'now'` input, and `strftime()` with a literal `'now'` input;
 - `SqlClockDialect::doctrineDql()` — `CURRENT_DATE()`,
   `CURRENT_TIME()` and `CURRENT_TIMESTAMP()`.
 
@@ -121,36 +123,42 @@ The analyzer only inspects SQL it can see at the execution sink. Supported
 shapes are:
 
 - string literals, heredoc and nowdoc;
-- the literal parts of interpolated strings;
-- concatenation operands, with statically contiguous pieces scanned as one SQL
-  string so quoting context is preserved;
-- literal arguments of `sprintf()`, `implode()` and `join()`;
-- class constants whose literal type is exposed by Mago, with a same-class
-  source fallback;
-- a local variable assigned exactly once earlier in the same function body,
-  from one of the shapes above.
+- interpolated strings and concatenation operands only from the statically
+  visible start of the expression; contiguous pieces are scanned as one SQL
+  string so quoting context is preserved, while fragments after a dynamic
+  boundary are not interpreted;
+- `sprintf()`, `implode()` and `join()` only when the format or separator and
+  every substituted piece are statically known strings; the result is scanned
+  as one SQL string so SQL quoting context is preserved;
+- class constants and local variables whose literal value is exposed by
+  Mago's native type inference at the execution call.
 
 SQL construction is not followed transitively. Parameters, properties, method
-returns, helper calls, unpacking, unknown receiver types, variables assigned
-more than once and assignments split across branches are documented false
+returns, helper calls, unpacking, unknown receiver types, variables without
+a native literal type at the call, assignments split across branches,
+partially dynamic `sprintf()` or `implode()` calls, interpolation or
+concatenation fragments after a dynamic boundary, `static::` constant
+references and constants without a native literal type are documented false
 negatives. Dynamic method calls such as `$db->{$method}(...)` are also outside
 the guarantee. This keeps the extension aligned with Mago's native receiver
 resolution instead of reconstructing PHP semantics.
 
 ## Column defaults
 
-With `allowColumnDefaults: true` (the default), a clock token directly preceded
-by `DEFAULT` is not reported:
+With `allowColumnDefaults: false` (the default), a clock token directly
+preceded by `DEFAULT` is reported like any other database clock read:
 
 ```sql
 created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 ```
 
-That exception exists because a column default can be a persistence decision.
-Set `allowColumnDefaults: false` when even that hidden clock read should be
-reported. Migration methods are not included in the built-in sink presets; add
-them explicitly only when the project wants migration SQL analyzed by the same
-policy.
+A column default can be a deliberate persistence decision, but it still
+delegates part of the application's time model to the database. Set
+`allowColumnDefaults: true` only when the project explicitly accepts that hidden
+clock authority, or exempt migration directories when they are intentionally
+outside the runtime SQL policy. Migration methods are not included in the
+built-in sink presets; add them explicitly only when the project wants migration
+SQL analyzed by the same policy.
 
 ## Configuration validation and exceptions
 

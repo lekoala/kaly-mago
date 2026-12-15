@@ -12,6 +12,7 @@ namespace Kaly\Mago\Rule;
  * avoid matching clock-looking text inside those constructs.
  *
  * @mago-expect lint:too-many-methods — token scanning keeps each SQL lexical form separate.
+ * @mago-expect lint:excessive-parameter-list — dialect vocabulary and lexical behavior are independent consumer-facing settings.
  * @mago-expect lint:cyclomatic-complexity — SQL lexing has one branch per token and quoting form.
  * @mago-expect lint:kan-defect — the score follows those lexer forms, not a business workflow.
  */
@@ -41,6 +42,10 @@ final class SqlClockDialect
         array $emptyArgumentClockFunctions = [],
         array $nowInputFunctions = [],
         private readonly bool $specialDateTimeInputs = false,
+        private readonly bool $nestedBlockComments = false,
+        private readonly bool $backtickIdentifiers = false,
+        private readonly bool $backslashStringEscapes = false,
+        private readonly bool $pgCatalogQualification = false,
     ) {
         $this->clockFunctions = self::names($clockFunctions);
         $this->clockKeywords = self::names($clockKeywords);
@@ -54,6 +59,8 @@ final class SqlClockDialect
             clockFunctions: ['now', 'transaction_timestamp', 'statement_timestamp', 'clock_timestamp', 'timeofday'],
             clockKeywords: ['current_timestamp', 'current_date', 'current_time', 'localtime', 'localtimestamp'],
             specialDateTimeInputs: true,
+            nestedBlockComments: true,
+            pgCatalogQualification: true,
         );
     }
 
@@ -63,19 +70,19 @@ final class SqlClockDialect
             clockFunctions: ['now', 'sysdate', 'curdate', 'curtime', 'utc_timestamp', 'utc_date'],
             clockKeywords: ['current_timestamp', 'current_date', 'current_time', 'localtime', 'localtimestamp'],
             emptyArgumentClockFunctions: ['unix_timestamp'],
+            backtickIdentifiers: true,
+            backslashStringEscapes: true,
         );
     }
 
     public static function sqlite(): self
     {
-        return new self(clockKeywords: ['current_timestamp', 'current_date', 'current_time'], nowInputFunctions: [
-            'date',
-            'time',
-            'datetime',
-            'julianday',
-            'strftime',
-            'unixepoch',
-        ]);
+        return new self(
+            clockKeywords: ['current_timestamp', 'current_date', 'current_time'],
+            emptyArgumentClockFunctions: ['date', 'time', 'datetime', 'julianday', 'unixepoch'],
+            nowInputFunctions: ['date', 'time', 'datetime', 'julianday', 'strftime', 'unixepoch'],
+            backtickIdentifiers: true,
+        );
     }
 
     public static function doctrineDql(): self
@@ -108,15 +115,19 @@ final class SqlClockDialect
                 continue;
             }
             if ($char === '/' && ($sql[$offset + 1] ?? '') === '*') {
-                $offset = self::skipBlockComment($sql, $offset + 2);
+                $offset = self::skipBlockComment($sql, $offset + 2, $this->nestedBlockComments);
                 continue;
             }
             if ($char === "'") {
-                [$offset, $quotedStrings[]] = self::readSingleQuotedString($sql, $offset);
+                [$offset, $quotedStrings[]] = self::readSingleQuotedString($sql, $offset, $this->usesBackslashEscapes($sql, $offset));
                 continue;
             }
             if ($char === '"') {
                 $offset = self::skipDoubleQuotedIdentifier($sql, $offset + 1);
+                continue;
+            }
+            if ($char === '`' && $this->backtickIdentifiers) {
+                $offset = self::skipBacktickQuotedIdentifier($sql, $offset + 1);
                 continue;
             }
             if ($char === '$') {
@@ -148,29 +159,32 @@ final class SqlClockDialect
             $lower = strtolower($word);
             $next = self::nextNonSpace($sql, $end);
 
-            if ($this->isQualified($sql, $offset, $next)) {
+            if ($this->isQualified($sql, $offset, $next) && !$this->isPgCatalogClockFunction($sql, $offset, $lower)) {
                 $offset = $end;
                 continue;
             }
 
+            $matchCount = count($matches);
             if (array_key_exists($lower, $this->clockKeywords)) {
                 $tokenEnd = $end;
                 if (($sql[$next] ?? '') === '(') {
-                    $close = self::closingParenthesis($sql, $next);
+                    $close = $this->closingParenthesis($sql, $next);
                     $tokenEnd = $close === null ? $end : $close + 1;
                 }
                 $matches[] = self::match($offset, $tokenEnd, $lower);
             } elseif (array_key_exists($lower, $this->clockFunctions) && ($sql[$next] ?? '') === '(') {
-                $close = self::closingParenthesis($sql, $next);
+                $close = $this->closingParenthesis($sql, $next);
                 $tokenEnd = $close === null ? $end : $close + 1;
                 $matches[] = self::match($offset, $tokenEnd, $lower . '()');
             } elseif (array_key_exists($lower, $this->emptyArgumentClockFunctions) && ($sql[$next] ?? '') === '(') {
-                $close = self::closingParenthesis($sql, $next);
+                $close = $this->closingParenthesis($sql, $next);
                 if ($close !== null && trim(substr($sql, $next + 1, $close - $next - 1)) === '') {
                     $matches[] = self::match($offset, $close + 1, $lower . '()');
                 }
-            } elseif (array_key_exists($lower, $this->nowInputFunctions) && ($sql[$next] ?? '') === '(') {
-                $close = self::closingParenthesis($sql, $next);
+            }
+
+            if (count($matches) === $matchCount && array_key_exists($lower, $this->nowInputFunctions) && ($sql[$next] ?? '') === '(') {
+                $close = $this->closingParenthesis($sql, $next);
                 if ($close !== null && self::containsNowInput(substr($sql, $next + 1, $close - $next - 1))) {
                     $matches[] = self::match($offset, $close + 1, $lower . "('now')");
                 }
@@ -224,6 +238,57 @@ final class SqlClockDialect
         return $previous >= 0 && $sql[$previous] === '.' || ($sql[$next] ?? '') === '.';
     }
 
+    private function isPgCatalogClockFunction(string $sql, int $start, string $function): bool
+    {
+        if (!$this->pgCatalogQualification || !array_key_exists($function, $this->clockFunctions)) {
+            return false;
+        }
+
+        $dot = $start - 1;
+        while ($dot >= 0 && ctype_space($sql[$dot])) {
+            $dot--;
+        }
+        if ($dot < 0 || $sql[$dot] !== '.') {
+            return false;
+        }
+
+        $qualifierEnd = $dot;
+        $qualifierStart = $qualifierEnd - 1;
+        while ($qualifierStart >= 0 && ctype_space($sql[$qualifierStart])) {
+            $qualifierStart--;
+        }
+        $qualifierEnd = $qualifierStart + 1;
+        while ($qualifierStart >= 0 && self::isIdentifierPart($sql[$qualifierStart])) {
+            $qualifierStart--;
+        }
+
+        $qualifier = strtolower(substr($sql, $qualifierStart + 1, $qualifierEnd - $qualifierStart - 1));
+        if ($qualifier !== 'pg_catalog') {
+            return false;
+        }
+
+        $beforeQualifier = $qualifierStart;
+        while ($beforeQualifier >= 0 && ctype_space($sql[$beforeQualifier])) {
+            $beforeQualifier--;
+        }
+
+        return $beforeQualifier < 0 || $sql[$beforeQualifier] !== '.';
+    }
+
+    private function usesBackslashEscapes(string $sql, int $quote): bool
+    {
+        if ($this->backslashStringEscapes) {
+            return true;
+        }
+
+        $prefix = $quote - 1;
+        if ($prefix < 0 || $sql[$prefix] !== 'e' && $sql[$prefix] !== 'E') {
+            return false;
+        }
+
+        return $prefix === 0 || !self::isIdentifierPart($sql[$prefix - 1]);
+    }
+
     /** @param array{start: int, end: int, content: string} $quoted */
     private function isSpecialDateTimeInput(string $sql, array $quoted): bool
     {
@@ -244,7 +309,7 @@ final class SqlClockDialect
     }
 
     /** @return array{int, array{start: int, end: int, content: string}} */
-    private static function readSingleQuotedString(string $sql, int $start): array
+    private static function readSingleQuotedString(string $sql, int $start, bool $backslashEscapes = false): array
     {
         $length = strlen($sql);
         $content = '';
@@ -255,7 +320,7 @@ final class SqlClockDialect
                 $offset += 2;
                 continue;
             }
-            if ($sql[$offset] === '\\' && ($offset + 1) < $length) {
+            if ($backslashEscapes && $sql[$offset] === '\\' && ($offset + 1) < $length) {
                 $content .= $sql[$offset + 1];
                 $offset += 2;
                 continue;
@@ -278,11 +343,51 @@ final class SqlClockDialect
         return $end === false ? strlen($sql) : $end + 1;
     }
 
-    private static function skipBlockComment(string $sql, int $offset): int
+    private static function skipBlockComment(string $sql, int $offset, bool $nested): int
     {
-        $end = strpos($sql, '*/', $offset);
+        if (!$nested) {
+            $end = strpos($sql, '*/', $offset);
 
-        return $end === false ? strlen($sql) : $end + 2;
+            return $end === false ? strlen($sql) : $end + 2;
+        }
+
+        $depth = 1;
+        $length = strlen($sql);
+        while ($offset < $length) {
+            if (($sql[$offset] ?? '') === '/' && ($sql[$offset + 1] ?? '') === '*') {
+                $depth++;
+                $offset += 2;
+                continue;
+            }
+            if (($sql[$offset] ?? '') === '*' && ($sql[$offset + 1] ?? '') === '/') {
+                $depth--;
+                $offset += 2;
+                if ($depth === 0) {
+                    return $offset;
+                }
+                continue;
+            }
+            $offset++;
+        }
+
+        return $length;
+    }
+
+    private static function skipBacktickQuotedIdentifier(string $sql, int $offset): int
+    {
+        $length = strlen($sql);
+        while ($offset < $length) {
+            if ($sql[$offset] === '`' && ($sql[$offset + 1] ?? '') === '`') {
+                $offset += 2;
+                continue;
+            }
+            if ($sql[$offset] === '`') {
+                return $offset + 1;
+            }
+            $offset++;
+        }
+
+        return $length;
     }
 
     private static function skipDoubleQuotedIdentifier(string $sql, int $offset): int
@@ -345,13 +450,13 @@ final class SqlClockDialect
         return $offset;
     }
 
-    private static function closingParenthesis(string $sql, int $opening): ?int
+    private function closingParenthesis(string $sql, int $opening): ?int
     {
         $depth = 0;
         $length = strlen($sql);
         for ($offset = $opening; $offset < $length; $offset++) {
             if ($sql[$offset] === "'") {
-                [$offset] = self::readSingleQuotedString($sql, $offset);
+                [$offset] = self::readSingleQuotedString($sql, $offset, $this->usesBackslashEscapes($sql, $offset));
                 $offset--;
                 continue;
             }

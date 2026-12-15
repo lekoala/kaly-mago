@@ -34,17 +34,28 @@ $assertTokens(
     [],
     'PostgreSQL accepted text',
 );
+$assertTokens(SqlClockDialect::postgres(), 'select pg_catalog.now(), other.now()', ['now()'], 'PostgreSQL catalog qualification');
+$assertTokens(SqlClockDialect::postgres(), '/* outer /* hidden */ now() */ select now()', ['now()'], 'PostgreSQL nested comments');
+$assertTokens(SqlClockDialect::postgres(), "select '\\' as escaped, now()", ['now()'], 'PostgreSQL standard string backslash');
+$assertTokens(SqlClockDialect::mysql(), "select '\\' as escaped, now()", [], 'MySQL backslash string escape');
 $assertTokens(
     SqlClockDialect::mysql(),
     'select NOW(), SYSDATE(), CURDATE(), UTC_TIMESTAMP(), UNIX_TIMESTAMP(), UNIX_TIMESTAMP(1)',
     ['now()', 'sysdate()', 'curdate()', 'utc_timestamp()', 'unix_timestamp()'],
     'MySQL',
 );
+$assertTokens(SqlClockDialect::mysql(), 'select `current_date`, current_date', ['current_date'], 'MySQL backtick identifier');
 $assertTokens(
     SqlClockDialect::sqlite(),
     "select date('now'), strftime('%s', 'now'), current_timestamp",
     ["date('now')", "strftime('now')", 'current_timestamp'],
     'SQLite',
+);
+$assertTokens(
+    SqlClockDialect::sqlite(),
+    'select date(), time(), datetime(), julianday(), unixepoch(), strftime()',
+    ['date()', 'time()', 'datetime()', 'julianday()', 'unixepoch()'],
+    'SQLite empty time arguments',
 );
 $assertTokens(
     SqlClockDialect::doctrineDql(),
@@ -222,9 +233,15 @@ $files = [
             public const string SQL = 'select statement_timestamp()';
         }
 
-        final class Cases
+        class CaseParent
+        {
+            public const string PARENT_SQL = 'select now()';
+        }
+
+        final class Cases extends CaseParent
         {
             public const string OWN_SQL = 'select localtime';
+            public const string PARENT_SQL = 'select 1';
 
             private string $propertySql = 'select now()';
 
@@ -260,9 +277,11 @@ $files = [
                 $db->executeQuery('select ' . 'timeofday()');
                 $db->executeQuery('select current_' . 'date');
                 $db->executeQuery(sprintf('select %s transaction_timestamp()', 'x'));
+                $db->executeQuery(sprintf('select %s', 'now()'));
                 $db->executeQuery(implode(' ', ['select', 'now()']));
                 $db->executeQuery(Statements::SQL);
                 $db->executeQuery(self::OWN_SQL);
+                $db->executeQuery(parent::PARENT_SQL);
                 $sql = 'select current_time';
                 $db->executeQuery($sql);
                 $project->executeQuery('select localtimestamp');
@@ -274,6 +293,12 @@ $files = [
                 $tagged->executeQuery('select now()', 'select 1');
                 $tagged->executeQuery('report', 'select current_time');
                 $magic->executeWithTag('report', 'select current_date');
+                $db->executeQuery('select now()' . $parameterSql);
+                $db->executeQuery("select now(){$parameterSql}");
+                $repeatedSql = 'select now()';
+                $repeatedSql = 'select current_date';
+                $db->executeQuery($repeatedSql);
+                $db->executeQuery('created_at timestamptz default current_timestamp');
 
                 $db->executeQuery('select * from x where starts_at > :now');
                 $db->executeQuery('select * from x where starts_at > ?');
@@ -282,8 +307,11 @@ $files = [
                 $db->executeQuery('-- now()
                     /* current_date */
                     select $$now()$$, "now", now_column, current_timestamp_col, e.now from x');
-                $db->executeQuery('created_at timestamptz default current_timestamp');
                 $db->executeQuery('select * from x where x = ' . "'" . 'now()' . "'");
+                $db->executeQuery(sprintf("select '%s'", 'now()'));
+                $db->executeQuery(implode('', ["select '", 'now()', "'"]));
+                $db->executeQuery("select '" . $parameterSql . "now()' ");
+                $db->executeQuery("select '{$parameterSql}now()' ");
                 $db->executeQuery('select current_' . $parameterSql . 'date');
                 $label = 'Il est maintenant: now()';
                 $db->executeWithTag('select now()', 'select 1');
@@ -291,9 +319,6 @@ $files = [
                 $db->executeQuery($parameterSql);
                 $db->executeQuery($this->propertySql);
                 $db->executeQuery($this->sqlFromMethod());
-                $repeatedSql = 'select now()';
-                $repeatedSql = 'select current_date';
-                $db->executeQuery($repeatedSql);
                 if ($parameterSql === '') {
                     $branchSql = 'select now()';
                 } else {
@@ -426,7 +451,7 @@ try {
         );
     };
 
-    file_put_contents($workspace . '/.mago/worker.php', $worker(
+    $sqlClockRule =
         "new Kaly\\Mago\\Rule\\NoImplicitSqlClockReadRule(\n"
         . "        sqlSinks: [\n"
         . "            'Doctrine\\\\DBAL\\\\Connection::executeQuery',\n"
@@ -441,8 +466,8 @@ try {
         . "        ],\n"
         . "        allowedFiles: ['src/allowed.php'],\n"
         . "        allowedDirectories: ['src/allowed-nested'],\n"
-        . '    )',
-    ));
+        . '    )';
+    file_put_contents($workspace . '/.mago/worker.php', $worker($sqlClockRule));
     file_put_contents(
         $workspace . '/mago.toml',
         "[source]\npaths = [\".\"]\nexcludes = [\".mago\", \"vendor\"]\n"
@@ -491,10 +516,12 @@ try {
         $expect($line('src/cases.php', "'select ' . 'timeofday()'"), 'timeofday()'),
         $expect($line('src/cases.php', "'select current_' . 'date'"), 'current_date'),
         $expect($line('src/cases.php', 'sprintf'), 'transaction_timestamp()'),
+        $expect($line('src/cases.php', "sprintf('select %s', 'now()'"), 'now()'),
         $expect($line('src/cases.php', 'implode'), 'now()'),
         $expect($line('src/cases.php', 'Statements::SQL'), 'statement_timestamp()'),
         $expect($line('src/cases.php', 'self::OWN_SQL'), 'localtime'),
-        $expect($line('src/cases.php', "\$sql = 'select current_time'"), 'current_time'),
+        $expect($line('src/cases.php', 'parent::PARENT_SQL'), 'now()'),
+        $expect($line('src/cases.php', '$db->executeQuery($sql)'), 'current_time'),
         $expect($line('src/cases.php', '$project->executeQuery'), 'localtimestamp'),
         $expect($line('src/cases.php', "query: 'select current_timestamp(3)'"), 'current_timestamp'),
         $expect($line('src/cases.php', "sql: 'select now()'"), 'now()'),
@@ -504,6 +531,10 @@ try {
         $expect($line('src/cases.php', 'executeNamed'), 'current_date'),
         $expect($line('src/cases.php', "'report', 'select current_time'"), 'current_time'),
         $expect($line('src/cases.php', '$magic->executeWithTag'), 'current_date'),
+        $expect($line('src/cases.php', '. $parameterSql);'), 'now()'),
+        $expect($line('src/cases.php', '"select now(){$parameterSql}"'), 'now()'),
+        $expect($line('src/cases.php', '$db->executeQuery($repeatedSql)'), 'current_date'),
+        $expect($line('src/cases.php', 'default current_timestamp'), 'current_timestamp'),
     ];
 
     $expected = [];
@@ -520,6 +551,31 @@ try {
             . "\nActual:\n  "
             . implode("\n  ", $actual)
             . "\n\nRaw report:\n{$stdout}\n{$stderr}\n",
+        );
+        exit(1);
+    }
+
+    $allowDefaultsRule = str_replace(
+        "        allowedDirectories: ['src/allowed-nested'],\n",
+        "        allowedDirectories: ['src/allowed-nested'],\n        allowColumnDefaults: true,\n",
+        $sqlClockRule,
+    );
+    file_put_contents($workspace . '/.mago/worker.php', $worker($allowDefaultsRule));
+    [$allowDefaultsStdout, $allowDefaultsStderr] = $runMago();
+    $allowDefaultsActual = $collect($allowDefaultsStdout, 'kaly/no-implicit-sql-clock-read');
+    $defaultDiagnosticPrefix = 'src/cases.php:' . $line('src/cases.php', 'default current_timestamp') . ' Warning';
+    $allowDefaultsExpected = array_values(array_filter(
+        $expected,
+        static fn(string $diagnostic): bool => !str_starts_with($diagnostic, $defaultDiagnosticPrefix),
+    ));
+    if ($allowDefaultsActual !== $allowDefaultsExpected) {
+        fwrite(
+            STDERR,
+            "Expected allowColumnDefaults diagnostics:\n  "
+            . implode("\n  ", $allowDefaultsExpected)
+            . "\nActual:\n  "
+            . implode("\n  ", $allowDefaultsActual)
+            . "\n\nRaw report:\n{$allowDefaultsStdout}\n{$allowDefaultsStderr}\n",
         );
         exit(1);
     }

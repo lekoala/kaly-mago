@@ -188,7 +188,8 @@ of the same application clock policy.
 
 SQL clock reads belong to the separate `NoImplicitSqlClockReadRule` analyzer
 policy documented in [sql-clock.md](sql-clock.md). `DEFAULT CURRENT_TIMESTAMP`
-can be a legitimate persistence decision, so it is not part of this lint rule.
+can be a legitimate persistence decision, but the analyzer reports it by default
+unless the SQL clock policy explicitly allows column defaults.
 
 ## `kaly/no-source-scan-test`
 
