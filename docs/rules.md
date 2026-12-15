@@ -1,10 +1,11 @@
 # Lint rules
 
 Rules are independent objects. Pass the ones you want to register to the
-extension. Most rules activate when registered. The exploratory readability
-rules at the end of this page are deliberately disabled by default: registering
-them makes them selectable without turning the ordinary lint run into a
-readability gate.
+extension. Most rules activate when registered. `NoNestedArrayPipelineRule` is
+readability-oriented but keeps that activation behavior for compatibility. The
+two exploratory readability rules at the end of this page are deliberately
+disabled by default: registering them makes them selectable without turning the
+ordinary lint run into a readability gate.
 
 ```php
 use Kaly\Mago\KalyExtension;
@@ -369,9 +370,12 @@ bool-returning callable before switching.
 
 ## `kaly/no-nested-array-pipeline`
 
-Two array steps still read at a glance. From the third step the reader unwinds
-the calls to find the intent; the chain needs a name (a domain helper, a
-private method) or a `foreach`.
+This is a readability-oriented diagnostic with its original activation behavior:
+once registered, it is active in ordinary lint. Two array steps still read at a
+glance. From the third step the reader unwinds the calls to find the intent.
+Prefer intermediate variables or a straightforward loop when they make the
+transformation easier to follow; extract a named helper only when the chain
+represents a meaningful domain operation, not merely to satisfy the diagnostic.
 
 ```php
 // Reported: three steps.
@@ -465,10 +469,12 @@ and managed PHPDoc generation, see [Analyze kaly-tpl views](kaly-tpl.md).
 ## `kaly/complex-condition`
 
 Experimental readability diagnostic, disabled by default. It reports a decision
-in `if`, `elseif`, `while`, `do...while`, `for` or a ternary when at least four
+in `if`, `elseif`, `while`, `do...while` or a ternary when at least four
 logical operators mix conjunction and disjunction. It counts `&&`, `||`, `and`,
-`or` and `xor`, stops at independent closure/function scopes and reports the
-outer decision once.
+`or` and `xor`, stops at independent closure/function scopes, measures a nested
+ternary selector separately and keeps Boolean logic in ternary outcomes part of
+the enclosing decision. `for` conditions are intentionally unsupported because
+the lint snapshot does not expose their slots reliably enough.
 
 ```php
 new Kaly\Mago\Rule\ComplexConditionRule();
@@ -507,6 +513,7 @@ scalar cursor increments such as `++$index` are treated as local control flow.
 Native `no-assign-in-condition` remains the mechanism for ordinary assignments
 embedded in `&&`/`||` conditions, avoiding duplicate reports.
 
-See [Exploratory readability review](readability.md) for activation, the native
-Mago rule assessment, evaluation evidence, performance notes and the independent
-`mago-readability.toml` invocation.
+See [Exploratory readability review](readability.md) for activation, result
+handling, the native Mago assessment and the independent `mago-readability.toml`
+invocation. Experimental evidence and performance notes live in
+[readability evaluation](readability-evaluation.md).

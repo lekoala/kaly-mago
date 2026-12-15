@@ -6,8 +6,10 @@
   composition, inventory, activation cadence and limitations.
 - [Lint rules](rules.md) — configuration and exact guarantees of the eleven
   independent rules.
-- [Exploratory readability review](readability.md) — native Mago assessment,
-  opt-in readability diagnostics, independent invocation and evaluation evidence.
+- [Exploratory readability review](readability.md) — purpose, quick start,
+  result handling, native Mago configuration and diagnostic contracts.
+- [Readability evaluation evidence](readability-evaluation.md) — experimental
+  findings, false-positive history, integration lessons and performance notes.
 
 ## Integrations
 

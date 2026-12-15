@@ -146,7 +146,7 @@ detailed reference is [docs/rules.md](docs/rules.md); the documentation index is
 | `kaly/disallowed-property-name` | Enforce a project-owned property declaration naming policy |
 | `kaly/no-source-scan-test` | Keep architecture tests from reparsing PHP source |
 | `kaly/prefer-list-helper` | Prefer the configured list helper for recognized reindexed filters |
-| `kaly/no-nested-array-pipeline` | Name or flatten deeply nested array/list pipelines |
+| `kaly/no-nested-array-pipeline` | Make deeply nested array/list transformations easier to follow |
 | `kaly/tpl-escaped-output` | Require explicitly escaped or trusted output in PHP templates |
 
 `kaly/disallowed-property-name` ships with an empty policy: registering it without configured property names reports nothing, while registering a non-empty policy activates it like the other rules. Consumers can still disable it in `[linter.rules]`.
@@ -167,11 +167,14 @@ review rather than added to the ordinary quality gate.
 | `kaly/complex-condition` | Identify decisions that heavily mix logical conjunction and disjunction |
 | `kaly/hidden-mutation` | Identify embedded writes and potentially state-changing calls hidden in short-circuit decisions or value selections |
 
-The native Mago readability-rule assessment, activation example, independent
-`mago-readability.toml` invocation, real-code findings and precision/performance
-evidence live in [docs/readability.md](docs/readability.md). This repository can
-run the same opt-in review with `make readability`; the target is not part of
-`make check` or `make test`.
+[docs/readability.md](docs/readability.md) starts with the consumer quick start,
+explains existing-worker and dedicated-worker integration, and describes how to
+review findings without treating them as mandatory fixes. Experimental findings
+and performance evidence live in
+[docs/readability-evaluation.md](docs/readability-evaluation.md). This repository
+can run the same opt-in review with its local `make readability` target; the
+target is not part of `make check` or `make test` and is not automatically
+available in consumer projects.
 
 ## Integrations
 

@@ -39,6 +39,7 @@ This skill uses Mago 1.66.3 as its evidence baseline and the Kaly architecture s
 | Strict allowlist of direct descendants, including abstract/interface declarations | Kaly `#[Sealed]` |
 | Argument-sensitive ambient clock/environment/state policy | Existing Kaly lint rules |
 | Framework-derived type, entry point or initialization fact | Native configuration or public SDK provider |
+| Identify potentially difficult decisions or hidden mutations | Opt-in readability diagnostics and human-oriented review |
 | Required side effects, transactions, authorization, audit correctness | Design plus behavioral/integration tests; static contracts only complement these |
 
 ## Native tools first
@@ -62,6 +63,14 @@ The package is a dev dependency. Attributes express static metadata; they are no
 - Inventory is optional and target-specific; it reports aggregated resolved edges, not exact call sites or all dynamic uses. Never treat an empty inventory as proof of absence beyond its coverage.
 
 Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations, the eleven independent lint rules and the SQL clock analyzer. Treat `ComplexConditionRule` and `HiddenMutationRule` as exploratory readability signals: they are disabled by default, advisory and unsuitable for unconditional quality gates. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
+
+## Readability reviews
+
+Readability is distinct from correctness and architectural compliance. Prefer simple code, an obvious happy path, predictable names, visible mutations and local reasoning.
+
+Use exploratory readability diagnostics to identify candidates for review. Read `docs/readability.md` before configuring or running them. An independent worker should use `KalyExtension::createReadability()` rather than reusing the ordinary extension identity.
+
+Do not treat readability findings as mandatory fixes. Do not extract methods, introduce abstractions or suppress diagnostics merely to obtain a clean report. When refactoring, preserve behavior, evaluation order and transaction boundaries; optimize for human understanding rather than metric improvement. A valid outcome is no code change.
 
 ## Design and verification workflow
 
