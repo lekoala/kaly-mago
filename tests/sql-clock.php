@@ -301,6 +301,7 @@ $files = [
                 $repeatedSql = 'select current_date';
                 $db->executeQuery($repeatedSql);
                 $db->executeQuery('created_at timestamptz default current_timestamp');
+                $db->executeQuery('created_at timestamptz default pg_catalog.now()');
 
                 $db->executeQuery('select * from x where starts_at > :now');
                 $db->executeQuery('select * from x where starts_at > ?');
@@ -540,6 +541,7 @@ try {
         $expect($line('src/cases.php', '"select now(){$parameterSql}"'), 'now()'),
         $expect($line('src/cases.php', '$db->executeQuery($repeatedSql)'), 'current_date'),
         $expect($line('src/cases.php', 'default current_timestamp'), 'current_timestamp'),
+        $expect($line('src/cases.php', 'default pg_catalog.now()'), 'now()'),
     ];
 
     $expected = [];
@@ -568,11 +570,21 @@ try {
     file_put_contents($workspace . '/.mago/worker.php', $worker($allowDefaultsRule));
     [$allowDefaultsStdout, $allowDefaultsStderr] = $runMago();
     $allowDefaultsActual = $collect($allowDefaultsStdout, 'kaly/no-implicit-sql-clock-read');
-    $defaultDiagnosticPrefix = 'src/cases.php:' . $line('src/cases.php', 'default current_timestamp') . ' Warning';
-    $allowDefaultsExpected = array_values(array_filter(
-        $expected,
-        static fn(string $diagnostic): bool => !str_starts_with($diagnostic, $defaultDiagnosticPrefix),
-    ));
+    $defaultDiagnosticPrefixes = [
+        'src/cases.php:' . $line('src/cases.php', 'default current_timestamp') . ' Warning',
+        'src/cases.php:' . $line('src/cases.php', 'default pg_catalog.now()') . ' Warning',
+    ];
+    $allowDefaultsExpected = array_values(array_filter($expected, static function (string $diagnostic) use (
+        $defaultDiagnosticPrefixes,
+    ): bool {
+        foreach ($defaultDiagnosticPrefixes as $prefix) {
+            if (str_starts_with($diagnostic, $prefix)) {
+                return false;
+            }
+        }
+
+        return true;
+    }));
     if ($allowDefaultsActual !== $allowDefaultsExpected) {
         fwrite(
             STDERR,

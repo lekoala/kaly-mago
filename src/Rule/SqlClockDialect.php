@@ -159,10 +159,12 @@ final class SqlClockDialect
             $lower = strtolower($word);
             $next = self::nextNonSpace($sql, $end);
 
-            if ($this->isQualified($sql, $offset, $next) && !$this->isPgCatalogClockFunction($sql, $offset, $lower)) {
+            $catalogStart = $this->pgCatalogClockFunctionStart($sql, $offset, $lower);
+            if ($this->isQualified($sql, $offset, $next) && $catalogStart === null) {
                 $offset = $end;
                 continue;
             }
+            $matchStart = $catalogStart ?? $offset;
 
             $matchCount = count($matches);
             if (array_key_exists($lower, $this->clockKeywords)) {
@@ -171,11 +173,11 @@ final class SqlClockDialect
                     $close = $this->closingParenthesis($sql, $next);
                     $tokenEnd = $close === null ? $end : $close + 1;
                 }
-                $matches[] = self::match($offset, $tokenEnd, $lower);
+                $matches[] = self::match($matchStart, $tokenEnd, $lower);
             } elseif (array_key_exists($lower, $this->clockFunctions) && ($sql[$next] ?? '') === '(') {
                 $close = $this->closingParenthesis($sql, $next);
                 $tokenEnd = $close === null ? $end : $close + 1;
-                $matches[] = self::match($offset, $tokenEnd, $lower . '()');
+                $matches[] = self::match($matchStart, $tokenEnd, $lower . '()');
             } elseif (array_key_exists($lower, $this->emptyArgumentClockFunctions) && ($sql[$next] ?? '') === '(') {
                 $close = $this->closingParenthesis($sql, $next);
                 if ($close !== null && trim(substr($sql, $next + 1, $close - $next - 1)) === '') {
@@ -238,10 +240,10 @@ final class SqlClockDialect
         return $previous >= 0 && $sql[$previous] === '.' || ($sql[$next] ?? '') === '.';
     }
 
-    private function isPgCatalogClockFunction(string $sql, int $start, string $function): bool
+    private function pgCatalogClockFunctionStart(string $sql, int $start, string $function): ?int
     {
         if (!$this->pgCatalogQualification || !array_key_exists($function, $this->clockFunctions)) {
-            return false;
+            return null;
         }
 
         $dot = $start - 1;
@@ -249,7 +251,7 @@ final class SqlClockDialect
             $dot--;
         }
         if ($dot < 0 || $sql[$dot] !== '.') {
-            return false;
+            return null;
         }
 
         $qualifierEnd = $dot;
@@ -262,9 +264,10 @@ final class SqlClockDialect
             $qualifierStart--;
         }
 
-        $qualifier = strtolower(substr($sql, $qualifierStart + 1, $qualifierEnd - $qualifierStart - 1));
+        $qualifierOffset = $qualifierStart + 1;
+        $qualifier = strtolower(substr($sql, $qualifierOffset, $qualifierEnd - $qualifierOffset));
         if ($qualifier !== 'pg_catalog') {
-            return false;
+            return null;
         }
 
         $beforeQualifier = $qualifierStart;
@@ -272,7 +275,7 @@ final class SqlClockDialect
             $beforeQualifier--;
         }
 
-        return $beforeQualifier < 0 || $sql[$beforeQualifier] !== '.';
+        return $beforeQualifier < 0 || $sql[$beforeQualifier] !== '.' ? $qualifierOffset : null;
     }
 
     private function usesBackslashEscapes(string $sql, int $quote): bool
