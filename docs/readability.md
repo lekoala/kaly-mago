@@ -229,17 +229,48 @@ standalone business deadline may intentionally be inclusive; the temporal
 diagnostics do not claim that every upper bound must be strict.
 
 `00:00` is the start of a civil day. The exclusive end of that day is the
-following local midnight, sometimes written `24:00` in civil-minute contracts.
+start of the following local day, normally local midnight and sometimes written
+`24:00` in civil-minute contracts.
 For a non-empty window inside one civil day, `0 <= start < 1440`,
 `0 < end <= 1440` and `start < end`; `1440` is an endpoint, not an ordinary
 clock time. Civil minutes are not elapsed minutes since midnight on days
 affected by timezone transitions.
 
+Local midnight does not always exist. In `America/Sao_Paulo` on 2018-11-04,
+constructing the local start of that date produces `01:00`; adding one calendar
+day to that normalized instant produces 2018-11-05 at `01:00`, while
+constructing the start of 2018-11-05 independently produces `00:00`. Therefore,
+do not derive a civil-day end by adding one day to a possibly normalized local
+midnight instant:
+
+```php
+// Potentially wrong when local midnight does not exist.
+$start = new DateTimeImmutable($day, $timezone);
+$end = $start->modify('+1 day');
+```
+
+Derive the two civil dates independently, then convert each one to its own
+local boundary:
+
+```php
+$nextDay = (new DateTimeImmutable($day, new DateTimeZone('UTC')))
+    ->modify('+1 day')
+    ->format('Y-m-d');
+
+$start = new DateTimeImmutable($day, $timezone);
+$end = new DateTimeImmutable($nextDay, $timezone);
+```
+
+This example assumes `$day` is a `Y-m-d` civil date. A transition can still
+make the exact local boundary nonexistent or ambiguous; the domain contract
+should state how such a boundary is interpreted and tests should cover the
+transition dates relevant to that contract.
+
 An artificial end such as `23:59:59` depends on precision. With a
 microsecond-capable value, `23:59:59.500000` is after that artificial end but
-before the following midnight. When changing such a range to an exclusive
-boundary, change the boundary and comparison together; never keep an inclusive
-comparison against the following midnight.
+before the following local day boundary. When changing such a range to an
+exclusive boundary, change the boundary and comparison together; never keep an
+inclusive comparison against the following local day boundary.
 
 Boundary tests should include immediately before, exactly at and immediately
 after both ends, adjacent ranges sharing a boundary, same-day and following-day

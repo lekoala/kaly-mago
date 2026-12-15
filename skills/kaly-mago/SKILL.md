@@ -72,7 +72,7 @@ Use exploratory readability diagnostics to identify candidates for review. Read 
 
 Do not treat readability findings as mandatory fixes. Do not extract methods, introduce abstractions or suppress diagnostics merely to obtain a clean report. When refactoring, preserve behavior, evaluation order and transaction boundaries; optimize for human understanding rather than metric improvement. A valid outcome is no code change.
 
-For temporal code, distinguish instants, elapsed durations, civil calendar periods and civil time windows. Make temporal units and boundary inclusion explicit. Prefer named deadlines and half-open ranges where appropriate. Preserve the distinction between midnight and the end of a civil day. Test exact boundaries and timezone transitions. Do not convert an elapsed-duration contract into calendar arithmetic, or an inclusive business deadline into a strict bound, merely to satisfy a diagnostic.
+For temporal code, distinguish instants, elapsed durations, civil calendar periods and civil time windows. Make temporal units and boundary inclusion explicit. Prefer named deadlines and half-open ranges where appropriate. Preserve the distinction between midnight and the end of a civil day. Local midnight can be nonexistent or ambiguous, so derive each civil date boundary independently rather than adding one day to a possibly normalized start instant. Test exact boundaries and timezone transitions. Do not convert an elapsed-duration contract into calendar arithmetic, or an inclusive business deadline into a strict bound, merely to satisfy a diagnostic.
 
 ## Design and verification workflow
 
