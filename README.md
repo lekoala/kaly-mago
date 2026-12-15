@@ -166,6 +166,9 @@ review rather than added to the ordinary quality gate.
 |---|---|
 | `kaly/complex-condition` | Identify decisions that heavily mix logical conjunction and disjunction |
 | `kaly/hidden-mutation` | Identify embedded writes and potentially state-changing calls hidden in short-circuit decisions or value selections |
+| `kaly/civil-day-duration-comparison` | Identify timestamp differences compared with day-sized elapsed-second limits |
+| `kaly/artificial-day-end` | Identify precision-dependent artificial end-of-day timestamps |
+| `kaly/ambiguous-midnight-boundary` | Identify direct rewrites of minute-precision midnight as an end-of-day marker |
 
 [docs/readability.md](docs/readability.md) starts with the consumer quick start,
 explains existing-worker and dedicated-worker integration, and describes how to

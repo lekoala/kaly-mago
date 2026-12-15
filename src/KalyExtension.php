@@ -8,6 +8,9 @@ use Kaly\Mago\Architecture\ArchitecturePlugin;
 use Kaly\Mago\Architecture\ArchitecturePolicy;
 use Kaly\Mago\Internal\CompositeAnalyzerPlugin;
 use Kaly\Mago\Lifecycle\FixtureScopeRule;
+use Kaly\Mago\Rule\AmbiguousMidnightBoundaryRule;
+use Kaly\Mago\Rule\ArtificialDayEndRule;
+use Kaly\Mago\Rule\CivilDayDurationComparisonRule;
 use Kaly\Mago\Rule\ComplexConditionRule;
 use Kaly\Mago\Rule\HiddenMutationRule;
 use Kaly\Mago\Rule\NoImplicitSqlClockReadRule;
@@ -55,7 +58,7 @@ final class KalyExtension
      * Creates the independently registered readability extension. Its distinct
      * identifier lets it coexist with the ordinary `lekoala/kaly-mago` worker.
      *
-     * @param list<Rule>|null $rules Null uses the two readability diagnostics
+     * @param list<Rule>|null $rules Null uses the default readability diagnostics
      */
     public static function createReadability(?array $rules = null): Extension
     {
@@ -66,6 +69,9 @@ final class KalyExtension
             linterRules: $rules ?? [
                 new ComplexConditionRule(),
                 new HiddenMutationRule(),
+                new CivilDayDurationComparisonRule(),
+                new ArtificialDayEndRule(),
+                new AmbiguousMidnightBoundaryRule(),
             ],
         );
     }

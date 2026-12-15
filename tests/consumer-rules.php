@@ -65,7 +65,7 @@ try {
     );
     file_put_contents(
         $workspace . '/src/readability.php',
-        "<?php\nif (\$a && \$b && (\$c || \$d) && \$e) {\n}\n\$value = \$existing ?? \$repository->save(\$input);\n",
+        "<?php\nif (\$a && \$b && (\$c || \$d) && \$e) {\n}\n\$value = \$existing ?? \$repository->save(\$input);\nif (\$end->getTimestamp() - \$start->getTimestamp() > 45 * 86400) {\n}\n\$date->setTime(23, 59, 59);\n\$endTime = \$end->format('H:i') === '00:00' ? '24:00' : \$end->format('H:i');\n",
     );
     file_put_contents($workspace . '/tests/Architecture/ScanTest.php', "<?php\ntoken_get_all('<?php');\n");
     file_put_contents(
@@ -141,6 +141,12 @@ try {
             'kaly/complex-condition',
             '--only',
             'kaly/hidden-mutation',
+            '--only',
+            'kaly/civil-day-duration-comparison',
+            '--only',
+            'kaly/artificial-day-end',
+            '--only',
+            'kaly/ambiguous-midnight-boundary',
             '--reporting-format',
             'json',
         ],
@@ -180,6 +186,9 @@ try {
         'kaly/disallowed-property-name',
         'kaly/complex-condition',
         'kaly/hidden-mutation',
+        'kaly/civil-day-duration-comparison',
+        'kaly/artificial-day-end',
+        'kaly/ambiguous-midnight-boundary',
     ];
     $diagnostics = [];
     foreach ($report['issues'] as $issue) {
@@ -203,6 +212,9 @@ try {
         'src/property.php:6 kaly/disallowed-property-name: Property ConsumerSchedule::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
         'src/readability.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
         'src/readability.php:4 kaly/hidden-mutation: Potential state-changing call `save()` inside a conditional or value-selection expression.',
+        'src/readability.php:5 kaly/civil-day-duration-comparison: This comparison measures elapsed seconds against a day-based limit. Check whether the contract counts civil days or elapsed time.',
+        'src/readability.php:7 kaly/artificial-day-end: This expression constructs an artificial end-of-day timestamp. Check whether an exclusive boundary at the following local midnight would better express the intended range.',
+        'src/readability.php:8 kaly/ambiguous-midnight-boundary: A minute-precision midnight value is being reinterpreted as an end-of-day boundary. Verify the actual date and midnight instant before discarding temporal precision.',
         'src/stop.php:2 kaly/no-exit: exit/die ends the surrounding process with its own status.',
         'tests/Architecture/ScanTest.php:2 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
     ];

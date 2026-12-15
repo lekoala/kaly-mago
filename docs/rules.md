@@ -3,7 +3,7 @@
 Rules are independent objects. Pass the ones you want to register to the
 extension. Most rules activate when registered. `NoNestedArrayPipelineRule` is
 readability-oriented but keeps that activation behavior for compatibility. The
-two exploratory readability rules at the end of this page are deliberately
+five exploratory readability rules at the end of this page are deliberately
 disabled by default: registering them makes them selectable without turning the
 ordinary lint run into a readability gate.
 
@@ -513,7 +513,75 @@ scalar cursor increments such as `++$index` are treated as local control flow.
 Native `no-assign-in-condition` remains the mechanism for ordinary assignments
 embedded in `&&`/`||` conditions, avoiding duplicate reports.
 
+## `kaly/civil-day-duration-comparison`
+
+Experimental temporal readability diagnostic, disabled by default. It reports a
+comparison when one side subtracts two zero-argument `getTimestamp()` calls and
+the other side is `86400`/`86_400` or a multiplication containing that factor:
+
+```php
+$end->getTimestamp() - $start->getTimestamp() > 45 * 86400;
+$maximumDays * 86400 < $end->getTimestamp() - $start->getTimestamp();
+```
+
+Reversed operands, parentheses, numeric separators and relational,
+equality/inequality operators are covered. The rule deliberately does not
+decide whether the contract counts civil days or elapsed time; an intentional
+elapsed-duration comparison can remain unchanged. It does not evaluate constants, variables or
+`24 * 3600`, does not resolve receiver types and does not flag `86400` outside
+this comparison shape.
+
+```php
+new Kaly\Mago\Rule\CivilDayDurationComparisonRule();
+```
+
+## `kaly/artificial-day-end`
+
+Experimental temporal readability diagnostic, disabled by default. It reports
+precision-dependent end-of-day construction in recognized temporal APIs:
+
+```php
+$date->setTime(23, 59, 59);
+$date?->setTime(23, 59, 59, 999999);
+new DateTimeImmutable($day . ' 23:59:59');
+new DateTimeImmutable('2026-12-15 23:59:59.999999');
+```
+
+`setTime` requires literal hour/minute/second values and supports positional or
+named arguments. The microsecond argument is in scope only when absent, zero or
+`999999`. DateTime constructor detection uses resolved `DateTime` or
+`DateTimeImmutable` names and string endings with no fraction, zero padding or
+nines padding. Arbitrary fractions such as `.654321`, ordinary `23:59` and
+display-only strings are not the target. Variables, constants and temporal uses
+of `86400 - 1` remain unsupported because the lint snapshot cannot establish
+the boundary context reliably.
+
+```php
+new Kaly\Mago\Rule\ArtificialDayEndRule();
+```
+
+## `kaly/ambiguous-midnight-boundary`
+
+Experimental temporal readability diagnostic, disabled by default. It reports
+direct ternary and `match` expressions that reduce a temporal value to
+`format('H:i')` and rewrite minute-precision `00:00` as `24:00`:
+
+```php
+$endTime = $end->format('H:i') === '00:00'
+    ? '24:00'
+    : $end->format('H:i');
+```
+
+The intermediate-variable form is a deliberate false negative because reliable
+detection would require data-flow analysis. Display-only conversion of an
+already established next-day midnight can be legitimate; the diagnostic asks
+for review rather than claiming a defect.
+
+```php
+new Kaly\Mago\Rule\AmbiguousMidnightBoundaryRule();
+```
+
 See [Exploratory readability review](readability.md) for activation, result
-handling, the native Mago assessment and the independent `mago-readability.toml`
-invocation. Experimental evidence and performance notes live in
-[readability evaluation](readability-evaluation.md).
+handling, temporal boundary guidance, the native Mago assessment and the
+independent `mago-readability.toml` invocation. Experimental evidence and
+performance notes live in [readability evaluation](readability-evaluation.md).

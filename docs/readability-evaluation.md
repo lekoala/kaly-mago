@@ -16,8 +16,9 @@ php vendor/bin/mago lint --explain <rule>
 php vendor/bin/mago config
 ```
 
-The final heuristics were run against the `src` trees of `kaly`, `kaly-db`,
-`kaly-tests`, `kaly-di`, `kaly-mago`, `kaly-demo-app` and `kaly-tasks`, and in
+The final complex-condition and hidden-mutation heuristics were run against
+the `src` trees of `kaly`, `kaly-db`, `kaly-tests`, `kaly-di`, `kaly-mago`,
+`kaly-demo-app` and `kaly-tasks`, and in
 a second pass also against the test trees of `kaly`, `kaly-db`, `kaly-tests`
 and `kaly-mago`. After the final simplifications, the source-tree run was
 repeated with the same result.
@@ -61,6 +62,91 @@ Representative complex-condition findings:
   to `no-assign-in-condition`, not yet by a representative real-world positive.
   If consumer evaluation also produces no useful findings, remove or redesign it
   rather than compensating with broader matching.
+
+## Temporal experiment
+
+### Native overlap
+
+Mago 1.66.3 was re-inventoried with `--pedantic --no-extensions`: 194 native
+lint rules. The closest temporal-looking rules were
+`prefer-datetimeimmutable-create-from-timestamp` (a factory-call modernization),
+`psl-datetime` (a library preference) and `psl-sleep-functions` (async sleep
+style). None checks civil-day duration arithmetic, artificial end-of-day
+precision or midnight reinterpretation. Existing Kaly clock-read rules address
+ambient current-time access and were not broadened.
+
+### Behavioral evidence
+
+The motivating civil-day behavior was reproduced in PHP with
+`Europe/Brussels`:
+
+| Civil range | Elapsed hours |
+|---|---:|
+| 2026-03-01 to 2026-04-15 | 1079 |
+| 2026-09-20 to 2026-11-04 | 1081 |
+| 2026-11-01 to 2026-12-16 | 1080 |
+
+Each range spans exactly 45 civil days. Starting on 2026-03-01, `+45 days`
+spans 1079 hours while `+46 days` spans 1103 hours. This demonstrates why a
+fixed `45 * 86400` elapsed-second limit is not a civil-day boundary.
+
+A microsecond probe also confirmed the artificial-day-end concern:
+`2026-12-15 23:59:59.500000` is greater than an artificial inclusive end at
+`23:59:59.000000` but lower than the following midnight. The same probe showed
+the difference between same-day `00:00`, following-day midnight and
+`00:00:30`, all of which collapse toward ambiguous minute representations if
+precision is discarded too early.
+
+A half-open interval probe over `[10:00, 11:00)` produced the intended exact
+boundary result: immediately before the start is outside, the exact start is
+inside, immediately before the end is inside, the exact end is outside, and
+immediately after the end is outside. Two adjacent intervals share `11:00`
+without overlap because it is outside the first and inside the second. These
+behavioral examples explain the diagnostics; no temporal runtime library was
+introduced to execute them.
+
+### Real-code evaluation
+
+The final temporal rules were run independently against the `src` trees of
+`kaly`, `kaly-db`, `kaly-tasks`, `kaly-tests` and `kaly-mago`, then against a
+wider tree containing their tracked PHP files (including tests, examples and
+tools, with invalid scaffold templates excluded):
+
+| Diagnostic | Final findings | Assessment |
+|---|---:|---|
+| `kaly/civil-day-duration-comparison` | 0 | No observed false positives; recall is unproven in libraries |
+| `kaly/artificial-day-end` | 0 | One real test-fixture false positive was found and narrowed away |
+| `kaly/ambiguous-midnight-boundary` | 0 | High-precision but very narrow direct-expression coverage |
+
+The wider pass initially reported `kaly/tests/DatesTest.php`: a constructor
+contains `23:59:59.654321` as an arbitrary same-day time used to verify date
+comparison. That is not an artificial end-of-day maximum. Constructor and
+`setTime` detection were narrowed so arbitrary fractional seconds are ignored;
+only no fraction, zero padding or nines padding remains in scope. The final
+wide pass produced no findings.
+
+Zero findings do not make the diagnostics useless: these libraries mostly
+provide infrastructure rather than application deadline and scheduling policy.
+They do mean the rules are supported primarily by the reproduced behavioral
+motivation and high-precision fixtures, not by confirmed defects in these
+repositories. Consumer evaluation should classify any finding as confirmed
+defect, useful review signal, intentional behavior, false positive or
+unconfirmed before changing code.
+
+### Coverage limits and recommendation
+
+Keep all three rules experimental and opt-in, with different expectations:
+
+- `CivilDayDurationComparisonRule` is the most promising application-level
+  signal because its motivating defect is concrete and its syntax is narrow.
+- `ArtificialDayEndRule` is worth keeping after fraction narrowing, but
+  receiver types, variables, constants and temporal uses of `86400 - 1` remain
+  outside scope.
+- `AmbiguousMidnightBoundaryRule` detects only direct ternary and `match`
+  rewrites. Its intermediate-variable form is a deliberate false negative;
+  do not broaden it without native data-flow facts or a clearly bounded local
+  analysis. If consumers only need the intermediate form, removing this rule
+  is preferable to guessing.
 
 ## Integration lessons
 
@@ -106,6 +192,23 @@ distinct costs: extension-host startup even when the rules are inactive, and the
 additional syntax work when they are selected. Keeping readability registration
 in a separate configuration avoids both costs in the ordinary lint gate.
 
+The temporal overhead was measured separately on the wider tracked-PHP corpus
+of `kaly`, `kaly-db`, `kaly-tasks`, `kaly-tests` and `kaly-mago` (invalid
+scaffold templates excluded). These numbers are not comparable with the table
+above because the corpus is larger and slightly different.
+
+| Invocation | Best of 3 |
+|---|---:|
+| Native-only rule run without an extension host | 0.195 s |
+| Same native-only run with five readability rules registered but inactive | 0.301 s |
+| Same native rule plus the two original readability rules active | 0.661 s |
+| Same native rule plus all five readability rules active | 0.740 s |
+
+The incremental cost of the three temporal rules in that final configuration
+was about 0.079 s best-of-three on this VM. As before, host startup dominates
+inactive registration cost. These measurements are evidence of magnitude, not
+a performance guarantee.
+
 ## Abandoned or deferred ideas
 
 Do not implement these prematurely. They remain candidates for small,
@@ -118,6 +221,13 @@ evidence-driven experiments:
 | `ExcessiveTransformations` | Dense transformation expressions |
 | `TrivialDelegationChains` | Repeated forwarding without meaningful work |
 | `AssignmentInCondition` | Only if useful beyond native `no-assign-in-condition` and `HiddenMutationRule` |
+| `TemporalArithmeticComparison` | Unrestricted arithmetic inside temporal comparisons |
+| `TemporalMagicNumber` | General temporal conversion constants |
+| `LossyTemporalComparison` | Comparisons after formatting or truncating temporal values |
+| `AmbiguousIntervalBoundary` | Incorrect inclusion or exclusion of interval bounds |
+| SQL `BETWEEN` review | Inclusive SQL boundary semantics |
+| Modulo end-of-day markers | Loss of end-of-day meaning through modulo arithmetic |
+| Cross-function temporal flow | Temporal precision and units across function boundaries |
 
 Naming quality, conceptual vocabulary, architectural simplicity and indirect
 side effects remain review topics rather than reliable unconditional lint

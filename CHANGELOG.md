@@ -9,9 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Experimental opt-in `ComplexConditionRule` and `HiddenMutationRule` readability
-  diagnostics. Both are disabled by default, advisory, free of automatic fixes
-  and selectable independently of the ordinary lint gate.
+- Experimental opt-in readability diagnostics for complex conditions, hidden
+  mutations, civil-day duration comparisons, artificial end-of-day timestamps
+  and direct midnight-boundary rewrites. All are disabled by default, advisory,
+  free of automatic fixes and selectable independently of the ordinary lint gate.
 - `KalyExtension::createReadability()` for a dedicated worker whose distinct
   extension identifier can coexist with the ordinary Kaly worker.
 - `docs/readability.md` covering consumer quick start, result handling, native

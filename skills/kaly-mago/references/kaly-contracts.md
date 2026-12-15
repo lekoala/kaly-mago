@@ -180,6 +180,9 @@ Register objects under `rules:`. Check the installed constructors before changin
 | `TplEscapedOutputRule` | Template-specific escaping and trusted HTML conventions; syntax-local and not a comprehensive XSS guarantee. |
 | `ComplexConditionRule` | Experimental readability diagnostic for decisions heavily mixing logical conjunction/disjunction; disabled by default, advisory, no fixer. |
 | `HiddenMutationRule` | Experimental readability diagnostic for embedded writes and verb-named potentially mutating calls in short-circuit decisions or value selections; disabled by default, heuristic for calls, no purity analysis. |
+| `CivilDayDurationComparisonRule` | Experimental temporal readability diagnostic for `getTimestamp()` subtraction compared with day-sized second limits; disabled by default, no receiver/type or business-contract inference. |
+| `ArtificialDayEndRule` | Experimental temporal readability diagnostic for literal `23:59:59` end-of-day construction in recognized APIs; disabled by default, no variable/constant or `86400 - 1` data-flow inference. |
+| `AmbiguousMidnightBoundaryRule` | Experimental temporal readability diagnostic for direct ternary/match rewrites of minute-precision `00:00` to `24:00`; disabled by default, intermediate-variable rewrites are deliberate false negatives. |
 
 Example clock rule:
 

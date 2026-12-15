@@ -39,7 +39,7 @@ This skill uses Mago 1.66.3 as its evidence baseline and the Kaly architecture s
 | Strict allowlist of direct descendants, including abstract/interface declarations | Kaly `#[Sealed]` |
 | Argument-sensitive ambient clock/environment/state policy | Existing Kaly lint rules |
 | Framework-derived type, entry point or initialization fact | Native configuration or public SDK provider |
-| Identify potentially difficult decisions or hidden mutations | Opt-in readability diagnostics and human-oriented review |
+| Identify potentially difficult decisions, hidden mutations or temporal boundary assumptions | Opt-in readability diagnostics and human-oriented review |
 | Required side effects, transactions, authorization, audit correctness | Design plus behavioral/integration tests; static contracts only complement these |
 
 ## Native tools first
@@ -62,7 +62,7 @@ The package is a dev dependency. Attributes express static metadata; they are no
 - `BuildTimeOnlyRule`: explicit configured methods restricted to file/directory build-time boundaries; uses native resolved direct instance/static method targets without transitive call-graph analysis.
 - Inventory is optional and target-specific; it reports aggregated resolved edges, not exact call sites or all dynamic uses. Never treat an empty inventory as proof of absence beyond its coverage.
 
-Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations, the eleven independent lint rules and the SQL clock analyzer. Treat `ComplexConditionRule` and `HiddenMutationRule` as exploratory readability signals: they are disabled by default, advisory and unsuitable for unconditional quality gates. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
+Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations, the fourteen independent lint rules and the SQL clock analyzer. Treat `ComplexConditionRule`, `HiddenMutationRule`, `CivilDayDurationComparisonRule`, `ArtificialDayEndRule` and `AmbiguousMidnightBoundaryRule` as exploratory readability signals: they are disabled by default, advisory and unsuitable for unconditional quality gates. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
 
 ## Readability reviews
 
@@ -71,6 +71,8 @@ Readability is distinct from correctness and architectural compliance. Prefer si
 Use exploratory readability diagnostics to identify candidates for review. Read `docs/readability.md` before configuring or running them. An independent worker should use `KalyExtension::createReadability()` rather than reusing the ordinary extension identity.
 
 Do not treat readability findings as mandatory fixes. Do not extract methods, introduce abstractions or suppress diagnostics merely to obtain a clean report. When refactoring, preserve behavior, evaluation order and transaction boundaries; optimize for human understanding rather than metric improvement. A valid outcome is no code change.
+
+For temporal code, distinguish instants, elapsed durations, civil calendar periods and civil time windows. Make temporal units and boundary inclusion explicit. Prefer named deadlines and half-open ranges where appropriate. Preserve the distinction between midnight and the end of a civil day. Test exact boundaries and timezone transitions. Do not convert an elapsed-duration contract into calendar arithmetic, or an inclusive business deadline into a strict bound, merely to satisfy a diagnostic.
 
 ## Design and verification workflow
 
