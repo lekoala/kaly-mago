@@ -100,6 +100,12 @@ $files = [
             {
                 return [];
             }
+
+            /** @return list<array<string, mixed>> */
+            public function executePair(string $firstSql, string $secondSql): array
+            {
+                return [];
+            }
         }
         PHP,
     'src/cases.php' => <<<'PHP'
@@ -158,6 +164,7 @@ $files = [
                 $db->executeQuery(query: 'select current_timestamp(3)');
                 $db->fetchAllAssociative(sql: 'select now()');
                 $db->executeWithTag('report', 'select current_date');
+                $db->executePair('select current_date', 'select clock_timestamp()');
 
                 $db->executeQuery('select * from x where starts_at > :now');
                 $db->executeQuery('select * from x where starts_at > ?');
@@ -315,6 +322,8 @@ try {
         . "            'Doctrine\\\\DBAL\\\\Connection::fetchAllAssociative',\n"
         . "            'Doctrine\\\\DBAL\\\\Connection::prepare',\n"
         . "            'Doctrine\\\\DBAL\\\\Connection::executeWithTag#1',\n"
+        . "            'Doctrine\\\\DBAL\\\\Connection::executePair#0',\n"
+        . "            'Doctrine\\\\DBAL\\\\Connection::executePair#1',\n"
         . "        ],\n"
         . "        allowedFiles: ['src/allowed.php'],\n"
         . "        allowedDirectories: ['src/allowed-nested'],\n"
@@ -375,6 +384,8 @@ try {
         $expect($line('src/cases.php', "query: 'select current_timestamp(3)'"), 'current_timestamp'),
         $expect($line('src/cases.php', "sql: 'select now()'"), 'now()'),
         $expect($line('src/cases.php', "executeWithTag('report'"), 'current_date'),
+        $expect($line('src/cases.php', 'executePair'), 'current_date'),
+        $expect($line('src/cases.php', 'executePair'), 'clock_timestamp()'),
     ];
 
     $expected = [];

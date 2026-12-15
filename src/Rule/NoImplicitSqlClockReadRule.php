@@ -123,11 +123,16 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         }
 
         $targets = [];
+        $targetKeys = [];
         $sinks = [];
         foreach ($sqlSinks as $sink) {
             $parsed = self::parseSink($sink);
             $sinks[] = $parsed;
-            $targets[] = MethodTarget::exact($parsed['class'], $parsed['method']);
+            $targetKey = strtolower($parsed['class'] . '::' . $parsed['method']);
+            if (!array_key_exists($targetKey, $targetKeys)) {
+                $targetKeys[$targetKey] = true;
+                $targets[] = MethodTarget::exact($parsed['class'], $parsed['method']);
+            }
         }
 
         $this->targets = $targets;
