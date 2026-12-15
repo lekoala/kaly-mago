@@ -664,14 +664,14 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
                 continue;
             }
 
-            $this->reportSqlMatch($context, $sql, $match, $node);
+            $this->reportSqlMatch($context, $match, $node);
         }
     }
 
-    /** @param array{token: string, offset: int, length: int} $match */
-    private function reportSqlMatch(NodeAnalysisContext $context, string $sql, array $match, Node $node): void
+    /** @param array{token: string, offset: int, length: int, columnDefault: bool} $match */
+    private function reportSqlMatch(NodeAnalysisContext $context, array $match, Node $node): void
     {
-        if ($this->allowColumnDefaults && preg_match('/\bdefault\s*$/i', substr($sql, 0, $match['offset'])) === 1) {
+        if ($this->allowColumnDefaults && $match['columnDefault']) {
             return;
         }
 

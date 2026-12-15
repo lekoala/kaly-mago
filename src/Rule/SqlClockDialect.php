@@ -93,13 +93,15 @@ final class SqlClockDialect
     /**
      * Finds clock reads in SQL text.
      *
-     * @return list<array{token: string, offset: int, length: int}>
+     * @return list<array{token: string, offset: int, length: int, columnDefault: bool}>
      * @mago-expect lint:halstead — the scanner is intentionally explicit about SQL lexical forms.
      */
     public function scan(string $sql): array
     {
         $matches = [];
         $quotedStrings = [];
+        $significantBefore = [];
+        $previousSignificant = null;
         $length = strlen($sql);
         $offset = 0;
 
@@ -120,34 +122,41 @@ final class SqlClockDialect
             }
             if ($char === "'") {
                 [$offset, $quotedStrings[]] = self::readSingleQuotedString($sql, $offset, $this->usesBackslashEscapes($sql, $offset));
+                $previousSignificant = null;
                 continue;
             }
             if ($char === '"') {
                 $offset = self::skipDoubleQuotedIdentifier($sql, $offset + 1);
+                $previousSignificant = null;
                 continue;
             }
             if ($char === '`' && $this->backtickIdentifiers) {
                 $offset = self::skipBacktickQuotedIdentifier($sql, $offset + 1);
+                $previousSignificant = null;
                 continue;
             }
             if ($char === '$') {
                 $dollarEnd = self::skipDollarQuotedString($sql, $offset);
                 if ($dollarEnd !== null) {
                     $offset = $dollarEnd;
+                    $previousSignificant = null;
                     continue;
                 }
                 if (preg_match('/\G\$[0-9]+/', $sql, $match, 0, $offset) === 1) {
                     $offset += strlen($match[0]);
+                    $previousSignificant = null;
                     continue;
                 }
             }
             if ($char === '?' || $char === ':' && self::isIdentifierStart($sql[$offset + 1] ?? '')) {
                 $offset = self::skipPlaceholder($sql, $offset);
+                $previousSignificant = null;
                 continue;
             }
 
             if (!self::isIdentifierStart($char)) {
                 $offset++;
+                $previousSignificant = null;
                 continue;
             }
 
@@ -158,6 +167,7 @@ final class SqlClockDialect
             $word = substr($sql, $offset, $end - $offset);
             $lower = strtolower($word);
             $next = self::nextNonSpace($sql, $end);
+            $significantBefore[$offset] = $previousSignificant;
 
             $catalogStart = $this->pgCatalogClockFunctionStart($sql, $offset, $lower);
             if ($this->isQualified($sql, $offset, $next) && $catalogStart === null) {
@@ -165,6 +175,7 @@ final class SqlClockDialect
                 continue;
             }
             $matchStart = $catalogStart ?? $offset;
+            $columnDefault = ($significantBefore[$matchStart] ?? null) === 'default';
 
             $matchCount = count($matches);
             if (array_key_exists($lower, $this->clockKeywords)) {
@@ -173,26 +184,27 @@ final class SqlClockDialect
                     $close = $this->closingParenthesis($sql, $next);
                     $tokenEnd = $close === null ? $end : $close + 1;
                 }
-                $matches[] = self::match($matchStart, $tokenEnd, $lower);
+                $matches[] = self::match($matchStart, $tokenEnd, $lower, $columnDefault);
             } elseif (array_key_exists($lower, $this->clockFunctions) && ($sql[$next] ?? '') === '(') {
                 $close = $this->closingParenthesis($sql, $next);
                 $tokenEnd = $close === null ? $end : $close + 1;
-                $matches[] = self::match($matchStart, $tokenEnd, $lower . '()');
+                $matches[] = self::match($matchStart, $tokenEnd, $lower . '()', $columnDefault);
             } elseif (array_key_exists($lower, $this->emptyArgumentClockFunctions) && ($sql[$next] ?? '') === '(') {
                 $close = $this->closingParenthesis($sql, $next);
                 if ($close !== null && trim(substr($sql, $next + 1, $close - $next - 1)) === '') {
-                    $matches[] = self::match($offset, $close + 1, $lower . '()');
+                    $matches[] = self::match($matchStart, $close + 1, $lower . '()', $columnDefault);
                 }
             }
 
             if (count($matches) === $matchCount && array_key_exists($lower, $this->nowInputFunctions) && ($sql[$next] ?? '') === '(') {
                 $close = $this->closingParenthesis($sql, $next);
                 if ($close !== null && self::containsNowInput(substr($sql, $next + 1, $close - $next - 1))) {
-                    $matches[] = self::match($offset, $close + 1, $lower . "('now')");
+                    $matches[] = self::match($matchStart, $close + 1, $lower . "('now')", $columnDefault);
                 }
             }
 
             $offset = $end;
+            $previousSignificant = $lower;
         }
 
         if ($this->specialDateTimeInputs) {
@@ -204,6 +216,7 @@ final class SqlClockDialect
                     'token' => "'" . trim($quoted['content']) . "'",
                     'offset' => $quoted['start'],
                     'length' => $quoted['end'] - $quoted['start'],
+                    'columnDefault' => false,
                 ];
             }
         }
@@ -224,10 +237,10 @@ final class SqlClockDialect
         return $normalized;
     }
 
-    /** @return array{token: string, offset: int, length: int} */
-    private static function match(int $start, int $end, string $lexeme): array
+    /** @return array{token: string, offset: int, length: int, columnDefault: bool} */
+    private static function match(int $start, int $end, string $lexeme, bool $columnDefault): array
     {
-        return ['token' => $lexeme, 'offset' => $start, 'length' => max(1, $end - $start)];
+        return ['token' => $lexeme, 'offset' => $start, 'length' => max(1, $end - $start), 'columnDefault' => $columnDefault];
     }
 
     private function isQualified(string $sql, int $start, int $next): bool
