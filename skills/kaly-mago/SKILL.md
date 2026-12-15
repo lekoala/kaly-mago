@@ -1,6 +1,6 @@
 ---
 name: kaly-mago
-description: Use Mago and Kaly Mago to analyze PHP, enforce architecture, choose native PHPDoc and language contracts, configure Guard and lint rules, or develop Mago extensions. Apply when working with mago.toml, .mago/worker.php, Kaly Mago attributes, static-analysis diagnostics, deterministic PHP, dependency boundaries, or proposals for new architectural contracts.
+description: Use Mago and Kaly Mago to analyze PHP, enforce architecture, choose native PHPDoc and language contracts, configure Guard and lint rules, review exploratory readability diagnostics, or develop Mago extensions. Apply when working with mago.toml, .mago/worker.php, Kaly Mago attributes, static-analysis diagnostics, deterministic PHP, dependency boundaries, readability reviews, or proposals for new architectural contracts.
 ---
 
 # Mago and Kaly Mago
@@ -61,7 +61,7 @@ The package is a dev dependency. Attributes express static metadata; they are no
 - `BuildTimeOnlyRule`: explicit configured methods restricted to file/directory build-time boundaries; uses native resolved direct instance/static method targets without transitive call-graph analysis.
 - Inventory is optional and target-specific; it reports aggregated resolved edges, not exact call sites or all dynamic uses. Never treat an empty inventory as proof of absence beyond its coverage.
 
-Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations, the nine independent lint rules and the SQL clock analyzer. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
+Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations, the eleven independent lint rules and the SQL clock analyzer. Treat `ComplexConditionRule` and `HiddenMutationRule` as exploratory readability signals: they are disabled by default, advisory and unsuitable for unconditional quality gates. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
 
 ## Design and verification workflow
 

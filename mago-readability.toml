@@ -1,0 +1,10 @@
+extends = "mago.toml"
+
+[extension-hosts.kaly-readability]
+command = ["php", ".mago/readability-worker.php"]
+
+[linter.rules]
+excessive-nesting = { level = "help", function-like-threshold = 4 }
+cyclomatic-complexity = { level = "help" }
+excessive-parameter-list = { level = "help" }
+halstead = { level = "help" }

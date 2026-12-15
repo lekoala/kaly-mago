@@ -2,7 +2,7 @@ PHP ?= php
 COMPOSER_BIN ?= composer
 MAGO ?= vendor/bin/mago
 
-.PHONY: help install update check test test-suite test-rules test-assertions test-fixture-scope test-sql-clock test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-native-probes test-native-probes-reference test-consumer test-consumer-rules test-consumer-architecture format format-check lint
+.PHONY: help install update check test test-suite test-rules test-assertions test-fixture-scope test-sql-clock test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-native-probes test-native-probes-reference test-consumer test-consumer-rules test-consumer-architecture format format-check lint readability
 
 help:
 	@echo make install                       Install Composer dependencies
@@ -25,6 +25,7 @@ help:
 	@echo make test-consumer-rules           Test the rules without any Kaly package
 	@echo make test-consumer-architecture    Test architectural analysis in a consumer project
 	@echo make format                        Rewrite PHP files with Mago
+	@echo make readability                   Run the opt-in readability review
 
 install:
 	$(COMPOSER_BIN) install --no-interaction --no-progress --prefer-dist
@@ -99,3 +100,11 @@ format-check:
 
 lint:
 	$(PHP) $(MAGO) lint --minimum-report-level warning src
+
+readability:
+	$(PHP) $(MAGO) --config mago-readability.toml lint \
+		--only no-assign-in-condition,no-nested-ternary,no-multi-assignments,excessive-nesting,prefer-early-return,cyclomatic-complexity,excessive-parameter-list,halstead,kaly/complex-condition,kaly/hidden-mutation \
+		--minimum-fail-level error \
+		--minimum-report-level help \
+		--reporting-format short \
+		src

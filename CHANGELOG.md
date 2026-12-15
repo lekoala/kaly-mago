@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Experimental opt-in `ComplexConditionRule` and `HiddenMutationRule` readability
+  diagnostics. Both are disabled by default, advisory, free of automatic fixes
+  and selectable independently of the ordinary lint gate.
+- `docs/readability.md` assessing relevant native Mago 1.66.3 rules, documenting
+  a layered `mago-readability.toml` invocation and recording real-code precision
+  and performance evidence.
+- Repository-local `make readability` review using `.mago/readability-worker.php`
+  without changing the normal `make check` or `make test` gates.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

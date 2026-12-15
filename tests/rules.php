@@ -1901,6 +1901,321 @@ check('disallowed-property-name: empty configuration reports nothing', [], lint(
     ],
 ));
 
+$complexCondition = 'new Kaly\\Mago\\Rule\\ComplexConditionRule()';
+$complexConditionCode = 'kaly/complex-condition';
+
+check(
+    'complex-condition: mixed logical groups are reported once at the decision',
+    [
+        'src/Eligibility.php:3 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+        'src/LowPrecedence.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+    ],
+    lint($complexCondition, $complexConditionCode, [
+        'src/Eligibility.php' => <<<'PHP'
+            <?php
+            if (
+                $user->isActive()
+                && ($user->isAdmin() || $organization->hasMember($user))
+                && (!$resource->isLocked() || $user->canOverride())
+            ) {
+                grant($user);
+            }
+            PHP,
+        'src/LowPrecedence.php' => <<<'PHP'
+            <?php
+            if ($a and $b and ($c or $d) and $e) {
+            }
+            PHP,
+    ]),
+);
+
+check(
+    'complex-condition: elseif decisions are reported once',
+    [
+        'src/ElseIf.php:3 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+    ],
+    lint($complexCondition, $complexConditionCode, [
+        'src/ElseIf.php' => <<<'PHP'
+            <?php
+            if ($simple) {
+            } elseif ($a && $b && ($c || $d) && $e) {
+            }
+            PHP,
+    ]),
+);
+
+check(
+    'complex-condition: a homogeneous operator threshold remains an explicit experiment',
+    [
+        'src/Sequence.php:2 kaly/complex-condition: This decision combines 5 logical operators.',
+    ],
+    lint('new Kaly\\Mago\\Rule\\ComplexConditionRule(operatorThreshold: 5)', $complexConditionCode, [
+        'src/Sequence.php' => <<<'PHP'
+            <?php
+            if ($a && $b && $c && $d && $e && $f) {
+                proceed();
+            }
+            PHP,
+    ]),
+);
+
+check('complex-condition: simple conditions and familiar range checks pass', [], lint($complexCondition, $complexConditionCode, [
+    'src/Simple.php' => <<<'PHP'
+        <?php
+        if ($age >= 18 && $age <= 120) {
+            accept();
+        }
+        if (!$user) {
+            return;
+        }
+        if (!$user->isActive()) {
+            return;
+        }
+        if ($a && ($b || $c)) {
+            combine();
+        }
+        if ($a && $b && $c && $d && $e && $f) {
+            proceed();
+        }
+        PHP,
+]));
+
+check(
+    'complex-condition: loops and ternary conditions are decisions',
+    [
+        'src/Decisions.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+        'src/Decisions.php:7 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+        'src/Decisions.php:8 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+        'src/Decisions.php:9 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+    ],
+    lint($complexCondition, $complexConditionCode, [
+        'src/Decisions.php' => <<<'PHP'
+            <?php
+            while ($a && $b && ($c || $d) && $e) {
+                work();
+            }
+            do {
+                work();
+            } while ($a && $b && ($c || $d) && $e);
+            $result = $a && $b && ($c || $d) && $e ? 'yes' : 'no';
+            for (; $a && $b && ($c || $d) && $e;) {
+                work();
+            }
+            PHP,
+    ]),
+);
+
+check('complex-condition: closure expressions are independent scopes', [], lint($complexCondition, $complexConditionCode, [
+    'src/Scope.php' => <<<'PHP'
+        <?php
+        if ($a && $b && array_filter($items, fn($item) => $item->enabled && ($item->admin || $item->owner))) {
+            useItems($items);
+        }
+        PHP,
+]));
+
+check(
+    'complex-condition: registration alone does not activate the advisory rule',
+    [],
+    lint(
+        $complexCondition,
+        $complexConditionCode,
+        [
+            'src/Inactive.php' => <<<'PHP'
+                <?php
+                if ($a && $b && ($c || $d) && $e) {
+                    work();
+                }
+                PHP,
+        ],
+        useOnly: false,
+    ),
+);
+
+check(
+    'complex-condition: linter configuration can activate the advisory rule',
+    [
+        'src/Configured.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+    ],
+    lint(
+        $complexCondition,
+        $complexConditionCode,
+        [
+            'src/Configured.php' => <<<'PHP'
+                <?php
+                if ($a && $b && ($c || $d) && $e) {
+                    work();
+                }
+                PHP,
+        ],
+        useOnly: false,
+        extraConfig: "[linter.rules]\n\"kaly/complex-condition\" = { enabled = true }\n",
+    ),
+);
+
+$hiddenMutation = 'new Kaly\\Mago\\Rule\\HiddenMutationRule()';
+$hiddenMutationCode = 'kaly/hidden-mutation';
+
+check(
+    'hidden-mutation: mutating verbs inside short-circuit decisions and selections are reported',
+    [
+        'src/Hidden.php:2 kaly/hidden-mutation: Potential state-changing call `save()` inside a conditional or value-selection expression.',
+        'src/Hidden.php:4 kaly/hidden-mutation: Potential state-changing call `claimReservation()` inside a conditional or value-selection expression.',
+        'src/Hidden.php:5 kaly/hidden-mutation: Potential state-changing call `insert()` inside a conditional or value-selection expression.',
+        'src/Hidden.php:6 kaly/hidden-mutation: Potential state-changing call `save()` inside a conditional or value-selection expression.',
+        'src/Hidden.php:7 kaly/hidden-mutation: Potential state-changing call `delete()` inside a conditional or value-selection expression.',
+    ],
+    lint($hiddenMutation, $hiddenMutationCode, [
+        'src/Hidden.php' => <<<'PHP'
+            <?php
+            if ($allowed && $repository->save($entity)) {
+            }
+            $conflict = $refusal ?? $this->claimReservation($reservation);
+            $result = $existing ?? $repository->insert($input);
+            $selected = $useExisting ? $repository->save($entity) : null;
+            if ($allowed and $repository->delete($entity)) {
+            }
+            PHP,
+    ]),
+);
+
+check(
+    'hidden-mutation: syntactic writes inside selections are definite findings',
+    [
+        'src/Writes.php:2 kaly/hidden-mutation: Write operation inside a conditional or value-selection expression.',
+        'src/Writes.php:3 kaly/hidden-mutation: Write operation inside a conditional or value-selection expression.',
+        'src/Writes.php:4 kaly/hidden-mutation: Write operation inside a conditional or value-selection expression.',
+    ],
+    lint($hiddenMutation, $hiddenMutationCode, [
+        'src/Writes.php' => <<<'PHP'
+            <?php
+            $result = $existing ?? ($cache[$key] = computeValue());
+            $selected = $useExisting ? $state['count']++ : $fallback;
+            if ($enabled && $state['counter']--) {
+            }
+            PHP,
+    ]),
+);
+
+check('hidden-mutation: ordinary assignments and logical-condition assignment overlap stay outside this rule', [], lint(
+    $hiddenMutation,
+    $hiddenMutationCode,
+    [
+        'src/OrdinaryWrites.php' => <<<'PHP'
+            <?php
+            $line = fgets($stream);
+            if (($line = fgets($stream)) !== false) {
+            }
+            if (($loaded = loadValue()) && $loaded->isValid()) {
+            }
+            $path = $tokens[++$index] ?? '';
+            $next = $tokens[(++$index)] ?? '';
+            $enabled = $flag && ($cache[$key] = computeValue());
+            return $this->cachedValue ??= $this->computeValue();
+            PHP,
+    ],
+));
+
+check('hidden-mutation: explicit commands, ordinary fallbacks and familiar idioms pass', [], lint($hiddenMutation, $hiddenMutationCode, [
+    'src/Explicit.php' => <<<'PHP'
+        <?php
+        $repository->save($entity);
+        if (!$repository->save($entity)) {
+            return Failure::writeFailed();
+        }
+        $value = $input ?? $default;
+        return $this->cachedValue ??= $this->computeValue();
+        PHP,
+    'src/Stream.php' => <<<'PHP'
+        <?php
+        while (($line = fgets($stream)) !== false) {
+            consumeLine($line);
+        }
+        PHP,
+]));
+
+check(
+    'hidden-mutation: factory-like verbs are an explicit consumer vocabulary choice',
+    [
+        'src/Create.php:2 kaly/hidden-mutation: Potential state-changing call `create()` inside a conditional or value-selection expression.',
+    ],
+    lint('new Kaly\\Mago\\Rule\\HiddenMutationRule(mutatingVerbs: [\'create\'])', $hiddenMutationCode, [
+        'src/Create.php' => <<<'PHP'
+            <?php
+            $result = $existing ?? $repository->create($input);
+            PHP,
+    ]),
+);
+
+check('hidden-mutation: direct ternary conditions and closure bodies are not embedded mutations', [], lint(
+    $hiddenMutation,
+    $hiddenMutationCode,
+    [
+        'src/Boundaries.php' => <<<'PHP'
+            <?php
+            $result = $repository->save($entity) ? 'saved' : 'failed';
+            $callback = $allowed && fn() => $repository->save($entity);
+            $savable = $allowed && $repository->savable($entity);
+            PHP,
+    ],
+));
+
+check(
+    'hidden-mutation: verb prefixes require a meaningful name boundary',
+    [
+        'src/Names.php:2 kaly/hidden-mutation: Potential state-changing call `saveEntity()` inside a conditional or value-selection expression.',
+        'src/Names.php:4 kaly/hidden-mutation: Potential state-changing call `delete_record()` inside a conditional or value-selection expression.',
+    ],
+    lint($hiddenMutation, $hiddenMutationCode, [
+        'src/Names.php' => <<<'PHP'
+            <?php
+            if ($allowed && $repository->saveEntity($entity)) {
+            }
+            if ($allowed && delete_record($id)) {
+            }
+            if ($allowed && $repository->savable($entity)) {
+            }
+            PHP,
+    ]),
+);
+
+check(
+    'hidden-mutation: registration alone does not activate the advisory rule',
+    [],
+    lint(
+        $hiddenMutation,
+        $hiddenMutationCode,
+        [
+            'src/Inactive.php' => <<<'PHP'
+                <?php
+                if ($allowed && $repository->save($entity)) {
+                }
+                PHP,
+        ],
+        useOnly: false,
+    ),
+);
+
+check(
+    'hidden-mutation: linter configuration can activate the advisory rule',
+    [
+        'src/Configured.php:2 kaly/hidden-mutation: Potential state-changing call `save()` inside a conditional or value-selection expression.',
+    ],
+    lint(
+        $hiddenMutation,
+        $hiddenMutationCode,
+        [
+            'src/Configured.php' => <<<'PHP'
+                <?php
+                if ($allowed && $repository->save($entity)) {
+                }
+                PHP,
+        ],
+        useOnly: false,
+        extraConfig: "[linter.rules]\n\"kaly/hidden-mutation\" = { enabled = true }\n",
+    ),
+);
+
 expectFailure('rule harness: a broken extension is an error, not an empty pass', static function (): void {
     lint(
         'new Kaly\\Mago\\Rule\\NoExitRule()',

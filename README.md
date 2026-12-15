@@ -6,6 +6,7 @@ Kaly Mago extends Mago rather than reimplementing it. It combines:
 
 - architectural contracts enforced through Mago's analyzer;
 - independent lint rules for deterministic and maintainable PHP;
+- exploratory, opt-in readability diagnostics;
 - optional kaly-di and kaly-tpl integrations;
 - versioned documentation and an agent skill describing what PHP, Mago,
   Guard and the native linter already guarantee.
@@ -130,8 +131,11 @@ inheritance capabilities are compared in
 
 ## Lint rules
 
-Rules are independent objects passed through `rules:`. Passing an object
-activates its rule; no rule runs merely because the package is installed. The detailed reference is [docs/rules.md](docs/rules.md); the documentation index is [docs/README.md](docs/README.md).
+Rules are independent objects passed through `rules:`. Most rules activate
+when registered; the exploratory readability rules below remain disabled unless
+explicitly selected. No rule runs merely because the package is installed. The
+detailed reference is [docs/rules.md](docs/rules.md); the documentation index is
+[docs/README.md](docs/README.md).
 
 | Rule | Purpose |
 |---|---|
@@ -151,6 +155,23 @@ These rules complement native configuration. Use native PHP features, Mago
 analysis, Guard and configurable lint rules first when they already express the
 guarantee; Kaly rules remain useful where argument-sensitive or ecosystem
 semantics are needed.
+
+## Exploratory readability review
+
+Readability diagnostics are advisory rather than correctness claims. They are
+disabled by default, have no automatic fixes and are selected explicitly for a
+review rather than added to the ordinary quality gate.
+
+| Rule | Purpose |
+|---|---|
+| `kaly/complex-condition` | Identify decisions that heavily mix logical conjunction and disjunction |
+| `kaly/hidden-mutation` | Identify embedded writes and potentially state-changing calls hidden in short-circuit decisions or value selections |
+
+The native Mago readability-rule assessment, activation example, independent
+`mago-readability.toml` invocation, real-code findings and precision/performance
+evidence live in [docs/readability.md](docs/readability.md). This repository can
+run the same opt-in review with `make readability`; the target is not part of
+`make check` or `make test`.
 
 ## Integrations
 

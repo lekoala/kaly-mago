@@ -4,8 +4,10 @@
 
 - [Architectural contracts](architectural-contracts.md) — complete semantics,
   composition, inventory, activation cadence and limitations.
-- [Lint rules](rules.md) — configuration and exact guarantees of the nine
+- [Lint rules](rules.md) — configuration and exact guarantees of the eleven
   independent rules.
+- [Exploratory readability review](readability.md) — native Mago assessment,
+  opt-in readability diagnostics, independent invocation and evaluation evidence.
 
 ## Integrations
 

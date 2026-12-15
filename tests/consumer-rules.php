@@ -63,6 +63,10 @@ try {
         $workspace . '/src/pipeline.php',
         "<?php\n\$names = array_map(trim(...), array_map(trim(...), array_map(trim(...), \$rows)));\n",
     );
+    file_put_contents(
+        $workspace . '/src/readability.php',
+        "<?php\nif (\$a && \$b && (\$c || \$d) && \$e) {\n}\n\$value = \$existing ?? \$repository->save(\$input);\n",
+    );
     file_put_contents($workspace . '/tests/Architecture/ScanTest.php', "<?php\ntoken_get_all('<?php');\n");
     file_put_contents(
         $workspace . '/src/assertion-consumer.php',
@@ -83,6 +87,8 @@ try {
         . "        new Kaly\\Mago\\Rule\\NoSourceScanTestRule(),\n"
         . "        new Kaly\\Mago\\Rule\\PreferListHelperRule(),\n"
         . "        new Kaly\\Mago\\Rule\\NoNestedArrayPipelineRule(),\n"
+        . "        new Kaly\\Mago\\Rule\\ComplexConditionRule(),\n"
+        . "        new Kaly\\Mago\\Rule\\HiddenMutationRule(),\n"
         . "        new Kaly\\Mago\\Rule\\DisallowedPropertyNamesRule(\n"
         . "            sourceRoots: ['src'],\n"
         . "            properties: ['updatedAt' => 'Use an explicit domain timestamp or revision.'],\n"
@@ -120,6 +126,10 @@ try {
             'kaly/no-nested-array-pipeline',
             '--only',
             'kaly/disallowed-property-name',
+            '--only',
+            'kaly/complex-condition',
+            '--only',
+            'kaly/hidden-mutation',
             '--reporting-format',
             'json',
         ],
@@ -157,6 +167,8 @@ try {
         'kaly/prefer-list-helper',
         'kaly/no-nested-array-pipeline',
         'kaly/disallowed-property-name',
+        'kaly/complex-condition',
+        'kaly/hidden-mutation',
     ];
     $diagnostics = [];
     foreach ($report['issues'] as $issue) {
@@ -178,6 +190,8 @@ try {
         'src/mutation.php:2 kaly/no-ambient-state-mutation: `putenv()` mutates process-wide runtime state.',
         'src/pipeline.php:2 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
         'src/property.php:6 kaly/disallowed-property-name: Property ConsumerSchedule::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/readability.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+        'src/readability.php:4 kaly/hidden-mutation: Potential state-changing call `save()` inside a conditional or value-selection expression.',
         'src/stop.php:2 kaly/no-exit: exit/die ends the surrounding process with its own status.',
         'tests/Architecture/ScanTest.php:2 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
     ];
