@@ -126,7 +126,10 @@ shapes are:
 - interpolated strings and concatenation operands only from the statically
   visible start of the expression; contiguous pieces are scanned as one SQL
   string so quoting context is preserved, while fragments after a dynamic
-  boundary are not interpreted;
+  boundary are not interpreted. A keyword or quoted special input ending
+  exactly at that boundary is not reported unless it is statically terminated,
+  because the unknown suffix could continue it (`current_date` could become
+  `current_date_column`);
 - `sprintf()`, `implode()` and `join()` only when the format or separator and
   every substituted piece are statically known strings; the result is scanned
   as one SQL string so SQL quoting context is preserved;

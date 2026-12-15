@@ -639,8 +639,10 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         }
 
         $pieces = [];
+        $truncated = !$extraction['endsStatic'];
         foreach ($extraction['pieces'] as $index => $piece) {
             if ($index > 0 && !$piece['joinPrevious']) {
+                $truncated = true;
                 break;
             }
             $pieces[] = $piece;
@@ -659,6 +661,14 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         }
 
         foreach ($this->dialect->scan($sql) as $match) {
+            $matchEnd = $match['offset'] + $match['length'];
+            if ($truncated && $matchEnd === strlen($sql) && $matchEnd > 0) {
+                $lastByte = $sql[$matchEnd - 1];
+                if (ctype_alnum($lastByte) || $lastByte === '_' || $lastByte === '$' || $lastByte === "'") {
+                    continue;
+                }
+            }
+
             $node = null;
             foreach ($map as $part) {
                 if ($part['end'] > $part['start'] && $match['offset'] >= $part['start'] && $match['offset'] < $part['end']) {

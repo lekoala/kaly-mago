@@ -204,8 +204,9 @@ clock through tokens such as `now()`, `CURRENT_DATE` or `clock_timestamp()`.
 The analyzer understands literals, heredoc/nowdoc, statically visible
 interpolation/concatenation prefixes, statically evaluable
 `sprintf()`/`implode()` calls, and constants or local SQL variables exposed as
-literals by Mago; dynamic query construction remains a documented false
-negative. Column defaults such as `DEFAULT CURRENT_TIMESTAMP` are reported by
+literals by Mago; dynamic query construction and clock tokens ending
+ambiguously at a dynamic boundary remain documented false negatives. Column
+defaults such as `DEFAULT CURRENT_TIMESTAMP` are reported by
 default. Sinks, source roots, exemptions and SQL dialects are configurable,
 with presets for Doctrine DBAL-style connections, kaly-db and opt-in Doctrine
 DQL. See [docs/sql-clock.md](docs/sql-clock.md).

@@ -297,6 +297,13 @@ $files = [
                 $magic->executeWithTag('report', 'select current_date');
                 $db->executeQuery('select now()' . $parameterSql);
                 $db->executeQuery("select now(){$parameterSql}");
+                $db->executeQuery('select current_date ' . $parameterSql);
+                $db->executeQuery("select current_date {$parameterSql}");
+                $db->executeQuery("select timestamp 'now' " . $parameterSql);
+                $db->executeQuery("select timestamp 'now'" . $parameterSql);
+                $db->executeQuery('select current_date' . $parameterSql);
+                $db->executeQuery("select current_date{$parameterSql}");
+                $db->executeQuery("select current_date{$parameterSql} more");
                 $repeatedSql = 'select now()';
                 $repeatedSql = 'select current_date';
                 $db->executeQuery($repeatedSql);
@@ -543,6 +550,9 @@ try {
         $expect($line('src/cases.php', '$magic->executeWithTag'), 'current_date'),
         $expect($line('src/cases.php', '. $parameterSql);'), 'now()'),
         $expect($line('src/cases.php', '"select now(){$parameterSql}"'), 'now()'),
+        $expect($line('src/cases.php', "'select current_date ' ."), 'current_date'),
+        $expect($line('src/cases.php', '"select current_date {$parameterSql}"'), 'current_date'),
+        $expect($line('src/cases.php', "\"select timestamp 'now' \" ."), "'now'"),
         $expect($line('src/cases.php', '$db->executeQuery($repeatedSql)'), 'current_date'),
         $expect($line('src/cases.php', 'default current_timestamp'), 'current_timestamp'),
         $expect($line('src/cases.php', 'default pg_catalog.now()'), 'now()'),
