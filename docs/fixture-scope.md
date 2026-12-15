@@ -57,7 +57,9 @@ The lifecycle diagnostic is a warning:
 Configuration is validated semantically after analysis. A target naming an
 unknown class-like or method reports error `kaly/invalid-fixture-scope-target`
 instead of silently making the rule ineffective; correct the configured
-`Class::method` target or remove it.
+`Class::method` target or remove it. A class with `__call`
+is treated as actionable because PHP can dispatch otherwise undeclared names
+there; the analyzer cannot know which dynamic names the implementation accepts.
 
 It means that the configured operation may be repeated for every test. Move it
 to the appropriate shared scope or document why per-test construction is
@@ -130,5 +132,6 @@ The regression corpus is `tests/fixture-scope.php`. It executes local API
 fixtures for PHPUnit and kaly-tests, proves positive and negative lifecycle
 placement, inherited PHPUnit test classes, aliased `Scope` constants, omitted
 scopes, worker scopes, named arguments, release callbacks, conditional and
-unpacked-scope conservatism, and semantic invalid-target diagnostics both in
-the standalone plugin and when composed with architectural analysis.
+unpacked-scope conservatism, magic-method dispatch and semantic invalid-target
+diagnostics both in the standalone plugin and when composed with architectural
+analysis.

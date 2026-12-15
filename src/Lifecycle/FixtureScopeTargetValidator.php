@@ -30,13 +30,24 @@ final class FixtureScopeTargetValidator implements AfterAnalysisHook, MethodTarg
         $this->validateTargets($context, new SourceLocation($file, new Span(0, 0)));
     }
 
+    private function methodIsActionable(AfterAnalysisContext $context, string $class, string $method): bool
+    {
+        if ($context->codebase->getDeclaringMethod($class, $method) !== null) {
+            return true;
+        }
+
+        // PHP magic instance methods handle otherwise undeclared calls. Their accepted
+        // names cannot be validated statically, so treat them as actionable.
+        return $context->codebase->getDeclaringMethod($class, '__call') !== null;
+    }
+
     public function validateTargets(AfterAnalysisContext $context, SourceLocation $configurationLocation): void
     {
         foreach ($this->methods as $method) {
             $error = null;
             if (!$context->codebase->classLikeExists($method['class'])) {
                 $error = "Fixture scope target `{$method['label']}` names an unknown class-like.";
-            } elseif ($context->codebase->getDeclaringMethod($method['class'], $method['method']) === null) {
+            } elseif (!$this->methodIsActionable($context, $method['class'], $method['method'])) {
                 $error = "Fixture scope target `{$method['label']}` names an unknown method.";
             }
             if ($error === null) {

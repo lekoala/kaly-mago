@@ -26,6 +26,11 @@ $files = [
         {
             public function seed(WorldProfile $profile): void {}
         }
+
+        final class MagicWorldSeeder
+        {
+            public function __call(string $name, array $arguments): void {}
+        }
         PHP,
     'phpunit-stub.php' => <<<'PHP'
         <?php
@@ -69,6 +74,7 @@ $files = [
 
         namespace FixtureTests;
 
+        use Fixture\MagicWorldSeeder;
         use Fixture\WorldProfile;
         use Fixture\WorldSeeder;
         use PHPUnit\Framework\TestCase;
@@ -105,8 +111,17 @@ $files = [
             protected function setUp(): void
             {
                 $this->seeder->seed(new WorldProfile());
-                /** @mago-expect analysis:kaly/fixture-scope — intentional per-test recovery probe. */
                 $this->seeder->seed(new WorldProfile());
+            }
+        }
+
+        final class MagicSetupTest extends TestCase
+        {
+            private MagicWorldSeeder $seeder;
+
+            protected function setUp(): void
+            {
+                $this->seeder->seed();
             }
         }
         PHP,
@@ -244,6 +259,7 @@ try {
         . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(\n"
         . "    analyzerPlugins: [new Kaly\\Mago\\Lifecycle\\FixtureScopeRule(sharedFixtureMethods: [\n"
         . "        'Fixture\\\\WorldSeeder::seed',\n"
+        . "        'Fixture\\\\MagicWorldSeeder::seed',\n"
         . "        'Fixture\\\\MissingSeeder::seed',\n"
         . "        'Fixture\\\\WorldSeeder::missing',\n"
         . "    ])],\n"
@@ -315,7 +331,8 @@ try {
         'kaly-cases.php:67 Warning kaly/fixture-scope: ' . $message . ' (a kaly-tests Test resource lifecycle).',
         'kaly-cases.php:78 Warning kaly/fixture-scope: ' . $message . ' (a kaly-tests Test resource lifecycle).',
         'kaly-cases.php:82 Warning kaly/fixture-scope: ' . $message . ' (a kaly-tests Test resource lifecycle).',
-        'phpunit-cases.php:19 Warning kaly/fixture-scope: ' . $message . ' (PHPUnit setUp()).',
+        'phpunit-cases.php:20 Warning kaly/fixture-scope: ' . $message . ' (PHPUnit setUp()).',
+        'phpunit-cases.php:54 Warning kaly/fixture-scope: ' . $message . ' (PHPUnit setUp()).',
     ];
     sort($expected, SORT_NATURAL);
     $invalidExpected = [
@@ -356,6 +373,7 @@ try {
         . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(\n"
         . "    analyzerPlugins: [new Kaly\\Mago\\Lifecycle\\FixtureScopeRule(sharedFixtureMethods: [\n"
         . "        'Fixture\\\\WorldSeeder::seed',\n"
+        . "        'Fixture\\\\MagicWorldSeeder::seed',\n"
         . "        'Fixture\\\\MissingSeeder::seed',\n"
         . "        'Fixture\\\\WorldSeeder::missing',\n"
         . "    ])],\n"
