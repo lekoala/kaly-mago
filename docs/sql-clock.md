@@ -47,13 +47,16 @@ the factory registers this method-call hook through the single `kaly` plugin
 identifier while preserving the public diagnostic code.
 
 Sinks are ordinary `Class::method` strings and default to argument `0`. Use
-`Class::method#argument` for another zero-based argument position:
+`Class::method#argument` for another zero-based argument position, or
+`Class::method#*` when every argument is a SQL fragment (the form used for
+Doctrine ORM `QueryBuilder` predicate and projection methods):
 
 ```php
 new Kaly\Mago\Rule\NoImplicitSqlClockReadRule(
     sqlSinks: [
         'App\\Database\\Connection::executeQuery',
         'App\\Database\\Connection::executeWithTag#1',
+        'App\\Database\\QueryBuilder::where#*',
     ],
     sourceRoots: ['src'],
     allowedFiles: ['src/Schema/MigrationRunner.php'],
@@ -64,8 +67,10 @@ new Kaly\Mago\Rule\NoImplicitSqlClockReadRule(
 `NoImplicitSqlClockReadRule::KALY_DB_SINKS` is the preset for kaly-db's
 `Kaly\Db\Database` SQL methods. `DOCTRINE_DQL_SINKS` is an opt-in preset for
 `EntityManagerInterface::createQuery()` and Doctrine ORM `QueryBuilder` string
-fragments; combine it with `SqlClockDialect::doctrineDql()` when those strings
-are DQL rather than native SQL.
+fragments. Predicate and projection methods scan every argument, while `set()`
+scans the assigned value rather than the field name; combine the preset with
+`SqlClockDialect::doctrineDql()` when those strings are DQL rather than native
+SQL.
 
 Named arguments are resolved through the method signature when Mago exposes it.
 For first-argument sinks, the conventional names `sql`, `query` and `statement`

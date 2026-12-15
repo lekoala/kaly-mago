@@ -20,7 +20,7 @@ use Mago\Sdk\Span;
 final class SqlClockTargetValidator implements AfterAnalysisHook, MethodTargetValidator
 {
     /**
-     * @param non-empty-list<array{class: string, method: string, argument: int, label: string}> $sinks
+     * @param non-empty-list<array{class: string, method: string, argument: int|null, label: string}> $sinks
      */
     public function __construct(
         private readonly array $sinks,
@@ -52,7 +52,7 @@ final class SqlClockTargetValidator implements AfterAnalysisHook, MethodTargetVa
                 $method = $context->codebase->getDeclaringMethod($sink['class'], $sink['method']);
                 if ($method === null && $context->codebase->getDeclaringMethod($sink['class'], '__call') === null) {
                     $error = "SQL clock sink `{$sink['label']}` names an unknown method.";
-                } elseif ($method !== null && !array_key_exists($sink['argument'], $method->parameters)) {
+                } elseif ($method !== null && $sink['argument'] !== null && !array_key_exists($sink['argument'], $method->parameters)) {
                     $error = "SQL clock sink `{$sink['label']}` names argument index {$sink['argument']}, but the method has no such parameter.";
                 }
             }
@@ -65,7 +65,7 @@ final class SqlClockTargetValidator implements AfterAnalysisHook, MethodTargetVa
                 Level::Error,
                 'invalid-sql-clock-sink',
                 Issue::at($error, $configurationLocation)->withHelp(
-                    'Configure a Class::method or Class::method#argument target visible in Mago\'s analyzed metadata.',
+                    'Configure a Class::method, Class::method#argument or Class::method#* target visible in Mago\'s analyzed metadata.',
                 ),
             );
         }

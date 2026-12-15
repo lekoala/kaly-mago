@@ -123,6 +123,78 @@ $files = [
             }
         }
         PHP,
+    'src/dql.php' => <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        namespace Doctrine\ORM;
+
+        interface EntityManagerInterface
+        {
+            public function createQuery(string $dql): object;
+        }
+
+        final class QueryBuilder
+        {
+            public function where(mixed ...$predicates): self
+            {
+                return $this;
+            }
+
+            public function andWhere(mixed $where): self
+            {
+                return $this;
+            }
+
+            public function orWhere(mixed $where): self
+            {
+                return $this;
+            }
+
+            public function having(mixed $having): self
+            {
+                return $this;
+            }
+
+            public function set(string $key, mixed $value): self
+            {
+                return $this;
+            }
+
+            public function select(mixed ...$select): self
+            {
+                return $this;
+            }
+
+            public function addSelect(mixed ...$select): self
+            {
+                return $this;
+            }
+
+            public function orderBy(string $sort, ?string $order = null): self
+            {
+                return $this;
+            }
+        }
+
+        namespace Fixture\Sql;
+
+        use Doctrine\ORM\EntityManagerInterface;
+        use Doctrine\ORM\QueryBuilder;
+
+        final class DqlCases
+        {
+            public function run(EntityManagerInterface $em, QueryBuilder $qb): void
+            {
+                $em->createQuery('select u from User u where u.createdAt > CURRENT_TIMESTAMP()');
+                $qb->where('u.createdAt > CURRENT_TIMESTAMP()', 'u.updatedAt > CURRENT_DATE()');
+                $qb->set('u.updatedAt', 'CURRENT_TIMESTAMP()');
+                $qb->select('u', 'CURRENT_TIME()');
+                $qb->where('u.createdAt > :now');
+            }
+        }
+        PHP,
     'src/cases.php' => <<<'PHP'
         <?php
 
@@ -457,6 +529,38 @@ try {
             );
             exit(1);
         }
+    }
+
+    $dqlWorker =
+        "new Kaly\\Mago\\Rule\\NoImplicitSqlClockReadRule(\n"
+        . "        sqlSinks: Kaly\\Mago\\Rule\\NoImplicitSqlClockReadRule::DOCTRINE_DQL_SINKS,\n"
+        . "        dialect: Kaly\\Mago\\Rule\\SqlClockDialect::doctrineDql(),\n"
+        . '    )';
+    file_put_contents($workspace . '/.mago/worker.php', $worker($dqlWorker));
+    [$dqlStdout, $dqlStderr] = $runMago();
+    $dqlActual = $collect($dqlStdout, 'kaly/no-implicit-sql-clock-read');
+    $dqlExpectedEntries = [
+        $expect($line('src/dql.php', '$em->createQuery'), 'current_timestamp()'),
+        $expect($line('src/dql.php', '$qb->where'), 'current_timestamp()'),
+        $expect($line('src/dql.php', '$qb->where'), 'current_date()'),
+        $expect($line('src/dql.php', '$qb->set'), 'current_timestamp()'),
+        $expect($line('src/dql.php', '$qb->select'), 'current_time()'),
+    ];
+    $dqlExpected = [];
+    foreach ($dqlExpectedEntries as [$expectedLine, $message]) {
+        $dqlExpected[] = "src/dql.php:{$expectedLine} Warning kaly/no-implicit-sql-clock-read: {$message}";
+    }
+    sort($dqlExpected, SORT_NATURAL);
+    if ($dqlActual !== $dqlExpected) {
+        fwrite(
+            STDERR,
+            "Expected DQL diagnostics:\n  "
+            . implode("\n  ", $dqlExpected)
+            . "\nActual:\n  "
+            . implode("\n  ", $dqlActual)
+            . "\n\nRaw report:\n{$dqlStdout}\n{$dqlStderr}\n",
+        );
+        exit(1);
     }
 
     echo "PASSED  sql-clock analyzer corpus\n";

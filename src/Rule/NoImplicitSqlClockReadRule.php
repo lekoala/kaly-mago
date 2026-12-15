@@ -82,20 +82,20 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
     /** @var list<string> */
     public const array DOCTRINE_DQL_SINKS = [
         'Doctrine\\ORM\\EntityManagerInterface::createQuery',
-        'Doctrine\\ORM\\QueryBuilder::where',
-        'Doctrine\\ORM\\QueryBuilder::andWhere',
-        'Doctrine\\ORM\\QueryBuilder::orWhere',
-        'Doctrine\\ORM\\QueryBuilder::having',
-        'Doctrine\\ORM\\QueryBuilder::set',
-        'Doctrine\\ORM\\QueryBuilder::select',
-        'Doctrine\\ORM\\QueryBuilder::addSelect',
+        'Doctrine\\ORM\\QueryBuilder::where#*',
+        'Doctrine\\ORM\\QueryBuilder::andWhere#*',
+        'Doctrine\\ORM\\QueryBuilder::orWhere#*',
+        'Doctrine\\ORM\\QueryBuilder::having#*',
+        'Doctrine\\ORM\\QueryBuilder::set#1',
+        'Doctrine\\ORM\\QueryBuilder::select#*',
+        'Doctrine\\ORM\\QueryBuilder::addSelect#*',
         'Doctrine\\ORM\\QueryBuilder::orderBy',
     ];
 
     /** @var non-empty-list<MethodTarget> */
     private readonly array $targets;
 
-    /** @var non-empty-list<array{class: string, method: string, argument: int, label: string}> */
+    /** @var non-empty-list<array{class: string, method: string, argument: int|null, label: string}> */
     private readonly array $sinks;
 
     private readonly SqlClockDialect $dialect;
@@ -103,7 +103,7 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
     private readonly bool $validateUnknownClasses;
 
     /**
-     * @param list<string>|null $sqlSinks `Class::method` or `Class::method#argument`; null enables the DBAL preset
+     * @param list<string>|null $sqlSinks `Class::method`, `Class::method#argument` or `Class::method#*`; null enables the DBAL preset
      * @param list<string> $sourceRoots Roots whose SQL execution calls must bind time explicitly
      * @param list<string> $allowedFiles Exact files exempted from the policy
      * @param list<string> $allowedDirectories Directories exempted from the policy
@@ -198,14 +198,15 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
                 continue;
             }
 
-            $argument = $this->sqlArgument($context, $call, $sink);
-            if ($argument === null || $argument->unpacked) {
-                continue;
-            }
+            foreach ($this->sqlArguments($context, $call, $sink) as $argument) {
+                if ($argument->unpacked) {
+                    continue;
+                }
 
-            $type = $context->argumentTypes[$argument->index] ?? null;
-            foreach ($this->extractSqlTexts($context, $source, $argument->value, $type) as $fragment) {
-                $this->inspectSql($context, $fragment['text'], $fragment['node']);
+                $type = $context->argumentTypes[$argument->index] ?? null;
+                foreach ($this->extractSqlTexts($context, $source, $argument->value, $type) as $fragment) {
+                    $this->inspectSql($context, $fragment['text'], $fragment['node']);
+                }
             }
         }
     }
@@ -215,22 +216,28 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         $this->targetValidator->validateTargets($context, $configurationLocation);
     }
 
-    /** @return array{class: string, method: string, argument: int, label: string} */
+    /** @return array{class: string, method: string, argument: int|null, label: string} */
     private static function parseSink(string $sink): array
     {
-        if (preg_match('/^([^:]+)::([^:#]+)(?:#([0-9]+))?$/', $sink, $match) !== 1) {
-            throw new InvalidArgumentException('SQL sinks must use the Class::method or Class::method#argument form');
+        if (preg_match('/^([^:]+)::([^:#]+)(?:#([0-9]+|\*))?$/', $sink, $match) !== 1) {
+            throw new InvalidArgumentException('SQL sinks must use the Class::method, Class::method#argument or Class::method#* form');
         }
 
         $class = ltrim($match[1], '\\');
         $method = $match[2];
-        $argument = array_key_exists(3, $match) ? (int) $match[3] : 0;
+        if (!array_key_exists(3, $match)) {
+            $argument = 0;
+        } elseif ($match[3] === '*') {
+            $argument = null;
+        } else {
+            $argument = (int) $match[3];
+        }
 
         return [
             'class' => $class,
             'method' => $method,
             'argument' => $argument,
-            'label' => $class . '::' . $method . '#' . $argument,
+            'label' => $class . '::' . $method . '#' . ($argument ?? '*'),
         ];
     }
 
@@ -268,9 +275,16 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         return false;
     }
 
-    /** @param array{class: string, method: string, argument: int, label: string} $sink */
-    private function sqlArgument(NodeAnalysisContext $context, CallExpression $call, array $sink): ?CallArgument
+    /**
+     * @param array{class: string, method: string, argument: int|null, label: string} $sink
+     * @return list<CallArgument>
+     */
+    private function sqlArguments(NodeAnalysisContext $context, CallExpression $call, array $sink): array
     {
+        if ($sink['argument'] === null) {
+            return $call->arguments;
+        }
+
         $names = [];
         $method = $context->codebase->getDeclaringMethod($sink['class'], $sink['method']);
         if ($method !== null && array_key_exists($sink['argument'], $method->parameters)) {
@@ -287,11 +301,11 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         foreach ($names as $name) {
             $argument = $call->getArgument($sink['argument'], $name);
             if ($argument !== null) {
-                return $argument;
+                return [$argument];
             }
         }
 
-        return null;
+        return [];
     }
 
     /**
