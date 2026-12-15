@@ -540,14 +540,16 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
 
         $values = [];
         foreach ($source->getChildren($array) as $element) {
-            $valueElement = $element->kind === NodeKind::ValueArrayElement
-                ? $element
-                : $source->getFirstDescendant($element, NodeKind::ValueArrayElement);
-            if ($valueElement === null) {
-                return null;
+            if ($element->kind === NodeKind::ArrayElement) {
+                $element = $source->getChildren($element)[0] ?? $element;
             }
 
-            $valueNode = $source->getChildren($valueElement)[0] ?? null;
+            $elementChildren = $source->getChildren($element);
+            $valueNode = match ($element->kind) {
+                NodeKind::ValueArrayElement => $elementChildren[0] ?? null,
+                NodeKind::KeyValueArrayElement => $elementChildren[1] ?? null,
+                default => null,
+            };
             if ($valueNode === null) {
                 return null;
             }

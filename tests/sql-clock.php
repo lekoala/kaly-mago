@@ -280,6 +280,7 @@ $files = [
                 $db->executeQuery(sprintf('select %s', 'now()'));
                 $db->executeQuery(implode(' ', ['select', 'now()']));
                 $db->executeQuery(implode(['select ', 'now()']));
+                $db->executeQuery(implode('', ['prefix' => 'select ', 'clock' => 'now()']));
                 $db->executeQuery(Statements::SQL);
                 $db->executeQuery(self::OWN_SQL);
                 $db->executeQuery(parent::PARENT_SQL);
@@ -311,6 +312,7 @@ $files = [
                 $db->executeQuery('select * from x where x = ' . "'" . 'now()' . "'");
                 $db->executeQuery(sprintf("select '%s'", 'now()'));
                 $db->executeQuery(implode('', ["select '", 'now()', "'"]));
+                $db->executeQuery(implode('', ['now()' => 'select 1']));
                 $db->executeQuery("select '" . $parameterSql . "now()' ");
                 $db->executeQuery("select '{$parameterSql}now()' ");
                 $db->executeQuery('select current_' . $parameterSql . 'date');
@@ -520,6 +522,7 @@ try {
         $expect($line('src/cases.php', "sprintf('select %s', 'now()'"), 'now()'),
         $expect($line('src/cases.php', 'implode'), 'now()'),
         $expect($line('src/cases.php', 'implode(['), 'now()'),
+        $expect($line('src/cases.php', "'prefix' =>"), 'now()'),
         $expect($line('src/cases.php', 'Statements::SQL'), 'statement_timestamp()'),
         $expect($line('src/cases.php', 'self::OWN_SQL'), 'localtime'),
         $expect($line('src/cases.php', 'parent::PARENT_SQL'), 'now()'),
