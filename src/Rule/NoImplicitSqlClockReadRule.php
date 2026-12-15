@@ -591,8 +591,14 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         if ($node->kind === NodeKind::LiteralString) {
             $literal = $source->getLiteralString($node);
             if ($literal === null) {
-                $text = $source->getText($node);
-                $literal = strlen($text) >= 2 ? substr($text, 1, -1) : $text;
+                $text = trim($source->getText($node));
+                if (strlen($text) < 2 || $text[0] !== "'" && $text[0] !== '"' || $text[strlen($text) - 1] !== $text[0]) {
+                    return null;
+                }
+                $literal = substr($text, 1, -1);
+                if (str_contains($literal, "\\") || str_contains($literal, $text[0]) || $text[0] === '"' && str_contains($literal, '$')) {
+                    return null;
+                }
             }
 
             return preg_match('/^[+-]?\d+$/', $literal) === 1 ? null : $literal;
