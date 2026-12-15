@@ -6,6 +6,7 @@ Kaly Mago extends Mago rather than reimplementing it. It combines:
 
 - architectural contracts enforced through Mago's analyzer;
 - independent lint rules for deterministic and maintainable PHP;
+- exploratory, opt-in readability diagnostics;
 - optional kaly-di and kaly-tpl integrations;
 - versioned documentation and an agent skill describing what PHP, Mago,
   Guard and the native linter already guarantee.
@@ -130,8 +131,11 @@ inheritance capabilities are compared in
 
 ## Lint rules
 
-Rules are independent objects passed through `rules:`. Passing an object
-activates its rule; no rule runs merely because the package is installed. The detailed reference is [docs/rules.md](docs/rules.md); the documentation index is [docs/README.md](docs/README.md).
+Rules are independent objects passed through `rules:`. Most rules activate
+when registered; the exploratory readability rules below remain disabled unless
+explicitly selected. No rule runs merely because the package is installed. The
+detailed reference is [docs/rules.md](docs/rules.md); the documentation index is
+[docs/README.md](docs/README.md).
 
 | Rule | Purpose |
 |---|---|
@@ -142,7 +146,7 @@ activates its rule; no rule runs merely because the package is installed. The de
 | `kaly/disallowed-property-name` | Enforce a project-owned property declaration naming policy |
 | `kaly/no-source-scan-test` | Keep architecture tests from reparsing PHP source |
 | `kaly/prefer-list-helper` | Prefer the configured list helper for recognized reindexed filters |
-| `kaly/no-nested-array-pipeline` | Name or flatten deeply nested array/list pipelines |
+| `kaly/no-nested-array-pipeline` | Make deeply nested array/list transformations easier to follow |
 | `kaly/tpl-escaped-output` | Require explicitly escaped or trusted output in PHP templates |
 
 `kaly/disallowed-property-name` ships with an empty policy: registering it without configured property names reports nothing, while registering a non-empty policy activates it like the other rules. Consumers can still disable it in `[linter.rules]`.
@@ -151,6 +155,26 @@ These rules complement native configuration. Use native PHP features, Mago
 analysis, Guard and configurable lint rules first when they already express the
 guarantee; Kaly rules remain useful where argument-sensitive or ecosystem
 semantics are needed.
+
+## Exploratory readability review
+
+Readability diagnostics are advisory rather than correctness claims. They are
+disabled by default, have no automatic fixes and are selected explicitly for a
+review rather than added to the ordinary quality gate.
+
+| Rule | Purpose |
+|---|---|
+| `kaly/complex-condition` | Identify decisions that heavily mix logical conjunction and disjunction |
+| `kaly/hidden-mutation` | Identify embedded writes and potentially state-changing calls hidden in short-circuit decisions or value selections |
+
+[docs/readability.md](docs/readability.md) starts with the consumer quick start,
+explains existing-worker and dedicated-worker integration, and describes how to
+review findings without treating them as mandatory fixes. Experimental findings
+and performance evidence live in
+[docs/readability-evaluation.md](docs/readability-evaluation.md). This repository
+can run the same opt-in review with its local `make readability` target; the
+target is not part of `make check` or `make test` and is not automatically
+available in consumer projects.
 
 ## Integrations
 

@@ -5,6 +5,26 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Experimental opt-in `ComplexConditionRule` and `HiddenMutationRule` readability
+  diagnostics. Both are disabled by default, advisory, free of automatic fixes
+  and selectable independently of the ordinary lint gate.
+- `KalyExtension::createReadability()` for a dedicated worker whose distinct
+  extension identifier can coexist with the ordinary Kaly worker.
+- `docs/readability.md` covering consumer quick start, result handling, native
+  Mago configuration and diagnostic contracts, with experimental evidence in
+  `docs/readability-evaluation.md`.
+- Repository-local `make readability` review using `.mago/readability-worker.php`
+  without changing the normal `make check` or `make test` gates.
+
+### Changed
+
+- `NoNestedArrayPipelineRule` remediation guidance now prefers intermediate
+  variables or a straightforward loop rather than automatic method extraction.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

@@ -174,10 +174,12 @@ Register objects under `rules:`. Check the installed constructors before changin
 | `NoAmbientStateMutationRule` | Restrict process-wide mutations to bootstrap; distinguish accessor read/null from setting a value (`umask`, `error_reporting`, etc.); unpacked arguments may be unknown. |
 | `NoImplicitClockReadRule` | Restrict implicit wall-clock reads; explicit absolute dates/timestamps and unknown inputs are not automatically forbidden; inject `Psr\Clock\ClockInterface`. |
 | `DisallowedPropertyNamesRule` | Consumer-owned exact property declaration names within source roots, per-name explanations and declaring class-like exceptions; syntax-only, no persistence/ORM inference, no default blacklist. Registering a non-empty policy activates it; the empty default reports nothing and Mago configuration can still disable it. Native `property-name` is casing-only and Guard has no property target. |
-| `NoNestedArrayPipelineRule` | Limit deeply nested array/list pipelines; name a chain or use a loop. |
+| `NoNestedArrayPipelineRule` | Readability-oriented limit on deeply nested array/list pipelines; prefer intermediate variables or a straightforward loop, active when registered for compatibility. |
 | `NoSourceScanTestRule` | Architecture tests should not scan PHP source to assert source patterns; use Guard, lint or semantic contracts. Parser-invisible metadata may still require an explicit behavioral test. |
 | `PreferListHelperRule` | Prefer the configured Kaly list helper for recognized reindexed filter patterns; no unsafe automatic predicate conversion. |
 | `TplEscapedOutputRule` | Template-specific escaping and trusted HTML conventions; syntax-local and not a comprehensive XSS guarantee. |
+| `ComplexConditionRule` | Experimental readability diagnostic for decisions heavily mixing logical conjunction/disjunction; disabled by default, advisory, no fixer. |
+| `HiddenMutationRule` | Experimental readability diagnostic for embedded writes and verb-named potentially mutating calls in short-circuit decisions or value selections; disabled by default, heuristic for calls, no purity analysis. |
 
 Example clock rule:
 
@@ -194,7 +196,7 @@ $extension = KalyExtension::create(
 );
 ```
 
-Use the most specific justified exception. Do not suppress a clock warning by wrapping the same wall-clock read in an arbitrary helper. Prefer injected time and test the behavior deterministically. Do not claim syntax-only rules resolve arbitrary dynamic calls or cross-file homonyms.
+Use the most specific justified exception. Do not suppress a clock warning by wrapping the same wall-clock read in an arbitrary helper. Prefer injected time and test the behavior deterministically. Do not claim syntax-only rules resolve arbitrary dynamic calls or cross-file homonyms. Readability rules are opt-in review signals: registering them does not activate an ordinary lint run unless they are explicitly selected or configured; see `docs/readability.md` before treating one as a gate. A dedicated readability worker should use `KalyExtension::createReadability()` so it can coexist with the ordinary extension host.
 
 ## SQL clock analyzer
 
@@ -211,6 +213,8 @@ The default PostgreSQL dialect reports database clock functions and keywords wit
 - [Kaly Mago README](../../../README.md)
 - [Architectural contracts](../../../docs/architectural-contracts.md)
 - [Lint rules](../../../docs/rules.md)
+- [Exploratory readability review](../../../docs/readability.md)
+- [Readability evaluation evidence](../../../docs/readability-evaluation.md)
 - [SQL clock analysis](../../../docs/sql-clock.md)
 - [Native Mago contracts](../../../docs/native-mago-contracts.md)
 - [Native capability audit](native-mago-audit.md)

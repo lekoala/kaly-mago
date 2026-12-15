@@ -63,6 +63,10 @@ try {
         $workspace . '/src/pipeline.php',
         "<?php\n\$names = array_map(trim(...), array_map(trim(...), array_map(trim(...), \$rows)));\n",
     );
+    file_put_contents(
+        $workspace . '/src/readability.php',
+        "<?php\nif (\$a && \$b && (\$c || \$d) && \$e) {\n}\n\$value = \$existing ?? \$repository->save(\$input);\n",
+    );
     file_put_contents($workspace . '/tests/Architecture/ScanTest.php', "<?php\ntoken_get_all('<?php');\n");
     file_put_contents(
         $workspace . '/src/assertion-consumer.php',
@@ -95,8 +99,19 @@ try {
         . ")))->run();\n",
     );
     file_put_contents(
+        $workspace . '/.mago/readability-worker.php',
+        "<?php\nrequire "
+        . var_export($workspace . '/vendor/autoload.php', true)
+        . ";\n"
+        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::createReadability()))->run();\n",
+    );
+    file_put_contents(
         $workspace . '/mago.toml',
         "[source]\npaths = [\"src\", \"tests\"]\n" . "[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
+    );
+    file_put_contents(
+        $workspace . '/mago-readability.toml',
+        "extends = \"mago.toml\"\n\n[extension-hosts.kaly-readability]\ncommand = [\"php\", \".mago/readability-worker.php\"]\n",
     );
 
     $process = proc_open(
@@ -105,6 +120,8 @@ try {
             $workspace . '/vendor/bin/mago',
             '--workspace',
             $workspace,
+            '--config',
+            $workspace . '/mago-readability.toml',
             'lint',
             '--only',
             'kaly/no-exit',
@@ -120,6 +137,10 @@ try {
             'kaly/no-nested-array-pipeline',
             '--only',
             'kaly/disallowed-property-name',
+            '--only',
+            'kaly/complex-condition',
+            '--only',
+            'kaly/hidden-mutation',
             '--reporting-format',
             'json',
         ],
@@ -157,6 +178,8 @@ try {
         'kaly/prefer-list-helper',
         'kaly/no-nested-array-pipeline',
         'kaly/disallowed-property-name',
+        'kaly/complex-condition',
+        'kaly/hidden-mutation',
     ];
     $diagnostics = [];
     foreach ($report['issues'] as $issue) {
@@ -178,6 +201,8 @@ try {
         'src/mutation.php:2 kaly/no-ambient-state-mutation: `putenv()` mutates process-wide runtime state.',
         'src/pipeline.php:2 kaly/no-nested-array-pipeline: An array pipeline of 3 nested steps reads inside-out.',
         'src/property.php:6 kaly/disallowed-property-name: Property ConsumerSchedule::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/readability.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+        'src/readability.php:4 kaly/hidden-mutation: Potential state-changing call `save()` inside a conditional or value-selection expression.',
         'src/stop.php:2 kaly/no-exit: exit/die ends the surrounding process with its own status.',
         'tests/Architecture/ScanTest.php:2 kaly/no-source-scan-test: An architecture test may not scan PHP source through token_get_all.',
     ];
@@ -212,7 +237,7 @@ try {
         throw new RuntimeException('The assertion plugins require PHPUnit or kaly-tests in a consumer');
     }
 
-    echo "Rules-only consumer reports the expected diagnostics without any Kaly or testing framework package\n";
+    echo "Rules-only consumer reports the expected diagnostics through coexisting ordinary and readability workers\n";
 } finally {
     $entries = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($workspace, FilesystemIterator::SKIP_DOTS),

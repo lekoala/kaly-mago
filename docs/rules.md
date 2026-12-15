@@ -1,6 +1,11 @@
 # Lint rules
 
-Rules are independent objects. Pass the ones you want to the extension:
+Rules are independent objects. Pass the ones you want to register to the
+extension. Most rules activate when registered. `NoNestedArrayPipelineRule` is
+readability-oriented but keeps that activation behavior for compatibility. The
+two exploratory readability rules at the end of this page are deliberately
+disabled by default: registering them makes them selectable without turning the
+ordinary lint run into a readability gate.
 
 ```php
 use Kaly\Mago\KalyExtension;
@@ -365,9 +370,12 @@ bool-returning callable before switching.
 
 ## `kaly/no-nested-array-pipeline`
 
-Two array steps still read at a glance. From the third step the reader unwinds
-the calls to find the intent; the chain needs a name (a domain helper, a
-private method) or a `foreach`.
+This is a readability-oriented diagnostic with its original activation behavior:
+once registered, it is active in ordinary lint. Two array steps still read at a
+glance. From the third step the reader unwinds the calls to find the intent.
+Prefer intermediate variables or a straightforward loop when they make the
+transformation easier to follow; extract a named helper only when the chain
+represents a meaningful domain operation, not merely to satisfy the diagnostic.
 
 ```php
 // Reported: three steps.
@@ -457,3 +465,55 @@ The rule's method lists are the shared kaly-tpl output policy and match the
 helpers, include/loop helpers and content/block helpers. A future debug-time
 runtime check in kaly-tpl should reuse the same vocabulary. For analyzer setup
 and managed PHPDoc generation, see [Analyze kaly-tpl views](kaly-tpl.md).
+
+## `kaly/complex-condition`
+
+Experimental readability diagnostic, disabled by default. It reports a decision
+in `if`, `elseif`, `while`, `do...while` or a ternary when at least four
+logical operators mix conjunction and disjunction. It counts `&&`, `||`, `and`,
+`or` and `xor`, stops at independent closure/function scopes, measures a nested
+ternary selector separately and keeps Boolean logic in ternary outcomes part of
+the enclosing decision. `for` conditions are intentionally unsupported because
+the lint snapshot does not expose their slots reliably enough.
+
+```php
+new Kaly\Mago\Rule\ComplexConditionRule();
+```
+
+A homogeneous operator count is not a default trigger because real evaluation
+mostly flagged ordinary validation chains. It can still be explored explicitly:
+
+```php
+new Kaly\Mago\Rule\ComplexConditionRule(operatorThreshold: 5);
+```
+
+The diagnostic is advisory and has no fixer. It does not prescribe extracting a
+method or changing short-circuit evaluation.
+
+## `kaly/hidden-mutation`
+
+Experimental readability diagnostic, disabled by default. It reports definite
+write operations embedded in `??` or a ternary outcome, object/array increments
+or decrements embedded in a logical decision, and calls with familiar mutating
+verb prefixes when they are embedded in `&&`, `||`, `and`, `or`, `??` or a
+ternary outcome:
+
+```php
+if ($allowed && $repository->save($entity)) {
+    // reported: the save is hidden inside the decision
+}
+```
+
+The default prefixes are `save`, `insert`, `update`, `delete`, `remove`,
+`consume`, `claim`, `persist` and `flush`, matched only at meaningful name
+boundaries. `create` is not a default because factory names made it noisy in
+real code; consumers with a consistent repository vocabulary can configure it.
+The rule is a heuristic review signal, not a purity or effect analysis. Plain
+scalar cursor increments such as `++$index` are treated as local control flow.
+Native `no-assign-in-condition` remains the mechanism for ordinary assignments
+embedded in `&&`/`||` conditions, avoiding duplicate reports.
+
+See [Exploratory readability review](readability.md) for activation, result
+handling, the native Mago assessment and the independent `mago-readability.toml`
+invocation. Experimental evidence and performance notes live in
+[readability evaluation](readability-evaluation.md).
