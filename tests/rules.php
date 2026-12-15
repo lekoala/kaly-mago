@@ -2334,6 +2334,7 @@ check(
         "src/DayEnd.php:8 {$artificialDayEndCode}: {$artificialDayEndMessage}",
         "src/DayEnd.php:9 {$artificialDayEndCode}: {$artificialDayEndMessage}",
         "src/DayEnd.php:10 {$artificialDayEndCode}: {$artificialDayEndMessage}",
+        "src/DayEnd.php:11 {$artificialDayEndCode}: {$artificialDayEndMessage}",
     ],
     lint($artificialDayEnd, $artificialDayEndCode, [
         'src/DayEnd.php' => <<<'PHP'
@@ -2347,6 +2348,7 @@ check(
             new DateTimeImmutable(datetime: '2026-12-15 23:59:59.000000');
             new DateTimeImmutable('2026-12-15T23:59:59');
             new DateTimeImmutable(timezone: null, datetime: '2026-12-15 23:59:59');
+            new DateTimeImmutable($day . ' 23:59:59' . '.000000');
             PHP,
     ]),
 );
@@ -2366,11 +2368,28 @@ check('artificial-day-end: ordinary clock times, display strings and out-of-scop
             new DateTimeImmutable('2026-12-15 23:59:58');
             new DateTimeImmutable('2026-12-15 23:59:59.654321');
             new DateTimeImmutable($value);
+            new DateTimeImmutable($day . ' 23:59:59' . '.654321');
+            new DateTimeImmutable($prefix . '23:59:59');
+            new DateTimeImmutable(['end' => '23:59:59']);
+            new DateTimeImmutable($formatter->wrap('23:59:59'));
             $endOfDay = 86400 - 1;
             $dayLength - 1;
             PHP,
     ],
 ));
+
+check(
+    'artificial-day-end: registration alone does not activate the advisory rule',
+    [],
+    lint(
+        $artificialDayEnd,
+        $artificialDayEndCode,
+        [
+            'src/Inactive.php' => "<?php\n\$date->setTime(23, 59, 59);\n",
+        ],
+        useOnly: false,
+    ),
+);
 
 $ambiguousMidnight = 'new Kaly\\Mago\\Rule\\AmbiguousMidnightBoundaryRule()';
 $ambiguousMidnightCode = 'kaly/ambiguous-midnight-boundary';

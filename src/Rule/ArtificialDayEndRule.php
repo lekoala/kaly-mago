@@ -29,6 +29,7 @@ final class ArtificialDayEndRule implements Rule
     public const string CODE = 'kaly/artificial-day-end';
 
     private const string ARTIFICIAL_DAY_END = '/(?:^|[\sTt])23:59:59(?:\.(?:0{1,6}|9{1,6}))?$/';
+    private const string ARTIFICIAL_DAY_END_SUFFIX = '/[\sTt]23:59:59(?:\.(?:0{1,6}|9{1,6}))?$/';
 
     public function getDefinition(): RuleDefinition
     {
@@ -113,18 +114,44 @@ final class ArtificialDayEndRule implements Rule
         }
 
         $literal = LiteralValue::string($file, $datetime);
-        if ($literal !== null && preg_match(self::ARTIFICIAL_DAY_END, $literal) === 1) {
-            return true;
+        if ($literal !== null) {
+            return preg_match(self::ARTIFICIAL_DAY_END, $literal) === 1;
         }
 
-        foreach ($file->getDescendants($datetime, NodeKind::LiteralString) as $string) {
-            $literal = LiteralValue::string($file, $string);
-            if ($literal !== null && preg_match(self::ARTIFICIAL_DAY_END, $literal) === 1) {
-                return true;
-            }
+        $suffix = $this->concatenatedStringSuffix($file, $datetime);
+        if ($suffix === null) {
+            return false;
         }
 
-        return false;
+        return preg_match(self::ARTIFICIAL_DAY_END_SUFFIX, $suffix) === 1;
+    }
+
+    private function concatenatedStringSuffix(SourceFile $file, Node $node): ?string
+    {
+        $literal = LiteralValue::string($file, $node);
+        if ($literal !== null) {
+            return $literal;
+        }
+
+        $node = LiteralValue::unwrap($file, $node);
+        if ($node->kind !== NodeKind::Binary) {
+            return null;
+        }
+
+        $children = $file->getChildren($node);
+        $left = $children[0] ?? null;
+        $operator = $children[1] ?? null;
+        $right = $children[2] ?? null;
+        if ($left === null || $operator === null || $right === null || trim($file->getText($operator)) !== '.') {
+            return null;
+        }
+
+        $rightSuffix = $this->concatenatedStringSuffix($file, $right);
+        if ($rightSuffix === null) {
+            return null;
+        }
+
+        return ($this->concatenatedStringSuffix($file, $left) ?? '') . $rightSuffix;
     }
 
     private function datetimeArgument(SourceFile $file, Node $instantiation): ?Node
