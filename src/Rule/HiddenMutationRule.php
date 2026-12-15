@@ -171,7 +171,8 @@ final class HiddenMutationRule implements Rule
                 return true;
             }
             $next = $shortName[$length];
-            if ($next === '_' || $next === '-' || ctype_upper($next)) {
+            $nextCode = ord($next);
+            if ($next === '_' || $next === '-' || $nextCode >= ord('A') && $nextCode <= ord('Z')) {
                 return true;
             }
         }
