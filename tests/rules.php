@@ -2032,6 +2032,21 @@ check(
     ]),
 );
 
+check(
+    'complex-condition: nested ternary decisions are measured once',
+    [
+        'src/NestedTernary.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+    ],
+    lint($complexCondition, $complexConditionCode, [
+        'src/NestedTernary.php' => <<<'PHP'
+            <?php
+            if (($a && $b && ($c || $d) && $e) ? $selected : $fallback) {
+                work();
+            }
+            PHP,
+    ]),
+);
+
 check('complex-condition: closure expressions are independent scopes', [], lint($complexCondition, $complexConditionCode, [
     'src/Scope.php' => <<<'PHP'
         <?php

@@ -193,6 +193,9 @@ final class ComplexConditionRule implements Rule
             if ($node !== $root && $this->isIndependentExpressionScope($node)) {
                 continue;
             }
+            if ($node->kind === NodeKind::Conditional) {
+                continue;
+            }
 
             if ($node->kind === NodeKind::BinaryOperator) {
                 $operator = strtolower(trim($file->getText($node)));
