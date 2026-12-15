@@ -87,8 +87,6 @@ try {
         . "        new Kaly\\Mago\\Rule\\NoSourceScanTestRule(),\n"
         . "        new Kaly\\Mago\\Rule\\PreferListHelperRule(),\n"
         . "        new Kaly\\Mago\\Rule\\NoNestedArrayPipelineRule(),\n"
-        . "        new Kaly\\Mago\\Rule\\ComplexConditionRule(),\n"
-        . "        new Kaly\\Mago\\Rule\\HiddenMutationRule(),\n"
         . "        new Kaly\\Mago\\Rule\\DisallowedPropertyNamesRule(\n"
         . "            sourceRoots: ['src'],\n"
         . "            properties: ['updatedAt' => 'Use an explicit domain timestamp or revision.'],\n"
@@ -101,8 +99,19 @@ try {
         . ")))->run();\n",
     );
     file_put_contents(
+        $workspace . '/.mago/readability-worker.php',
+        "<?php\nrequire "
+        . var_export($workspace . '/vendor/autoload.php', true)
+        . ";\n"
+        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::createReadability()))->run();\n",
+    );
+    file_put_contents(
         $workspace . '/mago.toml',
         "[source]\npaths = [\"src\", \"tests\"]\n" . "[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
+    );
+    file_put_contents(
+        $workspace . '/mago-readability.toml',
+        "extends = \"mago.toml\"\n\n[extension-hosts.kaly-readability]\ncommand = [\"php\", \".mago/readability-worker.php\"]\n",
     );
 
     $process = proc_open(
@@ -111,6 +120,8 @@ try {
             $workspace . '/vendor/bin/mago',
             '--workspace',
             $workspace,
+            '--config',
+            $workspace . '/mago-readability.toml',
             'lint',
             '--only',
             'kaly/no-exit',
@@ -226,7 +237,7 @@ try {
         throw new RuntimeException('The assertion plugins require PHPUnit or kaly-tests in a consumer');
     }
 
-    echo "Rules-only consumer reports the expected diagnostics without any Kaly or testing framework package\n";
+    echo "Rules-only consumer reports the expected diagnostics through coexisting ordinary and readability workers\n";
 } finally {
     $entries = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($workspace, FilesystemIterator::SKIP_DOTS),

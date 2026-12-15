@@ -35,8 +35,11 @@ final class ComplexConditionRule implements Rule
         private readonly ?int $operatorThreshold = null,
         private readonly int $mixedOperatorThreshold = 4,
     ) {
-        if ($this->operatorThreshold !== null && $this->operatorThreshold < 2 || $this->mixedOperatorThreshold < 2) {
-            throw new InvalidArgumentException('Complex-condition thresholds must be at least 2.');
+        if ($this->operatorThreshold !== null && $this->operatorThreshold < 2) {
+            throw new InvalidArgumentException('The complex-condition operator threshold must be at least 2.');
+        }
+        if ($this->mixedOperatorThreshold < 2) {
+            throw new InvalidArgumentException('The complex-condition mixed-operator threshold must be at least 2.');
         }
     }
 
@@ -48,7 +51,7 @@ final class ComplexConditionRule implements Rule
             description: 'Advisory diagnostic for decisions combining several logical operators.',
             defaultLevel: Level::Help,
             defaultEnabled: false,
-            targets: [NodeKind::If, NodeKind::While, NodeKind::DoWhile, NodeKind::For, NodeKind::Conditional],
+            targets: [NodeKind::If, NodeKind::While, NodeKind::DoWhile, NodeKind::Conditional],
         );
     }
 
@@ -87,7 +90,6 @@ final class ComplexConditionRule implements Rule
             NodeKind::If => $this->ifDecisionExpressions($file, $node),
             NodeKind::While => $this->childExpression($file, $node, 1),
             NodeKind::DoWhile => $this->doWhileDecisionExpressions($file, $node),
-            NodeKind::For => $this->forDecisionExpressions($file, $node),
             NodeKind::Conditional => $this->childExpression($file, $node, 0),
             default => [],
         };
@@ -152,31 +154,6 @@ final class ComplexConditionRule implements Rule
         }
 
         return $expressions === [] ? [] : [$expressions[count($expressions) - 1]];
-    }
-
-    /**
-     * `for` omits empty initializer, condition and increment slots from the
-     * concrete tree. Logical operators almost never belong to a useful
-     * initializer or increment, so use that shape instead of reconstructing
-     * the exact semicolon positions.
-     *
-     * @return list<Node>
-     */
-    private function forDecisionExpressions(SourceFile $file, Node $node): array
-    {
-        $expressions = [];
-        foreach ($file->getChildren($node) as $child) {
-            if ($child->kind !== NodeKind::Expression) {
-                continue;
-            }
-            $inner = $this->unwrap($file, $child);
-            if ($inner->kind === NodeKind::Assignment) {
-                continue;
-            }
-            $expressions[] = $child;
-        }
-
-        return $expressions;
     }
 
     /**

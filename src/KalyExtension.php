@@ -8,6 +8,8 @@ use Kaly\Mago\Architecture\ArchitecturePlugin;
 use Kaly\Mago\Architecture\ArchitecturePolicy;
 use Kaly\Mago\Internal\CompositeAnalyzerPlugin;
 use Kaly\Mago\Lifecycle\FixtureScopeRule;
+use Kaly\Mago\Rule\ComplexConditionRule;
+use Kaly\Mago\Rule\HiddenMutationRule;
 use Kaly\Mago\Rule\NoImplicitSqlClockReadRule;
 use Mago\Sdk\Analyzer\Plugin;
 use Mago\Sdk\Extension;
@@ -15,6 +17,8 @@ use Mago\Sdk\Linter\Rule;
 
 final class KalyExtension
 {
+    private const string VERSION = '0.6.0';
+
     /**
      * @param list<Rule> $rules Linter rules to activate; empty keeps the DI-only behavior
      * @param list<Plugin>|null $analyzerPlugins Null keeps the default kaly-di plugin
@@ -41,9 +45,28 @@ final class KalyExtension
         return new Extension(
             identifier: 'lekoala/kaly-mago',
             name: 'Kaly',
-            version: '0.6.0',
+            version: self::VERSION,
             linterRules: $rules,
             analyzerPlugins: self::mergeSharedPluginIdentifiers($plugins),
+        );
+    }
+
+    /**
+     * Creates the independently registered readability extension. Its distinct
+     * identifier lets it coexist with the ordinary `lekoala/kaly-mago` worker.
+     *
+     * @param list<Rule>|null $rules Null uses the two readability diagnostics
+     */
+    public static function createReadability(?array $rules = null): Extension
+    {
+        return new Extension(
+            identifier: 'lekoala/kaly-mago-readability',
+            name: 'Kaly readability',
+            version: self::VERSION,
+            linterRules: $rules ?? [
+                new ComplexConditionRule(),
+                new HiddenMutationRule(),
+            ],
         );
     }
 

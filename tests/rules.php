@@ -1979,26 +1979,33 @@ check(
     ]),
 );
 
-check('complex-condition: simple conditions and familiar range checks pass', [], lint($complexCondition, $complexConditionCode, [
-    'src/Simple.php' => <<<'PHP'
-        <?php
-        if ($age >= 18 && $age <= 120) {
-            accept();
-        }
-        if (!$user) {
-            return;
-        }
-        if (!$user->isActive()) {
-            return;
-        }
-        if ($a && ($b || $c)) {
-            combine();
-        }
-        if ($a && $b && $c && $d && $e && $f) {
-            proceed();
-        }
-        PHP,
-]));
+check('complex-condition: simple conditions, range checks and unsupported for loops pass', [], lint(
+    $complexCondition,
+    $complexConditionCode,
+    [
+        'src/Simple.php' => <<<'PHP'
+            <?php
+            if ($age >= 18 && $age <= 120) {
+                accept();
+            }
+            if (!$user) {
+                return;
+            }
+            if (!$user->isActive()) {
+                return;
+            }
+            if ($a && ($b || $c)) {
+                combine();
+            }
+            if ($a && $b && $c && $d && $e && $f) {
+                proceed();
+            }
+            for (; $a && $b && ($c || $d) && $e;) {
+                work();
+            }
+            PHP,
+    ],
+));
 
 check(
     'complex-condition: loops and ternary conditions are decisions',
@@ -2006,8 +2013,6 @@ check(
         'src/Decisions.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
         'src/Decisions.php:7 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
         'src/Decisions.php:8 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
-        'src/Decisions.php:9 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
-        'src/NegatedFor.php:2 kaly/complex-condition: This decision combines 5 logical operators and mixes conjunction with disjunction, including a negated logical group.',
     ],
     lint($complexCondition, $complexConditionCode, [
         'src/Decisions.php' => <<<'PHP'
@@ -2019,15 +2024,6 @@ check(
                 work();
             } while ($a && $b && ($c || $d) && $e);
             $result = $a && $b && ($c || $d) && $e ? 'yes' : 'no';
-            for (; $a && $b && ($c || $d) && $e;) {
-                work();
-            }
-            PHP,
-        'src/NegatedFor.php' => <<<'PHP'
-            <?php
-            for ($i = 0; !($a && $b && ($c || $d)) && $i < 3 && $e; $i++) {
-                work();
-            }
             PHP,
     ]),
 );
@@ -2113,6 +2109,7 @@ check(
         'src/Hidden.php:5 kaly/hidden-mutation: Potential state-changing call `insert()` inside a conditional or value-selection expression.',
         'src/Hidden.php:6 kaly/hidden-mutation: Potential state-changing call `save()` inside a conditional or value-selection expression.',
         'src/Hidden.php:7 kaly/hidden-mutation: Potential state-changing call `delete()` inside a conditional or value-selection expression.',
+        'src/Hidden.php:11 kaly/hidden-mutation: Potential state-changing call `save()` inside a conditional or value-selection expression.',
     ],
     lint($hiddenMutation, $hiddenMutationCode, [
         'src/Hidden.php' => <<<'PHP'
@@ -2123,6 +2120,10 @@ check(
             $result = $existing ?? $repository->insert($input);
             $selected = $useExisting ? $repository->save($entity) : null;
             if ($allowed and $repository->delete($entity)) {
+            }
+            function selectRepositoryResult(bool $useExisting, $repository, $entity)
+            {
+                return $useExisting ? $repository->save($entity) : null;
             }
             PHP,
     ]),

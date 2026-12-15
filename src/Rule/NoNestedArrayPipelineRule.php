@@ -17,8 +17,8 @@ use Mago\Sdk\Syntax\SourceFile;
 
 /**
  * Array pipelines written inside-out. Two steps still read at a glance; from
- * the third step the reader unwinds the calls to find the intent. Give the
- * chain a name (a domain helper, a private method) or write a foreach.
+ * the third step the reader unwinds the calls to find the intent. Intermediate
+ * variables or a straightforward loop often make the transformation clearer.
  *
  * The rule measures the deepest path of a chain, not the number of calls in
  * its syntax tree. Parallel branches of an `array_map` do not accumulate:
@@ -83,7 +83,7 @@ final class NoNestedArrayPipelineRule implements Rule
         }
 
         $context->report(Issue::new("An array pipeline of {$steps} nested steps reads inside-out.", $context->node->span)->withHelp(
-            'Name the chain (a domain helper, a private method) or write a foreach.',
+            'Consider intermediate variables or a straightforward loop to make the transformation easier to follow.',
         ));
     }
 

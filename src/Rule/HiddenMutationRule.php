@@ -70,6 +70,7 @@ final class HiddenMutationRule implements Rule
                 NodeKind::MethodCall,
                 NodeKind::NullSafeMethodCall,
                 NodeKind::StaticMethodCall,
+                // Binary and Conditional roots expose the ancestors needed for embedding classification.
                 NodeKind::Binary,
                 NodeKind::Conditional,
                 NodeKind::Assignment,
@@ -84,7 +85,8 @@ final class HiddenMutationRule implements Rule
         $file = $context->file;
         if ($this->isSyntacticMutation($file, $context->node)) {
             $embedding = $this->embeddingContext($file, $context->node);
-            if ($embedding === null || $context->node->kind === NodeKind::Assignment && $embedding === 'logical') {
+            $isLogicalAssignment = $context->node->kind === NodeKind::Assignment && $embedding === 'logical';
+            if ($embedding === null || $isLogicalAssignment) {
                 // Logical assignments are omitted: decision cases belong to no-assign-in-condition,
                 // while rarer logical value selections are not worth a second condition classifier.
                 return;
@@ -93,7 +95,9 @@ final class HiddenMutationRule implements Rule
             $context->report(Issue::new(
                 'Write operation inside a conditional or value-selection expression.',
                 $context->node->span,
-            )->withHelp('Consider whether the write should be made explicit before the expression.'));
+            )->withHelp(
+                'Consider whether the write should be made explicit before the expression while preserving the original conditions and evaluation order.',
+            ));
 
             return;
         }
@@ -114,7 +118,9 @@ final class HiddenMutationRule implements Rule
         $context->report(Issue::new(
             "Potential state-changing call `{$name}()` inside a conditional or value-selection expression.",
             $context->node->span,
-        )->withHelp('Consider whether the mutation should be made explicit; the call name alone does not prove that state changes.'));
+        )->withHelp(
+            'Consider whether the mutation should be made explicit while preserving the original conditions and evaluation order; the call name alone does not prove that state changes.',
+        ));
     }
 
     private function isSyntacticMutation(SourceFile $file, Node $node): bool
@@ -172,7 +178,8 @@ final class HiddenMutationRule implements Rule
             }
             $next = $shortName[$length];
             $nextCode = ord($next);
-            if ($next === '_' || $next === '-' || $nextCode >= ord('A') && $nextCode <= ord('Z')) {
+            $isUppercase = $nextCode >= ord('A') && $nextCode <= ord('Z');
+            if ($next === '_' || $next === '-' || $isUppercase) {
                 return true;
             }
         }
