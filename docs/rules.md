@@ -26,7 +26,7 @@ use Kaly\Mago\Rule\TplEscapedOutputRule;
         new DisallowedPropertyNamesRule(
             sourceRoots: ['src/Domain'],
             properties: ['updatedAt' => 'Use an explicit domain timestamp or revision.'],
-        ), // also enable kaly/disallowed-property-name explicitly in mago.toml
+        ),
         new NoSourceScanTestRule(),
         new PreferListHelperRule(),
         new NoNestedArrayPipelineRule(),
@@ -212,16 +212,25 @@ new DisallowedPropertyNamesRule(
 );
 ```
 
-Registering the object supplies the policy, but this rule remains disabled
-until the consumer explicitly enables it in Mago (or selects it with `--only`
-for a focused run):
+Registering the object activates the configured policy. The default empty
+`properties` map still reports nothing, so installation alone cannot invent a
+project convention:
+
+| Configuration | Behavior |
+| --- | --- |
+| Rule not registered | Inactive |
+| Registered without properties | No diagnostic |
+| Registered with a property policy | Active |
+| Disabled in Mago configuration | Inactive |
+
+A consumer can still disable the rule explicitly:
 
 ```toml
 [linter.rules]
-"kaly/disallowed-property-name" = { enabled = true, level = "warning" }
+"kaly/disallowed-property-name" = { enabled = false }
 ```
 
-With that configuration:
+With a registered policy:
 
 ```php
 final class Schedule
@@ -267,7 +276,7 @@ exception is needed. Inherited uses are not reported again: only the original
 declaration is diagnosed. Native suppression mechanisms keep their normal
 behavior, but prefer consumer-owned exceptions for intentional policy decisions.
 
-The rule is opt-in and ships without a predefined blacklist. An empty
+The policy is opt-in and ships without a predefined blacklist. An empty
 `properties` map reports nothing. There is no automatic rename fix: choosing a
 replacement requires the intended semantics.
 

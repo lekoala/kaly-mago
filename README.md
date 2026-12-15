@@ -130,8 +130,8 @@ inheritance capabilities are compared in
 
 ## Lint rules
 
-Rules are independent objects passed through `rules:`. They are not enabled
-implicitly. The detailed reference is [docs/rules.md](docs/rules.md); the documentation index is [docs/README.md](docs/README.md).
+Rules are independent objects passed through `rules:`. Passing an object
+activates its rule; no rule runs merely because the package is installed. The detailed reference is [docs/rules.md](docs/rules.md); the documentation index is [docs/README.md](docs/README.md).
 
 | Rule | Purpose |
 |---|---|
@@ -145,7 +145,7 @@ implicitly. The detailed reference is [docs/rules.md](docs/rules.md); the docume
 | `kaly/no-nested-array-pipeline` | Name or flatten deeply nested array/list pipelines |
 | `kaly/tpl-escaped-output` | Require explicitly escaped or trusted output in PHP templates |
 
-`kaly/disallowed-property-name` is additionally disabled by default after registration: enable it explicitly in `[linter.rules]` or select it with `--only`, so a shared extension cannot impose a project naming policy accidentally.
+`kaly/disallowed-property-name` ships with an empty policy: registering it without configured property names reports nothing, while registering a non-empty policy activates it like the other rules. Consumers can still disable it in `[linter.rules]`.
 
 These rules complement native configuration. Use native PHP features, Mago
 analysis, Guard and configurable lint rules first when they already express the

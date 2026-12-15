@@ -30,7 +30,7 @@ This skill uses Mago 1.66.3 as its evidence baseline and the Kaly architecture s
 | Library API designation | `@api`, `@internal`, `@experimental`; native analyzer options; Guard for actual namespace boundaries |
 | Layering, namespace or symbol dependency boundaries | Mago Guard perimeter |
 | Required class modifiers, naming, attributes, public method surface | Mago Guard structural |
-| Project-owned ban on selected property declaration names | Kaly `DisallowedPropertyNamesRule` after probing native `property-name`/Guard; explicitly enable `kaly/disallowed-property-name` |
+| Project-owned ban on selected property declaration names | Kaly `DisallowedPropertyNamesRule` after probing native `property-name`/Guard; registering a non-empty policy activates it |
 | Unconditional ban on function calls or direct instantiation | Native `disallowed-functions` / `disallowed-type-instantiation` |
 | Restrict a particular method to exact lexical owner classes | Kaly `#[RestrictedTo]` or external `RestrictedCall` |
 | Restrict explicit methods to compilation/warmup source boundaries | Kaly `BuildTimeOnlyRule` architectural policy |

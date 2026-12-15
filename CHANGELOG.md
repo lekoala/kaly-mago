@@ -11,10 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Opt-in `DisallowedPropertyNamesRule` for consumer-owned property declaration
   naming policies, with exact case-sensitive property matching, per-name
-  explanations, source boundaries and declaring class-like exceptions. The rule
-  remains disabled unless `kaly/disallowed-property-name` is explicitly enabled
-  or selected. Native probe evidence documents why `property-name` and Guard
-  structural rules do not express that policy.
+  explanations, source boundaries and declaring class-like exceptions. Registering
+  a non-empty policy activates the rule like the package's other lint rules;
+  the empty default policy reports nothing and consumers can still disable it
+  in Mago configuration. Native probe evidence documents why `property-name`
+  and Guard structural rules do not express that policy.
 - Configurable `BuildTimeOnlyRule` architectural analysis for explicit methods
   reserved to compilation or warmup phases, with path exemptions, inheritance-aware
   native method resolution and framework-independent diagnostics.

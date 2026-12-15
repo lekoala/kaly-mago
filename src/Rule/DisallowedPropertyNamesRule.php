@@ -26,9 +26,9 @@ use Mago\Sdk\Syntax\NodeKind;
  * targets are part of the subscription because linter snapshots expose ancestors
  * only when a rule also targets those ancestor kinds.
  *
- * Registering the object supplies the consumer-owned policy but does not enable
- * the lint rule by default; enable `kaly/disallowed-property-name` explicitly
- * in the consumer's Mago configuration (or select it with `--only`).
+ * Registering the object supplies and activates the consumer-owned policy. An
+ * empty policy reports nothing, and consumers retain Mago's normal ability to
+ * disable the rule or select it with `--only`.
  */
 final class DisallowedPropertyNamesRule implements Rule
 {
@@ -56,7 +56,7 @@ final class DisallowedPropertyNamesRule implements Rule
             name: 'Disallowed property names',
             description: 'Flags configured property declaration names within configured source roots.',
             defaultLevel: Level::Warning,
-            defaultEnabled: false,
+            defaultEnabled: true,
             targets: [
                 NodeKind::PropertyItem,
                 NodeKind::FunctionLikeParameter,

@@ -1837,8 +1837,10 @@ check('disallowed-property-name: native suppression keeps its normal behavior', 
 ]));
 
 check(
-    'disallowed-property-name: registration alone leaves the rule disabled',
-    [],
+    'disallowed-property-name: registration alone activates the configured policy',
+    [
+        'src/Domain/Activation.php:8 kaly/disallowed-property-name: Property App\\Domain\\Activation::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+    ],
     lint(
         $disallowedProperties,
         $disallowedCode,
@@ -1860,10 +1862,8 @@ check(
 );
 
 check(
-    'disallowed-property-name: explicit linter activation enables the registered policy',
-    [
-        'src/Domain/Activation.php:8 kaly/disallowed-property-name: Property App\\Domain\\Activation::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
-    ],
+    'disallowed-property-name: explicit linter deactivation disables the registered policy',
+    [],
     lint(
         $disallowedProperties,
         $disallowedCode,
@@ -1881,7 +1881,7 @@ check(
                 PHP,
         ],
         useOnly: false,
-        extraConfig: "[linter.rules]\n\"kaly/disallowed-property-name\" = { enabled = true, level = \"warning\" }\n",
+        extraConfig: "[linter.rules]\n\"kaly/disallowed-property-name\" = { enabled = false, level = \"warning\" }\n",
     ),
 );
 
