@@ -122,7 +122,8 @@ shapes are:
 
 - string literals, heredoc and nowdoc;
 - the literal parts of interpolated strings;
-- concatenation operands;
+- concatenation operands, with statically contiguous pieces scanned as one SQL
+  string so quoting context is preserved;
 - literal arguments of `sprintf()`, `implode()` and `join()`;
 - class constants whose literal type is exposed by Mago, with a same-class
   source fallback;

@@ -204,9 +204,8 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
                 }
 
                 $type = $context->argumentTypes[$argument->index] ?? null;
-                foreach ($this->extractSqlTexts($context, $source, $argument->value, $type) as $fragment) {
-                    $this->inspectSql($context, $fragment['text'], $fragment['node']);
-                }
+                $extraction = $this->extractSqlExpression($context, $source, $argument->value, $type);
+                $this->inspectSqlFragments($context, $extraction['pieces']);
             }
         }
     }
@@ -311,10 +310,10 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
     /**
      * Extracts statically visible SQL fragments without following the query through helpers.
      *
-     * @return list<array{text: string, node: Node}>
+     * @return array{pieces: list<array{text: string, node: Node, joinPrevious: bool}>, startsStatic: bool, endsStatic: bool}
      * @mago-expect lint:halstead — extraction is intentionally explicit about each static SQL expression shape.
      */
-    private function extractSqlTexts(
+    private function extractSqlExpression(
         NodeAnalysisContext $context,
         SourceFile $source,
         Node $node,
@@ -322,7 +321,7 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         int $depth = 0,
     ): array {
         if ($depth > 8) {
-            return [];
+            return self::emptySqlExtraction();
         }
 
         $node = self::unwrap($source, $node);
@@ -332,19 +331,19 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
 
         $literalType = $type?->getLiteralString();
         if ($literalType !== null) {
-            return [['text' => $literalType, 'node' => $node]];
+            return self::sqlExtraction($literalType, $node);
         }
 
         if ($node->kind === NodeKind::Literal) {
             $child = $source->getChildren($node)[0] ?? null;
 
-            return $child === null ? [] : $this->extractSqlTexts($context, $source, $child, null, $depth + 1);
+            return $child === null ? self::emptySqlExtraction() : $this->extractSqlExpression($context, $source, $child, null, $depth + 1);
         }
 
         if ($node->kind === NodeKind::LiteralString) {
             $literal = $source->getLiteralString($node) ?? trim($source->getText($node), "'\"");
 
-            return [['text' => $literal, 'node' => $node]];
+            return self::sqlExtraction($literal, $node);
         }
 
         if (
@@ -352,15 +351,15 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
             || $node->kind === NodeKind::DocumentString
             || $node->kind === NodeKind::InterpolatedString
         ) {
-            $fragments = [];
+            $pieces = [];
             foreach ($source->getDescendants($node, NodeKind::LiteralStringPart) as $part) {
                 $text = $source->getText($part);
                 if ($text !== '') {
-                    $fragments[] = ['text' => $text, 'node' => $part];
+                    $pieces[] = ['text' => $text, 'node' => $part, 'joinPrevious' => false];
                 }
             }
 
-            return $fragments;
+            return ['pieces' => $pieces, 'startsStatic' => false, 'endsStatic' => false];
         }
 
         if ($node->kind === NodeKind::Binary) {
@@ -373,26 +372,35 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
                 }
             }
             if ($operator === null || trim($source->getText($children[$operator])) !== '.') {
-                return [];
+                return self::emptySqlExtraction();
             }
 
-            return array_merge(
-                array_key_exists($operator - 1, $children)
-                    ? $this->extractSqlTexts($context, $source, $children[$operator - 1], null, $depth + 1)
-                    : [],
-                array_key_exists($operator + 1, $children)
-                    ? $this->extractSqlTexts($context, $source, $children[$operator + 1], null, $depth + 1)
-                    : [],
-            );
+            $left = array_key_exists($operator - 1, $children)
+                ? $this->extractSqlExpression($context, $source, $children[$operator - 1], null, $depth + 1)
+                : self::emptySqlExtraction();
+            $right = array_key_exists($operator + 1, $children)
+                ? $this->extractSqlExpression($context, $source, $children[$operator + 1], null, $depth + 1)
+                : self::emptySqlExtraction();
+            $pieces = array_merge($left['pieces'], $right['pieces']);
+            $boundary = count($left['pieces']);
+            if ($boundary > 0 && $right['pieces'] !== [] && $left['endsStatic'] && $right['startsStatic']) {
+                $pieces[$boundary]['joinPrevious'] = true;
+            }
+
+            return [
+                'pieces' => $pieces,
+                'startsStatic' => $left['startsStatic'],
+                'endsStatic' => $right['endsStatic'],
+            ];
         }
 
         if ($node->kind === NodeKind::Call) {
             $child = $source->getChildren($node)[0] ?? null;
             if ($child !== null) {
-                return $this->extractSqlTexts($context, $source, $child, null, $depth + 1);
+                return $this->extractSqlExpression($context, $source, $child, null, $depth + 1);
             }
 
-            return [];
+            return self::emptySqlExtraction();
         }
 
         if ($node->kind === NodeKind::FunctionCall) {
@@ -400,74 +408,92 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         }
 
         if ($node->kind === NodeKind::Array || $node->kind === NodeKind::LegacyArray) {
-            $fragments = [];
+            $pieces = [];
             foreach ($source->getDescendants($node, NodeKind::LiteralString) as $literal) {
-                $fragments = array_merge($fragments, $this->extractSqlTexts($context, $source, $literal, null, $depth + 1));
+                $extraction = $this->extractSqlExpression($context, $source, $literal, null, $depth + 1);
+                $pieces = array_merge($pieces, $extraction['pieces']);
             }
 
-            return $fragments;
+            return ['pieces' => $pieces, 'startsStatic' => false, 'endsStatic' => false];
         }
 
         if ($node->kind === NodeKind::Access || $node->kind === NodeKind::ClassConstantAccess) {
             return $this->extractClassConstant($context, $source, $node, $depth);
         }
 
-        return [];
+        return self::emptySqlExtraction();
     }
 
-    /** @return list<array{text: string, node: Node}> */
+    /** @return array{pieces: list<array{text: string, node: Node, joinPrevious: bool}>, startsStatic: bool, endsStatic: bool} */
+    private static function emptySqlExtraction(): array
+    {
+        return ['pieces' => [], 'startsStatic' => false, 'endsStatic' => false];
+    }
+
+    /** @return array{pieces: list<array{text: string, node: Node, joinPrevious: bool}>, startsStatic: bool, endsStatic: bool} */
+    private static function sqlExtraction(string $text, Node $node): array
+    {
+        return [
+            'pieces' => [['text' => $text, 'node' => $node, 'joinPrevious' => false]],
+            'startsStatic' => true,
+            'endsStatic' => true,
+        ];
+    }
+
+    /** @return array{pieces: list<array{text: string, node: Node, joinPrevious: bool}>, startsStatic: bool, endsStatic: bool} */
     private function extractFunctionPieces(NodeAnalysisContext $context, SourceFile $source, Node $node, int $depth): array
     {
         $call = CallExpression::fromNode($source, $node);
         $name = NameResolver::functionName($source, $call);
         if ($name !== 'sprintf' && $name !== 'implode' && $name !== 'join') {
-            return [];
+            return self::emptySqlExtraction();
         }
 
-        $fragments = [];
+        $pieces = [];
         foreach ($call->arguments as $argument) {
             if ($argument->unpacked) {
                 continue;
             }
-            $fragments = array_merge($fragments, $this->extractSqlTexts($context, $source, $argument->value, null, $depth + 1));
+            $extraction = $this->extractSqlExpression($context, $source, $argument->value, null, $depth + 1);
+            $pieces = array_merge($pieces, $extraction['pieces']);
         }
 
-        return $fragments;
+        return ['pieces' => $pieces, 'startsStatic' => false, 'endsStatic' => false];
     }
 
-    /** @return list<array{text: string, node: Node}> */
+    /** @return array{pieces: list<array{text: string, node: Node, joinPrevious: bool}>, startsStatic: bool, endsStatic: bool} */
     private function extractClassConstant(NodeAnalysisContext $context, SourceFile $source, Node $node, int $depth): array
     {
         $node = self::unwrap($source, $node);
         if ($node->kind === NodeKind::Access) {
             $next = $source->getChildren($node)[0] ?? null;
             if ($next === null) {
-                return [];
+                return self::emptySqlExtraction();
             }
             $node = self::unwrap($source, $next);
         }
         if ($node->kind !== NodeKind::ClassConstantAccess) {
-            return [];
+            return self::emptySqlExtraction();
         }
 
         $children = $source->getChildren($node);
         $receiver = $children[0] ?? null;
         $selector = $children[1] ?? null;
         if ($receiver === null || $selector === null) {
-            return [];
+            return self::emptySqlExtraction();
         }
 
         $constantNode = $source->getFirstDescendant($selector, NodeKind::LocalIdentifier);
         $class = $this->constantReceiverClass($source, $node, $receiver);
         if ($constantNode === null || $class === null) {
-            return [];
+            return self::emptySqlExtraction();
         }
 
         $constant = trim($source->getText($constantNode));
         $metadata = $context->codebase->getClassConstant($class, $constant);
         $literal = $metadata?->inferredType?->getLiteralString();
         if ($literal !== null) {
-            return [['text' => $literal, 'node' => $node]];
+            return self::sqlExtraction($literal, $node);
         }
 
         return $this->extractLocalConstantDefinition($context, $source, $node, $constant, $depth);
@@ -503,7 +529,7 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         return NameResolver::className($source, $receiver);
     }
 
-    /** @return list<array{text: string, node: Node}> */
+    /** @return array{pieces: list<array{text: string, node: Node, joinPrevious: bool}>, startsStatic: bool, endsStatic: bool} */
     private function extractLocalConstantDefinition(
         NodeAnalysisContext $context,
         SourceFile $source,
@@ -524,7 +550,7 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
             }
         }
         if ($classLike === null) {
-            return [];
+            return self::emptySqlExtraction();
         }
 
         foreach ($source->getDescendants($classLike, NodeKind::ClassLikeConstantItem) as $item) {
@@ -544,23 +570,23 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
                 continue;
             }
 
-            return $this->extractSqlTexts($context, $source, $value, null, $depth + 1);
+            return $this->extractSqlExpression($context, $source, $value, null, $depth + 1);
         }
 
-        return [];
+        return self::emptySqlExtraction();
     }
 
-    /** @return list<array{text: string, node: Node}> */
+    /** @return array{pieces: list<array{text: string, node: Node, joinPrevious: bool}>, startsStatic: bool, endsStatic: bool} */
     private function extractSingleAssignedVariable(NodeAnalysisContext $context, SourceFile $source, Node $variable, int $depth): array
     {
         $name = self::directVariableName($source, $variable);
         if ($name === null) {
-            return [];
+            return self::emptySqlExtraction();
         }
 
         $container = $this->variableScope($source, $variable);
         if ($container === null) {
-            return [];
+            return self::emptySqlExtraction();
         }
 
         $assignments = [];
@@ -589,10 +615,10 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         }
 
         if (count($assignments) !== 1) {
-            return [];
+            return self::emptySqlExtraction();
         }
 
-        return $this->extractSqlTexts($context, $source, $assignments[0], null, $depth + 1);
+        return $this->extractSqlExpression($context, $source, $assignments[0], null, $depth + 1);
     }
 
     private function variableScope(SourceFile $source, Node $node): ?Node
@@ -641,23 +667,67 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
         return trim($source->getText($child));
     }
 
-    private function inspectSql(NodeAnalysisContext $context, string $sql, Node $node): void
+    /** @param list<array{text: string, node: Node, joinPrevious: bool}> $pieces */
+    private function inspectSqlFragments(NodeAnalysisContext $context, array $pieces): void
     {
-        foreach ($this->dialect->scan($sql) as $match) {
-            if ($this->allowColumnDefaults && preg_match('/\bdefault\s*$/i', substr($sql, 0, $match['offset'])) === 1) {
-                continue;
+        $segments = [];
+        $sql = null;
+        $map = [];
+        foreach ($pieces as $piece) {
+            if (!$piece['joinPrevious'] || $sql === null) {
+                if ($sql !== null) {
+                    $segments[] = ['sql' => $sql, 'map' => $map];
+                }
+                $sql = '';
+                $map = [];
             }
 
-            $token = $match['token'];
-            $context->report(
-                Level::Warning,
-                'no-implicit-sql-clock-read',
-                Issue::new(
-                    "SQL `{$token}` reads the database clock, not the application clock; `now()` and `clock_timestamp()` are distinct database clocks.",
-                    $node->span,
-                )->withHelp("Bind the caller's instant as a parameter and capture it once per use case."),
-            );
+            $start = strlen($sql);
+            $sql .= $piece['text'];
+            $map[] = [
+                'start' => $start,
+                'end' => $start + strlen($piece['text']),
+                'node' => $piece['node'],
+            ];
         }
+        if ($sql !== null) {
+            $segments[] = ['sql' => $sql, 'map' => $map];
+        }
+
+        foreach ($segments as $segment) {
+            foreach ($this->dialect->scan($segment['sql']) as $match) {
+                $node = null;
+                foreach ($segment['map'] as $part) {
+                    if ($part['end'] > $part['start'] && $match['offset'] >= $part['start'] && $match['offset'] < $part['end']) {
+                        $node = $part['node'];
+                        break;
+                    }
+                }
+                if ($node === null) {
+                    continue;
+                }
+
+                $this->reportSqlMatch($context, $segment['sql'], $match, $node);
+            }
+        }
+    }
+
+    /** @param array{token: string, offset: int, length: int} $match */
+    private function reportSqlMatch(NodeAnalysisContext $context, string $sql, array $match, Node $node): void
+    {
+        if ($this->allowColumnDefaults && preg_match('/\bdefault\s*$/i', substr($sql, 0, $match['offset'])) === 1) {
+            return;
+        }
+
+        $token = $match['token'];
+        $context->report(
+            Level::Warning,
+            'no-implicit-sql-clock-read',
+            Issue::new(
+                "SQL `{$token}` reads the database clock, not the application clock; `now()` and `clock_timestamp()` are distinct database clocks.",
+                $node->span,
+            )->withHelp("Bind the caller's instant as a parameter and capture it once per use case."),
+        );
     }
 
     private static function unwrap(SourceFile $source, Node $node): Node

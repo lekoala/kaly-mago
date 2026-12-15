@@ -242,6 +242,7 @@ $files = [
                 $x = 'x';
                 $db->executeQuery("select {$x} where current_timestamp");
                 $db->executeQuery('select ' . 'timeofday()');
+                $db->executeQuery('select current_' . 'date');
                 $db->executeQuery(sprintf('select %s transaction_timestamp()', 'x'));
                 $db->executeQuery(implode(' ', ['select', 'now()']));
                 $db->executeQuery(Statements::SQL);
@@ -265,6 +266,8 @@ $files = [
                     /* current_date */
                     select $$now()$$, "now", now_column, current_timestamp_col, e.now from x');
                 $db->executeQuery('created_at timestamptz default current_timestamp');
+                $db->executeQuery('select * from x where x = ' . "'" . 'now()' . "'");
+                $db->executeQuery('select current_' . $parameterSql . 'date');
                 $label = 'Il est maintenant: now()';
                 $db->executeWithTag('select now()', 'select 1');
 
@@ -468,6 +471,7 @@ try {
         $expect($line('src/cases.php', 'executeQuery(<<<SQL'), 'clock_timestamp()'),
         $expect($line('src/cases.php', '"select {$x} where current_timestamp"'), 'current_timestamp'),
         $expect($line('src/cases.php', "'select ' . 'timeofday()'"), 'timeofday()'),
+        $expect($line('src/cases.php', "'select current_' . 'date'"), 'current_date'),
         $expect($line('src/cases.php', 'sprintf'), 'transaction_timestamp()'),
         $expect($line('src/cases.php', 'implode'), 'now()'),
         $expect($line('src/cases.php', 'Statements::SQL'), 'statement_timestamp()'),
