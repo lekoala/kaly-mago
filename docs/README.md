@@ -4,7 +4,7 @@
 
 - [Architectural contracts](architectural-contracts.md) — complete semantics,
   composition, inventory, activation cadence and limitations.
-- [Lint rules](rules.md) — configuration and exact guarantees of the eight
+- [Lint rules](rules.md) — configuration and exact guarantees of the nine
   independent rules.
 
 ## Integrations

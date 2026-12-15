@@ -4,6 +4,7 @@ Rules are independent objects. Pass the ones you want to the extension:
 
 ```php
 use Kaly\Mago\KalyExtension;
+use Kaly\Mago\Rule\DisallowedPropertyNamesRule;
 use Kaly\Mago\Rule\NoAmbientStateMutationRule;
 use Kaly\Mago\Rule\NoDirectEnvironmentAccessRule;
 use Kaly\Mago\Rule\NoExitRule;
@@ -22,6 +23,10 @@ use Kaly\Mago\Rule\TplEscapedOutputRule;
             sourceRoots: ['src', 'modules'],
             allowedFiles: ['src/Clock/SystemClock.php'],
         ),
+        new DisallowedPropertyNamesRule(
+            sourceRoots: ['src/Domain'],
+            properties: ['updatedAt' => 'Use an explicit domain timestamp or revision.'],
+        ), // also enable kaly/disallowed-property-name explicitly in mago.toml
         new NoSourceScanTestRule(),
         new PreferListHelperRule(),
         new NoNestedArrayPipelineRule(),
@@ -188,6 +193,89 @@ of the same application clock policy.
 
 SQL clock reads are a separate policy. `DEFAULT CURRENT_TIMESTAMP` can be a
 legitimate persistence decision, so it is not part of this rule.
+
+## `kaly/disallowed-property-name`
+
+Some property names are project conventions rather than universal PHP errors.
+A project can decide that a name is not part of its design vocabulary and
+enforce that decision at declarations:
+
+```php
+new DisallowedPropertyNamesRule(
+    sourceRoots: ['src/Domain'],
+    properties: [
+        'updatedAt' => 'Use an explicit domain timestamp or revision.',
+    ],
+    allowedProperties: [
+        'App\\Domain\\Document::$updatedAt',
+    ],
+);
+```
+
+Registering the object supplies the policy, but this rule remains disabled
+until the consumer explicitly enables it in Mago (or selects it with `--only`
+for a focused run):
+
+```toml
+[linter.rules]
+"kaly/disallowed-property-name" = { enabled = true, level = "warning" }
+```
+
+With that configuration:
+
+```php
+final class Schedule
+{
+    private DateTimeImmutable $updatedAt;   // reported
+}
+
+final class Record
+{
+    public function __construct(
+        public DateTimeImmutable $updatedAt, // reported
+    ) {}
+}
+
+final class Publication
+{
+    private DateTimeImmutable $publishedAt; // accepted
+}
+```
+
+A diagnostic names the declaring class-like and carries the configured
+explanation, for example:
+
+> Property App\Domain\Schedule::$updatedAt is disallowed by project policy.
+> Use an explicit domain timestamp or revision.
+
+The rule covers ordinary instance properties, static properties, readonly
+properties, constructor-promoted properties, trait properties, property hooks
+and asymmetric visibility when those syntaxes are supported by the configured
+PHP version. Every item in a multi-property declaration is checked separately.
+Matching is exact and case-sensitive for property names. Class-like identities
+are normalized without a leading slash and compared case-insensitively,
+consistent with PHP class-like identity.
+
+`allowedProperties` refers to the original declaring class-like. A trait
+exception therefore names the trait; allowing one consuming class does not
+authorize the trait declaration for every consumer. Anonymous classes are
+checked but cannot be stable exceptions; extract a named class when a policy
+exception is needed. Inherited uses are not reported again: only the original
+declaration is diagnosed. Native suppression mechanisms keep their normal
+behavior, but prefer consumer-owned exceptions for intentional policy decisions.
+
+The rule is opt-in and ships without a predefined blacklist. An empty
+`properties` map reports nothing. There is no automatic rename fix: choosing a
+replacement requires the intended semantics.
+
+This is a syntactic declaration policy, not a semantic architectural proof. It
+does not inspect SQL, database schemas, array keys, serialized payloads, local
+variables, dynamic properties or assignment patterns, and it does not infer
+whether a property is persisted, correctly maintained, a legitimate business
+timestamp or part of optimistic locking. Native Mago does not currently express
+the same policy: `property-name` checks camel/snake-case style, and Guard
+structural targets do not include properties. The native probe corpus contains
+executable evidence for both boundaries.
 
 ## `kaly/no-source-scan-test`
 
