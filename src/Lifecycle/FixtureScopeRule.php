@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Kaly\Mago\Lifecycle;
 
 use InvalidArgumentException;
+use Kaly\Mago\Internal\MethodTargetValidator;
+use Mago\Sdk\Analyzer\AfterAnalysisContext;
 use Mago\Sdk\Analyzer\FileAnalysisRequirement;
 use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
 use Mago\Sdk\Analyzer\MethodTarget;
@@ -14,6 +16,7 @@ use Mago\Sdk\Analyzer\PluginDefinition;
 use Mago\Sdk\Analyzer\PluginRegistry;
 use Mago\Sdk\Reporting\Issue;
 use Mago\Sdk\Reporting\Level;
+use Mago\Sdk\SourceLocation;
 use Mago\Sdk\Syntax\NodeKind;
 
 /**
@@ -25,13 +28,17 @@ use Mago\Sdk\Syntax\NodeKind;
  * factories or release callbacks. Test bodies, indirect calls and dynamic scope
  * expressions are outside the guarantee.
  */
-final class FixtureScopeRule implements Plugin, MethodCallAnalysisHook
+final class FixtureScopeRule implements Plugin, MethodCallAnalysisHook, MethodTargetValidator
 {
     /** @var non-empty-list<MethodTarget> */
     private readonly array $targets;
 
+    /** @var non-empty-list<array{class: string, method: string, label: string}> */
+    private readonly array $methods;
+
     private readonly PhpUnitPerTestContext $phpUnitContext;
     private readonly KalyTestsResourceContext $kalyTestsContext;
+    private readonly FixtureScopeTargetValidator $targetValidator;
 
     /** @param list<string> $sharedFixtureMethods Fully qualified `Class::method` operations; at least one is required */
     public function __construct(array $sharedFixtureMethods)
@@ -41,16 +48,21 @@ final class FixtureScopeRule implements Plugin, MethodCallAnalysisHook
         }
 
         $targets = [];
+        $methods = [];
         foreach ($sharedFixtureMethods as $method) {
             $parts = explode('::', $method);
             if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '') {
                 throw new InvalidArgumentException('Shared fixture methods must use the Class::method form');
             }
-            $targets[] = MethodTarget::exact(ltrim($parts[0], '\\'), $parts[1]);
+            $class = ltrim($parts[0], '\\');
+            $targets[] = MethodTarget::exact($class, $parts[1]);
+            $methods[] = ['class' => $class, 'method' => $parts[1], 'label' => $class . '::' . $parts[1]];
         }
         $this->targets = $targets;
+        $this->methods = $methods;
         $this->phpUnitContext = new PhpUnitPerTestContext();
         $this->kalyTestsContext = new KalyTestsResourceContext();
+        $this->targetValidator = new FixtureScopeTargetValidator($this->methods);
     }
 
     public function getDefinition(): PluginDefinition
@@ -65,6 +77,7 @@ final class FixtureScopeRule implements Plugin, MethodCallAnalysisHook
     public function register(PluginRegistry $registry): void
     {
         $registry->registerMethodCallAnalysisHook($this);
+        $registry->registerAfterAnalysisHook($this->targetValidator);
     }
 
     /** @return non-empty-list<MethodTarget> */
@@ -112,6 +125,11 @@ final class FixtureScopeRule implements Plugin, MethodCallAnalysisHook
             }
             return;
         }
+    }
+
+    public function validateTargets(AfterAnalysisContext $context, SourceLocation $configurationLocation): void
+    {
+        $this->targetValidator->validateTargets($context, $configurationLocation);
     }
 
     private function report(NodeAnalysisContext $context, string $lifecycle): void

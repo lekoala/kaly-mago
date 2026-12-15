@@ -242,7 +242,11 @@ try {
         . var_export($package . '/vendor/autoload.php', true)
         . ";\n"
         . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(\n"
-        . "    analyzerPlugins: [new Kaly\\Mago\\Lifecycle\\FixtureScopeRule(sharedFixtureMethods: ['Fixture\\\\WorldSeeder::seed'])],\n"
+        . "    analyzerPlugins: [new Kaly\\Mago\\Lifecycle\\FixtureScopeRule(sharedFixtureMethods: [\n"
+        . "        'Fixture\\\\WorldSeeder::seed',\n"
+        . "        'Fixture\\\\MissingSeeder::seed',\n"
+        . "        'Fixture\\\\WorldSeeder::missing',\n"
+        . "    ])],\n"
         . "    architecture: true,\n"
         . ")))->run();\n",
     );
@@ -275,15 +279,17 @@ try {
     }
 
     $actual = [];
+    $invalidActual = [];
     foreach ($report['issues'] as $issue) {
-        if (($issue['code'] ?? null) !== 'kaly/fixture-scope') {
+        $code = $issue['code'] ?? null;
+        if ($code !== 'kaly/fixture-scope' && $code !== 'kaly/invalid-fixture-scope-target') {
             continue;
         }
         $span = $issue['annotations'][0]['span'] ?? null;
         if (!is_array($span)) {
             throw new RuntimeException('A fixture-scope diagnostic has no location');
         }
-        $actual[] = sprintf(
+        $line = sprintf(
             '%s:%s %s %s: %s',
             $span['file_id']['name'],
             $span['start']['line'],
@@ -291,8 +297,14 @@ try {
             $issue['code'],
             $issue['message'],
         );
+        if ($code === 'kaly/fixture-scope') {
+            $actual[] = $line;
+        } else {
+            $invalidActual[] = $line;
+        }
     }
     sort($actual, SORT_NATURAL);
+    sort($invalidActual, SORT_NATURAL);
 
     $message = 'Shared fixture construction inside a per-test lifecycle context';
     $expected = [
@@ -306,6 +318,23 @@ try {
         'phpunit-cases.php:19 Warning kaly/fixture-scope: ' . $message . ' (PHPUnit setUp()).',
     ];
     sort($expected, SORT_NATURAL);
+    $invalidExpected = [
+        'phpunit-stub.php:1 Error kaly/invalid-fixture-scope-target: Fixture scope target `Fixture\\MissingSeeder::seed` names an unknown class-like.',
+        'phpunit-stub.php:1 Error kaly/invalid-fixture-scope-target: Fixture scope target `Fixture\\WorldSeeder::missing` names an unknown method.',
+    ];
+    sort($invalidExpected, SORT_NATURAL);
+
+    if ($invalidActual !== $invalidExpected) {
+        fwrite(
+            STDERR,
+            "Expected invalid-target diagnostics:\n  "
+            . implode("\n  ", $invalidExpected)
+            . "\nActual:\n  "
+            . implode("\n  ", $invalidActual)
+            . "\n\nRaw report:\n{$stdout}\n{$stderr}\n",
+        );
+        exit(1);
+    }
 
     if ($actual !== $expected) {
         fwrite(
@@ -314,6 +343,70 @@ try {
             . implode("\n  ", $expected)
             . "\nActual:\n  "
             . implode("\n  ", $actual)
+            . "\n\nRaw report:\n{$stdout}\n{$stderr}\n",
+        );
+        exit(1);
+    }
+
+    file_put_contents(
+        $workspace . '/.mago/worker.php',
+        "<?php\nrequire "
+        . var_export($package . '/vendor/autoload.php', true)
+        . ";\n"
+        . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create(\n"
+        . "    analyzerPlugins: [new Kaly\\Mago\\Lifecycle\\FixtureScopeRule(sharedFixtureMethods: [\n"
+        . "        'Fixture\\\\WorldSeeder::seed',\n"
+        . "        'Fixture\\\\MissingSeeder::seed',\n"
+        . "        'Fixture\\\\WorldSeeder::missing',\n"
+        . "    ])],\n"
+        . ")))->run();\n",
+    );
+    $process = proc_open(
+        [PHP_BINARY, $mago, '--workspace', $workspace, 'analyze', '--reporting-format', 'json'],
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+    );
+    if ($process === false) {
+        throw new RuntimeException('Unable to start Mago');
+    }
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $status = proc_close($process);
+    if (!in_array($status, [0, 1], true)) {
+        throw new RuntimeException("Standalone Mago exited with status {$status}:\n{$stdout}\n{$stderr}");
+    }
+    $report = json_decode((string) $stdout, true);
+    if (!is_array($report) || !is_array($report['issues'] ?? null)) {
+        throw new RuntimeException("Standalone Mago did not return a report:\n{$stdout}\n{$stderr}");
+    }
+    $standaloneInvalidActual = [];
+    foreach ($report['issues'] as $issue) {
+        if (($issue['code'] ?? null) !== 'kaly/invalid-fixture-scope-target') {
+            continue;
+        }
+        $span = $issue['annotations'][0]['span'] ?? null;
+        if (!is_array($span)) {
+            throw new RuntimeException('A standalone invalid-target diagnostic has no location');
+        }
+        $standaloneInvalidActual[] = sprintf(
+            '%s:%s %s %s: %s',
+            $span['file_id']['name'],
+            $span['start']['line'],
+            $issue['level'],
+            $issue['code'],
+            $issue['message'],
+        );
+    }
+    sort($standaloneInvalidActual, SORT_NATURAL);
+    if ($standaloneInvalidActual !== $invalidExpected) {
+        fwrite(
+            STDERR,
+            "Expected standalone invalid-target diagnostics:\n  "
+            . implode("\n  ", $invalidExpected)
+            . "\nActual:\n  "
+            . implode("\n  ", $standaloneInvalidActual)
             . "\n\nRaw report:\n{$stdout}\n{$stderr}\n",
         );
         exit(1);

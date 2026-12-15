@@ -191,7 +191,7 @@ expensive shared-fixture operations. It reports `kaly/fixture-scope` when a
 configured operation is directly placed in PHPUnit `setUp()` or in a kaly-tests
 resource lifecycle whose effective scope is `Scope::Test`; explicit worker
 scopes are not reported. Activation, exact coverage, exceptions and conservative
-limits are documented in [docs/fixture-scope.md](docs/fixture-scope.md). When
+limits are documented in [docs/fixture-scope.md](docs/fixture-scope.md). Unknown configured classes or methods fail as `kaly/invalid-fixture-scope-target` rather than disabling the rule silently. When
 architectural analysis is enabled, `KalyExtension::create()` composes the hook
 into the single `kaly` plugin identifier required by the analyzer SDK.
 

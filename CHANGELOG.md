@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   native method resolution and framework-independent diagnostics.
 - Opt-in `FixtureScopeRule` analyzer plugin reporting configured expensive
   shared-fixture operations inside PHPUnit `setUp()` or kaly-tests `Scope::Test`
-  resource lifecycle closures, with documented conservative coverage limits.
+  resource lifecycle closures, semantic `kaly/invalid-fixture-scope-target`
+  validation of configured methods and documented conservative coverage limits.
 - Independently activatable redundant assertion analyzer plugins for PHPUnit
   and kaly-tests, with framework-specific diagnostics and regression corpora.
   PHPUnit coverage includes literal boolean assertions, and both integrations

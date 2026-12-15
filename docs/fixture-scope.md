@@ -50,9 +50,14 @@ final class CatalogTest extends PHPUnit\Framework\TestCase
 }
 ```
 
-The diagnostic is a warning:
+The lifecycle diagnostic is a warning:
 
 > Shared fixture construction inside a per-test lifecycle context.
+
+Configuration is validated semantically after analysis. A target naming an
+unknown class-like or method reports error `kaly/invalid-fixture-scope-target`
+instead of silently making the rule ineffective; correct the configured
+`Class::method` target or remove it.
 
 It means that the configured operation may be repeated for every test. Move it
 to the appropriate shared scope or document why per-test construction is
@@ -125,4 +130,5 @@ The regression corpus is `tests/fixture-scope.php`. It executes local API
 fixtures for PHPUnit and kaly-tests, proves positive and negative lifecycle
 placement, inherited PHPUnit test classes, aliased `Scope` constants, omitted
 scopes, worker scopes, named arguments, release callbacks, conditional and
-unpacked-scope conservatism.
+unpacked-scope conservatism, and semantic invalid-target diagnostics both in
+the standalone plugin and when composed with architectural analysis.
