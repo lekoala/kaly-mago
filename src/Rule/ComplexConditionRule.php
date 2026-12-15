@@ -28,7 +28,7 @@ final class ComplexConditionRule implements Rule
     public const string CODE = 'kaly/complex-condition';
 
     private const array CONJUNCTIONS = ['&&', 'and'];
-    private const array DISJUNCTIONS = ['||', 'or'];
+    private const array DISJUNCTIONS = ['||', 'or', 'xor'];
     private const array LOGICAL_OPERATORS = ['&&', 'and', '||', 'or', 'xor'];
 
     public function __construct(

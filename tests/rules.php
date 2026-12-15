@@ -1909,6 +1909,7 @@ check(
     [
         'src/Eligibility.php:3 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
         'src/LowPrecedence.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+        'src/Xor.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
     ],
     lint($complexCondition, $complexConditionCode, [
         'src/Eligibility.php' => <<<'PHP'
@@ -1924,6 +1925,11 @@ check(
         'src/LowPrecedence.php' => <<<'PHP'
             <?php
             if ($a and $b and ($c or $d) and $e) {
+            }
+            PHP,
+        'src/Xor.php' => <<<'PHP'
+            <?php
+            if ($a && $b xor $c && $d xor $e) {
             }
             PHP,
     ]),
