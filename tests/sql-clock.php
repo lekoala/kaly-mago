@@ -302,6 +302,7 @@ $files = [
                 $db->executeQuery($repeatedSql);
                 $db->executeQuery('created_at timestamptz default current_timestamp');
                 $db->executeQuery('created_at timestamptz default pg_catalog.now()');
+                $db->executeQuery("created_at timestamptz default 'now'::timestamptz");
                 $db->executeQuery("select -- default\npg_catalog.now()");
 
                 $db->executeQuery('select * from x where starts_at > :now');
@@ -545,6 +546,7 @@ try {
         $expect($line('src/cases.php', '$db->executeQuery($repeatedSql)'), 'current_date'),
         $expect($line('src/cases.php', 'default current_timestamp'), 'current_timestamp'),
         $expect($line('src/cases.php', 'default pg_catalog.now()'), 'now()'),
+        $expect($line('src/cases.php', "default 'now'::timestamptz"), "'now'"),
         $expect($line('src/cases.php', '"select -- default'), 'now()'),
     ];
 
@@ -577,6 +579,7 @@ try {
     $defaultDiagnosticPrefixes = [
         'src/cases.php:' . $line('src/cases.php', 'default current_timestamp') . ' Warning',
         'src/cases.php:' . $line('src/cases.php', 'default pg_catalog.now()') . ' Warning',
+        'src/cases.php:' . $line('src/cases.php', "default 'now'::timestamptz") . ' Warning',
     ];
     $allowDefaultsExpected = array_values(array_filter($expected, static function (string $diagnostic) use (
         $defaultDiagnosticPrefixes,

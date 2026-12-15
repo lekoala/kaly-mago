@@ -121,7 +121,10 @@ final class SqlClockDialect
                 continue;
             }
             if ($char === "'") {
-                [$offset, $quotedStrings[]] = self::readSingleQuotedString($sql, $offset, $this->usesBackslashEscapes($sql, $offset));
+                [$endOffset, $quoted] = self::readSingleQuotedString($sql, $offset, $this->usesBackslashEscapes($sql, $offset));
+                $quoted['significantBefore'] = $previousSignificant;
+                $quotedStrings[] = $quoted;
+                $offset = $endOffset;
                 $previousSignificant = null;
                 continue;
             }
@@ -216,7 +219,7 @@ final class SqlClockDialect
                     'token' => "'" . trim($quoted['content']) . "'",
                     'offset' => $quoted['start'],
                     'length' => $quoted['end'] - $quoted['start'],
-                    'columnDefault' => false,
+                    'columnDefault' => ($quoted['significantBefore'] ?? null) === 'default',
                 ];
             }
         }
