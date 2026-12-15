@@ -249,9 +249,12 @@ explanation, for example:
 > Use an explicit domain timestamp or revision.
 
 The rule covers ordinary instance properties, static properties, readonly
-properties, constructor-promoted properties, trait properties, property hooks
-and asymmetric visibility when those syntaxes are supported by the configured
-PHP version. Every item in a multi-property declaration is checked separately.
+properties, constructor-promoted properties (including readonly-only and
+hook-only promotion syntax), trait properties, interface property hooks,
+class property hooks and asymmetric visibility when those syntaxes are
+supported by the configured PHP version. Every item in a multi-property
+declaration is checked separately.
+
 Matching is exact and case-sensitive for property names. Class-like identities
 are normalized without a leading slash and compared case-insensitively,
 consistent with PHP class-like identity.

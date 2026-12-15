@@ -62,6 +62,7 @@ final class DisallowedPropertyNamesRule implements Rule
                 NodeKind::FunctionLikeParameter,
                 NodeKind::Class_,
                 NodeKind::Trait,
+                NodeKind::Interface,
                 NodeKind::AnonymousClass,
             ],
         );

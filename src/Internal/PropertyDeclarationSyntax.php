@@ -24,7 +24,13 @@ final class PropertyDeclarationSyntax
         }
 
         if ($node->kind === NodeKind::FunctionLikeParameter && self::isPromotedConstructorParameter($file, $node)) {
-            return $file->getFirstDescendant($node, NodeKind::DirectVariable);
+            foreach ($file->getChildren($node) as $child) {
+                if ($child->kind === NodeKind::DirectVariable) {
+                    return $child;
+                }
+            }
+
+            return null;
         }
 
         return null;
@@ -32,7 +38,7 @@ final class PropertyDeclarationSyntax
 
     private static function isPromotedConstructorParameter(SourceFile $file, Node $parameter): bool
     {
-        return self::isConstructorParameter($file, $parameter) && self::hasVisibilityModifier($file, $parameter);
+        return self::isConstructorParameter($file, $parameter) && self::hasPromotionSyntax($file, $parameter);
     }
 
     private static function isConstructorParameter(SourceFile $file, Node $parameter): bool
@@ -52,15 +58,10 @@ final class PropertyDeclarationSyntax
         return false;
     }
 
-    private static function hasVisibilityModifier(SourceFile $file, Node $parameter): bool
+    private static function hasPromotionSyntax(SourceFile $file, Node $parameter): bool
     {
         foreach ($file->getChildren($parameter) as $child) {
-            if ($child->kind !== NodeKind::Modifier) {
-                continue;
-            }
-
-            $modifier = strtolower(trim($file->getText($child)));
-            if (str_starts_with($modifier, 'public') || str_starts_with($modifier, 'protected') || str_starts_with($modifier, 'private')) {
+            if ($child->kind === NodeKind::Modifier || $child->kind === NodeKind::PropertyHookList) {
                 return true;
             }
         }

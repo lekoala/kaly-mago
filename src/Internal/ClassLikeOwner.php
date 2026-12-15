@@ -23,7 +23,7 @@ final class ClassLikeOwner
     public static function at(SourceFile $file, Node $node): ?array
     {
         foreach ([$node, ...$file->getAncestors($node)] as $ancestor) {
-            if (!in_array($ancestor->kind, [NodeKind::Class_, NodeKind::Trait, NodeKind::AnonymousClass], true)) {
+            if (!in_array($ancestor->kind, [NodeKind::Class_, NodeKind::Trait, NodeKind::Interface, NodeKind::AnonymousClass], true)) {
                 continue;
             }
 

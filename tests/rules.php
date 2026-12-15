@@ -30,6 +30,7 @@ function lint(
     array $extensions = ['php'],
     bool $useOnly = true,
     string $extraConfig = '',
+    string $phpVersion = '',
 ): array {
     global $package, $mago;
 
@@ -55,9 +56,11 @@ function lint(
             . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create([{$rule}], analyzerPlugins: [])))->run();\n";
         file_put_contents($workspace . '/.mago/worker.php', $worker);
         $extensionList = implode(', ', array_map(static fn(string $extension): string => '"' . $extension . '"', $extensions));
+        $versionConfig = $phpVersion === '' ? '' : "php-version = \"{$phpVersion}\"\n";
         file_put_contents(
             $workspace . '/mago.toml',
-            "[source]\npaths = [\".\"]\nextensions = [{$extensionList}]\nexcludes = [\".mago\", \"vendor\"]\n"
+            $versionConfig
+            . "[source]\npaths = [\".\"]\nextensions = [{$extensionList}]\nexcludes = [\".mago\", \"vendor\"]\n"
             . $extraConfig
             . "[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
         );
@@ -1610,6 +1613,66 @@ check(
             }
             PHP,
     ]),
+);
+
+check(
+    'disallowed-property-name: interface properties and implicit promoted properties are reported',
+    [
+        'src/Domain/ModernDeclarations.php:8 kaly/disallowed-property-name: Property App\\Domain\\PublicationContract::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/Domain/ModernDeclarations.php:14 kaly/disallowed-property-name: Property App\\Domain\\ImplicitlyPromoted::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/Domain/ModernDeclarations.php:15 kaly/disallowed-property-name: Property App\\Domain\\ImplicitlyPromoted::$revision is disallowed by project policy. Use a domain revision name.',
+    ],
+    lint($disallowedProperties, $disallowedCode, [
+        'src/Domain/ModernDeclarations.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            namespace App\Domain;
+
+            interface PublicationContract
+            {
+                public \DateTimeImmutable $updatedAt { get; }
+            }
+
+            final class ImplicitlyPromoted
+            {
+                public function __construct(
+                    readonly \DateTimeImmutable $updatedAt,
+                    string $revision { get => 'hooked'; },
+                ) {}
+            }
+            PHP,
+    ]),
+);
+
+check(
+    'disallowed-property-name: promoted parameter variables win over nested closure parameters',
+    [
+        'src/Domain/ClosureAttributes.php:12 kaly/disallowed-property-name: Property App\\Domain\\ClosureAttributedPromotion::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+    ],
+    lint(
+        $disallowedProperties,
+        $disallowedCode,
+        [
+            'src/Domain/ClosureAttributes.php' => <<<'PHP'
+                <?php
+                declare(strict_types=1);
+
+                namespace App\Domain;
+
+                final class ClosureAttributedPromotion
+                {
+                    public function __construct(
+                        #[ParameterAttribute(static function (string $updatedAt): string { return $updatedAt; })]
+                        public string $meaningfulName,
+                        #[ParameterAttribute(static function (string $safe): string { return $safe; })]
+                        public string $updatedAt,
+                    ) {}
+                }
+                PHP,
+        ],
+        phpVersion: '8.5.0',
+    ),
 );
 
 check('disallowed-property-name: exact names, meaningful names, non-promoted parameters, variables and array keys pass', [], lint(
