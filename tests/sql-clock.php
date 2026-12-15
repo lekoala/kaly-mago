@@ -9,6 +9,9 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
+use Kaly\Mago\KalyExtension;
+use Kaly\Mago\Lifecycle\FixtureScopeRule;
+use Kaly\Mago\Rule\NoImplicitSqlClockReadRule;
 use Kaly\Mago\Rule\SqlClockDialect;
 
 $assertTokens = static function (SqlClockDialect $dialect, string $sql, array $expected, string $label): void {
@@ -49,6 +52,15 @@ $assertTokens(
     ['current_date()', 'current_time()', 'current_timestamp()'],
     'DQL',
 );
+
+$combined = KalyExtension::create(analyzerPlugins: [
+    new FixtureScopeRule(['Fixture\\Shared::build']),
+    new NoImplicitSqlClockReadRule(),
+]);
+if (count($combined->analyzerPlugins) !== 1 || $combined->analyzerPlugins[0]->getDefinition()->identifier !== 'kaly') {
+    fwrite(STDERR, "Fixture scope and SQL clock plugins did not compose into one kaly analyzer plugin\n");
+    exit(1);
+}
 
 $package = dirname(__DIR__);
 $mago = $package . '/vendor/bin/mago';

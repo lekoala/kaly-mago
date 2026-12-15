@@ -6,6 +6,7 @@ namespace Kaly\Mago;
 
 use Kaly\Mago\Architecture\ArchitecturePlugin;
 use Kaly\Mago\Architecture\ArchitecturePolicy;
+use Kaly\Mago\Internal\CompositeAnalyzerPlugin;
 use Kaly\Mago\Lifecycle\FixtureScopeRule;
 use Kaly\Mago\Rule\NoImplicitSqlClockReadRule;
 use Mago\Sdk\Analyzer\Plugin;
@@ -42,7 +43,26 @@ final class KalyExtension
             name: 'Kaly',
             version: '0.6.0',
             linterRules: $rules,
-            analyzerPlugins: $plugins,
+            analyzerPlugins: self::mergeSharedPluginIdentifiers($plugins),
         );
+    }
+
+    /**
+     * @param list<Plugin> $plugins
+     * @return list<Plugin>
+     */
+    private static function mergeSharedPluginIdentifiers(array $plugins): array
+    {
+        $groups = [];
+        foreach ($plugins as $plugin) {
+            $groups[strtolower($plugin->getDefinition()->identifier)][] = $plugin;
+        }
+
+        $merged = [];
+        foreach ($groups as $group) {
+            $merged[] = count($group) === 1 ? $group[0] : new CompositeAnalyzerPlugin($group);
+        }
+
+        return $merged;
     }
 }
