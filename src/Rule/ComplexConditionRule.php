@@ -166,7 +166,7 @@ final class ComplexConditionRule implements Rule
     {
         $expressions = [];
         foreach ($file->getChildren($node) as $child) {
-            if ($child->kind !== NodeKind::Expression || !$this->containsLogicalOperator($file, $child)) {
+            if ($child->kind !== NodeKind::Expression) {
                 continue;
             }
             $inner = $this->unwrap($file, $child);
@@ -221,11 +221,6 @@ final class ComplexConditionRule implements Rule
             'mixed' => $conjunctions > 0 && $disjunctions > 0,
             'compoundNegation' => $compoundNegation,
         ];
-    }
-
-    private function containsLogicalOperator(SourceFile $file, Node $root): bool
-    {
-        return $this->logicalStatistics($file, $root)['operators'] > 0;
     }
 
     private function isNegatedLogicalGroup(SourceFile $file, Node $node): bool
