@@ -122,6 +122,15 @@ $files = [
                 return [];
             }
         }
+
+        final class MagicConnection
+        {
+            /** @param list<mixed> $arguments */
+            public function __call(string $name, array $arguments): mixed
+            {
+                return [];
+            }
+        }
         PHP,
     'src/dql.php' => <<<'PHP'
         <?php
@@ -203,6 +212,7 @@ $files = [
         namespace Fixture\Sql;
 
         use Doctrine\DBAL\Connection;
+        use Doctrine\DBAL\MagicConnection;
         use Doctrine\DBAL\TaggedConnection;
 
         final class ProjectConnection extends Connection {}
@@ -218,7 +228,13 @@ $files = [
 
             private string $propertySql = 'select now()';
 
-            public function run(Connection $db, ProjectConnection $project, TaggedConnection $tagged, string $parameterSql): void
+            public function run(
+                Connection $db,
+                ProjectConnection $project,
+                TaggedConnection $tagged,
+                MagicConnection $magic,
+                string $parameterSql,
+            ): void
             {
                 $db->fetchAllAssociative('SELECT * FROM appointment WHERE starts_at > now()');
                 $db->executeQuery('SELECT * FROM x WHERE date = CURRENT_DATE');
@@ -257,6 +273,7 @@ $files = [
                 $db->executeNamed(query: 'select now()', sql: 'select current_date');
                 $tagged->executeQuery('select now()', 'select 1');
                 $tagged->executeQuery('report', 'select current_time');
+                $magic->executeWithTag('report', 'select current_date');
 
                 $db->executeQuery('select * from x where starts_at > :now');
                 $db->executeQuery('select * from x where starts_at > ?');
@@ -420,6 +437,7 @@ try {
         . "            'Doctrine\\\\DBAL\\\\Connection::executePair#1',\n"
         . "            'Doctrine\\\\DBAL\\\\Connection::executeNamed',\n"
         . "            'Doctrine\\\\DBAL\\\\TaggedConnection::executeQuery#1',\n"
+        . "            'Doctrine\\\\DBAL\\\\MagicConnection::executeWithTag#1',\n"
         . "        ],\n"
         . "        allowedFiles: ['src/allowed.php'],\n"
         . "        allowedDirectories: ['src/allowed-nested'],\n"
@@ -485,6 +503,7 @@ try {
         $expect($line('src/cases.php', 'executePair'), 'clock_timestamp()'),
         $expect($line('src/cases.php', 'executeNamed'), 'current_date'),
         $expect($line('src/cases.php', "'report', 'select current_time'"), 'current_time'),
+        $expect($line('src/cases.php', '$magic->executeWithTag'), 'current_date'),
     ];
 
     $expected = [];
