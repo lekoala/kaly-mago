@@ -130,8 +130,8 @@ inheritance capabilities are compared in
 
 ## Lint rules
 
-Rules are independent objects passed through `rules:`. They are not enabled
-implicitly. The detailed reference is [docs/rules.md](docs/rules.md); the documentation index is [docs/README.md](docs/README.md).
+Rules are independent objects passed through `rules:`. Passing an object
+activates its rule; no rule runs merely because the package is installed. The detailed reference is [docs/rules.md](docs/rules.md); the documentation index is [docs/README.md](docs/README.md).
 
 | Rule | Purpose |
 |---|---|
@@ -139,10 +139,13 @@ implicitly. The detailed reference is [docs/rules.md](docs/rules.md); the docume
 | `kaly/no-direct-environment-access` | Keep environment reads out of production code |
 | `kaly/no-ambient-state-mutation` | Restrict process-wide mutations to bootstrap boundaries |
 | `kaly/no-implicit-clock-read` | Require injected time instead of implicit wall-clock reads |
+| `kaly/disallowed-property-name` | Enforce a project-owned property declaration naming policy |
 | `kaly/no-source-scan-test` | Keep architecture tests from reparsing PHP source |
 | `kaly/prefer-list-helper` | Prefer the configured list helper for recognized reindexed filters |
 | `kaly/no-nested-array-pipeline` | Name or flatten deeply nested array/list pipelines |
 | `kaly/tpl-escaped-output` | Require explicitly escaped or trusted output in PHP templates |
+
+`kaly/disallowed-property-name` ships with an empty policy: registering it without configured property names reports nothing, while registering a non-empty policy activates it like the other rules. Consumers can still disable it in `[linter.rules]`.
 
 These rules complement native configuration. Use native PHP features, Mago
 analysis, Guard and configurable lint rules first when they already express the

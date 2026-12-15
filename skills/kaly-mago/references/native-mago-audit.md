@@ -330,6 +330,7 @@ The pinned reference contains 193 rule entries. The following complete ID invent
 |---|---|---|
 | `disallowed-functions` | configurable names/extensions, per-entry level and help; enabled by default with empty deny lists | No argument-sensitive decision; special language constructs and callable aliases need probes. |
 | `disallowed-type-instantiation` | configurable types and help; disabled by default | Bans direct construction, not general use; private constructors or RestrictedTo for factory exceptions. |
+| `property-name` | camel/snake-case declaration style; `camel`/`either` options; disabled by default | Cannot reject selected otherwise-valid names or allow per-declaration exceptions. |
 | `literal-named-argument` | literal arguments; first-argument and method checks optional, off by default | Syntax convention, not target-level contract. |
 | `no-ini-set` | native direct call check | Only part of ambient-state policy. |
 | `no-global` | global keyword and `$GLOBALS` | Not all process-wide state or environment access. |
@@ -349,6 +350,8 @@ disallowed-type-instantiation = { enabled = true, level = 'error', types = [{nam
 ```
 
 Per-rule `exclude` is native and keeps other lint checks active. Verify boundary matching and exclusions against production paths. Use a single native rule rather than implementing a custom generic blacklist. Integration probes observed no `disallowed-functions` diagnostic for `exit`/`die` under either PHP 8.3 or 8.4 targets; no native `no-exit` rule appears in the 193-ID catalogue.
+
+For selected property declaration names, the executable probe corpus now shows two native boundaries: `property-name` with `camel = true` reports a snake-case control but accepts both `$updatedAt` and `$publishedAt` because both satisfy the casing convention, and Guard rejects `target = 'property'` as an unknown structural target. Native exclusions can exempt paths, but not individual `ClassLike::$property` declarations. This leaves a demonstrated gap for a small consumer-owned declaration policy; it is not evidence for a default property blacklist.
 
 ## 8. Public SDK capability map
 
@@ -402,6 +405,7 @@ Based on the production-rule files at baseline `9851ba0c` and PR #9/#10 reviews.
 | NoDirectEnvironmentAccessRule | disallowed-functions, Guard, no-global | **Partial.** Native functions restrictions do not necessarily capture environment superglobal reads with Kaly file exceptions. Test getenv/putenv and $_ENV/$_SERVER scope; keep gap, consider native config for the simple calls. |
 | NoExitRule | disallowed-functions | **Complement.** Simple probes confirm no blacklist diagnostic for direct exit/die constructs on PHP 8.3/8.4 targets; preserve until native parity. Probe exception file scope and aliases before broader claims. |
 | NoImplicitClockReadRule | disallowed-functions, disallowed-type-instantiation, Guard | **Complement.** Kaly distinguishes explicit timestamp and relative date strings; a global blacklist also forbids deterministic uses. Native deny list suffices for unconditional `time()` etc. Don't remove argument-aware guarantee. |
+| DisallowedPropertyNamesRule | property-name, Guard structural | **Complement.** Native `property-name` enforces casing, not selected names, and Guard has no property target. Kaly is consumer policy with exact names, explanations, source roots and declaring-member exceptions; registering a non-empty policy activates it. |
 | NoNestedArrayPipelineRule | array style/preferred native functions and complexity rules | **Complement.** Specific nesting of array_map/filter and wrappers is not in catalogue; Kaly opinion. |
 | NoSourceScanTestRule | disallowed-functions/types per-file; Guard | **Complement/partial.** Kaly distinguishes source paths from legitimate fixture/template reads. Native coarse blacklist may overreject. Prefer Guard for actual architecture restrictions. |
 | PreferListHelperRule | PSL array functions and other native idioms | **Complement.** Specific re-indexed filter and Kaly helper semantics. Optional style rule. |

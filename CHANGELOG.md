@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   architectural analysis.
 - SQL clock activation, dialect, coverage and adoption documentation in
   `docs/sql-clock.md`.
+- Opt-in `DisallowedPropertyNamesRule` for consumer-owned property declaration
+  naming policies, with exact case-sensitive property matching, per-name
+  explanations, source boundaries and declaring class-like exceptions. Registering
+  a non-empty policy activates the rule like the package's other lint rules;
+  the empty default policy reports nothing and consumers can still disable it
+  in Mago configuration. Native probe evidence documents why `property-name`
+  and Guard structural rules do not express that policy.
 
 ## [0.5.0] - 2026-12-15
 

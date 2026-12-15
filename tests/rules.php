@@ -22,8 +22,16 @@ $failures = 0;
  * @param list<string> $extensions
  * @return list<string>
  */
-function lint(string $rule, string $code, array $files, bool $brokenWorker = false, array $extensions = ['php']): array
-{
+function lint(
+    string $rule,
+    string $code,
+    array $files,
+    bool $brokenWorker = false,
+    array $extensions = ['php'],
+    bool $useOnly = true,
+    string $extraConfig = '',
+    string $phpVersion = '',
+): array {
     global $package, $mago;
 
     $workspace = sys_get_temp_dir() . '/kaly-mago-rule-' . bin2hex(random_bytes(6));
@@ -48,27 +56,30 @@ function lint(string $rule, string $code, array $files, bool $brokenWorker = fal
             . "(new Mago\\Sdk\\Worker(Kaly\\Mago\\KalyExtension::create([{$rule}], analyzerPlugins: [])))->run();\n";
         file_put_contents($workspace . '/.mago/worker.php', $worker);
         $extensionList = implode(', ', array_map(static fn(string $extension): string => '"' . $extension . '"', $extensions));
+        $versionConfig = $phpVersion === '' ? '' : "php-version = \"{$phpVersion}\"\n";
         file_put_contents(
             $workspace . '/mago.toml',
-            "[source]\npaths = [\".\"]\nextensions = [{$extensionList}]\nexcludes = [\".mago\", \"vendor\"]\n"
+            $versionConfig
+            . "[source]\npaths = [\".\"]\nextensions = [{$extensionList}]\nexcludes = [\".mago\", \"vendor\"]\n"
+            . $extraConfig
             . "[extension-hosts.kaly]\ncommand = [\"php\", \".mago/worker.php\"]\n",
         );
 
-        $process = proc_open(
-            [
-                PHP_BINARY,
-                $mago,
-                '--workspace',
-                $workspace,
-                'lint',
-                '--only',
-                $code,
-                '--reporting-format',
-                'json',
-            ],
-            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $pipes,
-        );
+        $command = [
+            PHP_BINARY,
+            $mago,
+            '--workspace',
+            $workspace,
+            'lint',
+        ];
+        if ($useOnly) {
+            $command[] = '--only';
+            $command[] = $code;
+        }
+        $command[] = '--reporting-format';
+        $command[] = 'json';
+
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if ($process === false) {
             throw new RuntimeException('Unable to start Mago');
         }
@@ -1532,6 +1543,363 @@ check(
         extensions: $tplExtensions,
     ),
 );
+
+$disallowedCode = 'kaly/disallowed-property-name';
+$disallowedProperties = "new Kaly\\Mago\\Rule\\DisallowedPropertyNamesRule(
+    sourceRoots: ['src/Domain'],
+    properties: [
+        'updatedAt' => 'Use an explicit domain timestamp or revision.',
+        'revision' => 'Use a domain revision name.',
+    ],
+)";
+
+check(
+    'disallowed-property-name: ordinary, static, readonly, trait, hooked, asymmetric and promoted declarations are reported',
+    [
+        'src/Domain/Declarations.php:8 kaly/disallowed-property-name: Property App\\Domain\\Timestamped::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/Domain/Declarations.php:9 kaly/disallowed-property-name: Property App\\Domain\\Timestamped::$revision is disallowed by project policy. Use a domain revision name.',
+        'src/Domain/Declarations.php:14 kaly/disallowed-property-name: Property App\\Domain\\HookedTimestamp::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/Domain/Declarations.php:26 kaly/disallowed-property-name: Property App\\Domain\\Record::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/Domain/Declarations.php:27 kaly/disallowed-property-name: Property App\\Domain\\Record::$revision is disallowed by project policy. Use a domain revision name.',
+        'src/Domain/Declarations.php:35 kaly/disallowed-property-name: Property App\\Domain\\PromotedRecord::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/Domain/Declarations.php:36 kaly/disallowed-property-name: Property App\\Domain\\PromotedRecord::$revision is disallowed by project policy. Use a domain revision name.',
+        'src/Domain/Declarations.php:43 kaly/disallowed-property-name: Property App\\Domain\\AsymmetricRecord::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+    ],
+    lint($disallowedProperties, $disallowedCode, [
+        'src/Domain/Declarations.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            namespace App\Domain;
+
+            trait Timestamped
+            {
+                private static ?\DateTimeImmutable $updatedAt = null;
+                private readonly int $revision;
+            }
+
+            trait HookedTimestamp
+            {
+                public string $updatedAt {
+                    get => 'hooked';
+                }
+            }
+
+            final class Schedule
+            {
+                use Timestamped;
+            }
+
+            final class Record
+            {
+                public int $updatedAt,
+                    $revision = 0;
+
+                private(set) ?\DateTimeImmutable $asymmetricUpdatedAt;
+            }
+
+            final class PromotedRecord
+            {
+                public function __construct(
+                    public readonly \DateTimeImmutable $updatedAt,
+                    private int $revision,
+                    string $notAProperty,
+                ) {}
+            }
+
+            final class AsymmetricRecord
+            {
+                private(set) ?\DateTimeImmutable $updatedAt;
+            }
+            PHP,
+    ]),
+);
+
+check(
+    'disallowed-property-name: interface properties and implicit promoted properties are reported',
+    [
+        'src/Domain/ModernDeclarations.php:8 kaly/disallowed-property-name: Property App\\Domain\\PublicationContract::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/Domain/ModernDeclarations.php:14 kaly/disallowed-property-name: Property App\\Domain\\ImplicitlyPromoted::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/Domain/ModernDeclarations.php:15 kaly/disallowed-property-name: Property App\\Domain\\ImplicitlyPromoted::$revision is disallowed by project policy. Use a domain revision name.',
+    ],
+    lint($disallowedProperties, $disallowedCode, [
+        'src/Domain/ModernDeclarations.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            namespace App\Domain;
+
+            interface PublicationContract
+            {
+                public \DateTimeImmutable $updatedAt { get; }
+            }
+
+            final class ImplicitlyPromoted
+            {
+                public function __construct(
+                    readonly \DateTimeImmutable $updatedAt,
+                    string $revision { get => 'hooked'; },
+                ) {}
+            }
+            PHP,
+    ]),
+);
+
+check(
+    'disallowed-property-name: promoted parameter variables win over nested closure parameters',
+    [
+        'src/Domain/ClosureAttributes.php:12 kaly/disallowed-property-name: Property App\\Domain\\ClosureAttributedPromotion::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+    ],
+    lint(
+        $disallowedProperties,
+        $disallowedCode,
+        [
+            'src/Domain/ClosureAttributes.php' => <<<'PHP'
+                <?php
+                declare(strict_types=1);
+
+                namespace App\Domain;
+
+                final class ClosureAttributedPromotion
+                {
+                    public function __construct(
+                        #[ParameterAttribute(static function (string $updatedAt): string { return $updatedAt; })]
+                        public string $meaningfulName,
+                        #[ParameterAttribute(static function (string $safe): string { return $safe; })]
+                        public string $updatedAt,
+                    ) {}
+                }
+                PHP,
+        ],
+        phpVersion: '8.5.0',
+    ),
+);
+
+check('disallowed-property-name: exact names, meaningful names, non-promoted parameters, variables and array keys pass', [], lint(
+    $disallowedProperties,
+    $disallowedCode,
+    [
+        'src/Domain/Accepted.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            namespace App\Domain;
+
+            final class Publication
+            {
+                private \DateTimeImmutable $updatedat;
+                private \DateTimeImmutable $publishedAt;
+
+                public function rename(array $updatedAt): array
+                {
+                    $updatedAt = array_merge($updatedAt, ['updatedAt' => 'payload']);
+
+                    return $updatedAt;
+                }
+            }
+            PHP,
+    ],
+));
+
+check(
+    'disallowed-property-name: exceptions use the declaring class-like identity',
+    [
+        'src/Documents.php:14 kaly/disallowed-property-name: Property Other\\Domain\\Document::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+        'src/Traits.php:8 kaly/disallowed-property-name: Property App\\Domain\\Timestamped::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+    ],
+    lint("new Kaly\\Mago\\Rule\\DisallowedPropertyNamesRule(
+            sourceRoots: ['src'],
+            properties: ['updatedAt' => 'Use an explicit domain timestamp or revision.'],
+            allowedProperties: [
+                '\\app\\domain\\Document::\$updatedAt',
+                'App\\Domain\\Consumer::\$updatedAt',
+            ],
+        )", $disallowedCode, [
+        'src/Documents.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            namespace App\Domain {
+                final class Document
+                {
+                    private \DateTimeImmutable $updatedAt;
+                }
+            }
+
+            namespace Other\Domain {
+                final class Document
+                {
+                    private \DateTimeImmutable $updatedAt;
+                }
+            }
+            PHP,
+        'src/Traits.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            namespace App\Domain;
+
+            trait Timestamped
+            {
+                private \DateTimeImmutable $updatedAt;
+            }
+
+            final class Consumer
+            {
+                use Timestamped;
+            }
+            PHP,
+    ]),
+);
+
+check('disallowed-property-name: a trait exception suppresses the original declaration', [], lint("new Kaly\\Mago\\Rule\\DisallowedPropertyNamesRule(
+            sourceRoots: ['src'],
+            properties: ['updatedAt' => 'Use an explicit domain timestamp or revision.'],
+            allowedProperties: ['App\\Domain\\Timestamped::\$updatedAt'],
+        )", $disallowedCode, [
+    'src/Traits.php' => <<<'PHP'
+        <?php
+        declare(strict_types=1);
+
+        namespace App\Domain;
+
+        trait Timestamped
+        {
+            private \DateTimeImmutable $updatedAt;
+        }
+
+        final class Consumer
+        {
+            use Timestamped;
+        }
+        PHP,
+]));
+
+check(
+    'disallowed-property-name: source roots are anchored and inherited declarations are not duplicated',
+    [
+        'src/Domain/ParentRecord.php:8 kaly/disallowed-property-name: Property App\\Domain\\ParentRecord::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+    ],
+    lint($disallowedProperties, $disallowedCode, [
+        'src/Domain/ParentRecord.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            namespace App\Domain;
+
+            class ParentRecord
+            {
+                private \DateTimeImmutable $updatedAt;
+            }
+
+            final class ChildRecord extends ParentRecord
+            {
+            }
+            PHP,
+        'src/Other/Outside.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            namespace App\Other;
+
+            final class Outside
+            {
+                private \DateTimeImmutable $updatedAt;
+            }
+            PHP,
+        'tests/Domain/TestDouble.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            namespace App\Test;
+
+            final class TestDouble
+            {
+                private \DateTimeImmutable $updatedAt;
+            }
+            PHP,
+    ]),
+);
+
+check('disallowed-property-name: native suppression keeps its normal behavior', [], lint($disallowedProperties, $disallowedCode, [
+    'src/Domain/Suppressed.php' => <<<'PHP'
+        <?php
+        declare(strict_types=1);
+
+        namespace App\Domain;
+
+        final class Suppressed
+        {
+            /** @mago-expect lint:kaly/disallowed-property-name — legacy serialization contract. */
+            private \DateTimeImmutable $updatedAt;
+        }
+        PHP,
+]));
+
+check(
+    'disallowed-property-name: registration alone activates the configured policy',
+    [
+        'src/Domain/Activation.php:8 kaly/disallowed-property-name: Property App\\Domain\\Activation::$updatedAt is disallowed by project policy. Use an explicit domain timestamp or revision.',
+    ],
+    lint(
+        $disallowedProperties,
+        $disallowedCode,
+        [
+            'src/Domain/Activation.php' => <<<'PHP'
+                <?php
+                declare(strict_types=1);
+
+                namespace App\Domain;
+
+                final class Activation
+                {
+                    private \DateTimeImmutable $updatedAt;
+                }
+                PHP,
+        ],
+        useOnly: false,
+    ),
+);
+
+check(
+    'disallowed-property-name: explicit linter deactivation disables the registered policy',
+    [],
+    lint(
+        $disallowedProperties,
+        $disallowedCode,
+        [
+            'src/Domain/Activation.php' => <<<'PHP'
+                <?php
+                declare(strict_types=1);
+
+                namespace App\Domain;
+
+                final class Activation
+                {
+                    private \DateTimeImmutable $updatedAt;
+                }
+                PHP,
+        ],
+        useOnly: false,
+        extraConfig: "[linter.rules]\n\"kaly/disallowed-property-name\" = { enabled = false, level = \"warning\" }\n",
+    ),
+);
+
+check('disallowed-property-name: empty configuration reports nothing', [], lint(
+    'new Kaly\\Mago\\Rule\\DisallowedPropertyNamesRule()',
+    $disallowedCode,
+    [
+        'src/EmptyConfiguration.php' => <<<'PHP'
+            <?php
+            declare(strict_types=1);
+
+            final class EmptyConfiguration
+            {
+                private \DateTimeImmutable $updatedAt;
+            }
+            PHP,
+    ],
+));
 
 expectFailure('rule harness: a broken extension is an error, not an empty pass', static function (): void {
     lint(

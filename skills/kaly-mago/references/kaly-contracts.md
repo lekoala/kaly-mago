@@ -173,6 +173,7 @@ Register objects under `rules:`. Check the installed constructors before changin
 | `NoDirectEnvironmentAccessRule` | Restrict direct environment reads (`getenv`, `$_ENV`, configured `$_SERVER` keys); inject configuration; dynamic keys are not guessed. |
 | `NoAmbientStateMutationRule` | Restrict process-wide mutations to bootstrap; distinguish accessor read/null from setting a value (`umask`, `error_reporting`, etc.); unpacked arguments may be unknown. |
 | `NoImplicitClockReadRule` | Restrict implicit wall-clock reads; explicit absolute dates/timestamps and unknown inputs are not automatically forbidden; inject `Psr\Clock\ClockInterface`. |
+| `DisallowedPropertyNamesRule` | Consumer-owned exact property declaration names within source roots, per-name explanations and declaring class-like exceptions; syntax-only, no persistence/ORM inference, no default blacklist. Registering a non-empty policy activates it; the empty default reports nothing and Mago configuration can still disable it. Native `property-name` is casing-only and Guard has no property target. |
 | `NoNestedArrayPipelineRule` | Limit deeply nested array/list pipelines; name a chain or use a loop. |
 | `NoSourceScanTestRule` | Architecture tests should not scan PHP source to assert source patterns; use Guard, lint or semantic contracts. Parser-invisible metadata may still require an explicit behavioral test. |
 | `PreferListHelperRule` | Prefer the configured Kaly list helper for recognized reindexed filter patterns; no unsafe automatic predicate conversion. |

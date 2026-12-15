@@ -167,6 +167,42 @@ $cases = [
         namespace Example;
         class Handler { public function unrelated(): void {} }
         PHP],
+    'native-property-name-casing-control' => ['tool' => 'lint', 'expected' => ['property-name'], 'config' => <<<'TOML'
+        [linter.rules]
+        property-name = { enabled = true, level = "error", camel = true }
+        TOML, 'source' => <<<'PHP'
+        namespace Example;
+        final class Probe {
+            private \DateTimeImmutable $updated_at;
+        }
+        PHP],
+    'native-property-name-selected-camel-name' => ['tool' => 'lint', 'expected' => [], 'config' => <<<'TOML'
+        [linter.rules]
+        property-name = { enabled = true, level = "error", camel = true }
+        TOML, 'source' => <<<'PHP'
+        namespace Example;
+        final class Probe {
+            private \DateTimeImmutable $updatedAt;
+            private \DateTimeImmutable $publishedAt;
+        }
+        PHP],
+    'guard-property-target' => [
+        'tool' => 'guard',
+        'expected' => [],
+        'configError' => 'unknown variant `property`',
+        'config' => <<<'TOML'
+            [[guard.structural.rules]]
+            on = 'Example\**'
+            target = 'property'
+            must-be-named = '!updatedAt'
+            TOML,
+        'source' => <<<'PHP'
+            namespace Example;
+            final class Schedule {
+                private \DateTimeImmutable $updatedAt;
+            }
+            PHP,
+    ],
 ];
 
 function runCommand(array $command, string $workspace): array
@@ -239,6 +275,15 @@ try {
                 '--reporting-format',
                 'json',
             ], $workspace);
+            if (isset($case['configError'])) {
+                if ($status === 2 && str_contains($err, $case['configError'])) {
+                    echo "PASS {$name}\n";
+                    continue;
+                }
+                throw new RuntimeException(
+                    "Expected a configuration error containing {$case['configError']}, got status {$status}: {$err}\n{$out}",
+                );
+            }
             if (
                 !in_array($status, [0, 1], true) || preg_match('/\b(?:ERROR|Fatal error|Parse error|worker failed|disconnected)\b/', $err)
             ) {

@@ -4,6 +4,7 @@ Rules are independent objects. Pass the ones you want to the extension:
 
 ```php
 use Kaly\Mago\KalyExtension;
+use Kaly\Mago\Rule\DisallowedPropertyNamesRule;
 use Kaly\Mago\Rule\NoAmbientStateMutationRule;
 use Kaly\Mago\Rule\NoDirectEnvironmentAccessRule;
 use Kaly\Mago\Rule\NoExitRule;
@@ -21,6 +22,10 @@ use Kaly\Mago\Rule\TplEscapedOutputRule;
         new NoImplicitClockReadRule(
             sourceRoots: ['src', 'modules'],
             allowedFiles: ['src/Clock/SystemClock.php'],
+        ),
+        new DisallowedPropertyNamesRule(
+            sourceRoots: ['src/Domain'],
+            properties: ['updatedAt' => 'Use an explicit domain timestamp or revision.'],
         ),
         new NoSourceScanTestRule(),
         new PreferListHelperRule(),
@@ -190,6 +195,101 @@ SQL clock reads belong to the separate `NoImplicitSqlClockReadRule` analyzer
 policy documented in [sql-clock.md](sql-clock.md). `DEFAULT CURRENT_TIMESTAMP`
 can be a legitimate persistence decision, but the analyzer reports it by default
 unless the SQL clock policy explicitly allows column defaults.
+
+## `kaly/disallowed-property-name`
+
+Some property names are project conventions rather than universal PHP errors.
+A project can decide that a name is not part of its design vocabulary and
+enforce that decision at declarations:
+
+```php
+new DisallowedPropertyNamesRule(
+    sourceRoots: ['src/Domain'],
+    properties: [
+        'updatedAt' => 'Use an explicit domain timestamp or revision.',
+    ],
+    allowedProperties: [
+        'App\\Domain\\Document::$updatedAt',
+    ],
+);
+```
+
+Registering the object activates the configured policy. The default empty
+`properties` map still reports nothing, so installation alone cannot invent a
+project convention:
+
+| Configuration | Behavior |
+| --- | --- |
+| Rule not registered | Inactive |
+| Registered without properties | No diagnostic |
+| Registered with a property policy | Active |
+| Disabled in Mago configuration | Inactive |
+
+A consumer can still disable the rule explicitly:
+
+```toml
+[linter.rules]
+"kaly/disallowed-property-name" = { enabled = false }
+```
+
+With a registered policy:
+
+```php
+final class Schedule
+{
+    private DateTimeImmutable $updatedAt;   // reported
+}
+
+final class Record
+{
+    public function __construct(
+        public DateTimeImmutable $updatedAt, // reported
+    ) {}
+}
+
+final class Publication
+{
+    private DateTimeImmutable $publishedAt; // accepted
+}
+```
+
+A diagnostic names the declaring class-like and carries the configured
+explanation, for example:
+
+> Property App\Domain\Schedule::$updatedAt is disallowed by project policy.
+> Use an explicit domain timestamp or revision.
+
+The rule covers ordinary instance properties, static properties, readonly
+properties, constructor-promoted properties (including readonly-only and
+hook-only promotion syntax), trait properties, interface property hooks,
+class property hooks and asymmetric visibility when those syntaxes are
+supported by the configured PHP version. Every item in a multi-property
+declaration is checked separately.
+
+Matching is exact and case-sensitive for property names. Class-like identities
+are normalized without a leading slash and compared case-insensitively,
+consistent with PHP class-like identity.
+
+`allowedProperties` refers to the original declaring class-like. A trait
+exception therefore names the trait; allowing one consuming class does not
+authorize the trait declaration for every consumer. Anonymous classes are
+checked but cannot be stable exceptions; extract a named class when a policy
+exception is needed. Inherited uses are not reported again: only the original
+declaration is diagnosed. Native suppression mechanisms keep their normal
+behavior, but prefer consumer-owned exceptions for intentional policy decisions.
+
+The policy is opt-in and ships without a predefined blacklist. An empty
+`properties` map reports nothing. There is no automatic rename fix: choosing a
+replacement requires the intended semantics.
+
+This is a syntactic declaration policy, not a semantic architectural proof. It
+does not inspect SQL, database schemas, array keys, serialized payloads, local
+variables, dynamic properties or assignment patterns, and it does not infer
+whether a property is persisted, correctly maintained, a legitimate business
+timestamp or part of optimistic locking. Native Mago does not currently express
+the same policy: `property-name` checks camel/snake-case style, and Guard
+structural targets do not include properties. The native probe corpus contains
+executable evidence for both boundaries.
 
 ## `kaly/no-source-scan-test`
 

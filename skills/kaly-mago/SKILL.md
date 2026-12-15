@@ -30,6 +30,7 @@ This skill uses Mago 1.66.3 as its evidence baseline and the Kaly architecture s
 | Library API designation | `@api`, `@internal`, `@experimental`; native analyzer options; Guard for actual namespace boundaries |
 | Layering, namespace or symbol dependency boundaries | Mago Guard perimeter |
 | Required class modifiers, naming, attributes, public method surface | Mago Guard structural |
+| Project-owned ban on selected property declaration names | Kaly `DisallowedPropertyNamesRule` after probing native `property-name`/Guard; registering a non-empty policy activates it |
 | Unconditional ban on function calls or direct instantiation | Native `disallowed-functions` / `disallowed-type-instantiation` |
 | Restrict a particular method to exact lexical owner classes | Kaly `#[RestrictedTo]` or external `RestrictedCall` |
 | Restrict explicit methods to compilation/warmup source boundaries | Kaly `BuildTimeOnlyRule` architectural policy |
@@ -60,7 +61,7 @@ The package is a dev dependency. Attributes express static metadata; they are no
 - `BuildTimeOnlyRule`: explicit configured methods restricted to file/directory build-time boundaries; uses native resolved direct instance/static method targets without transitive call-graph analysis.
 - Inventory is optional and target-specific; it reports aggregated resolved edges, not exact call sites or all dynamic uses. Never treat an empty inventory as proof of absence beyond its coverage.
 
-Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations, the eight independent lint rules and the SQL clock analyzer. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
+Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations, the nine independent lint rules and the SQL clock analyzer. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
 
 ## Design and verification workflow
 
