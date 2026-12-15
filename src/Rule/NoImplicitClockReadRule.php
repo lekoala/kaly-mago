@@ -40,8 +40,8 @@ use Mago\Sdk\Syntax\SourceFile;
  *
  * Regex is used only to classify the decoded literal value. Parsing
  * (`createFromFormat`, an absolute date string) and a value passed from
- * outside are not clock reads. SQL clock reads are a separate policy:
- * `DEFAULT CURRENT_TIMESTAMP` can be a legitimate persistence decision.
+ * outside are not clock reads. SQL clock reads belong to the separate
+ * `NoImplicitSqlClockReadRule` analyzer policy.
  *
  * SDK limits: a linter snapshot may not expose decoded literal strings; the
  * rule falls back to the source text for a literal node and does not attempt

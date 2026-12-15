@@ -18,7 +18,7 @@ architectural attributes add no runtime machinery.
 Require the package as a development dependency (PHP `^8.3`, Mago `^1.66.3`):
 
 ```sh
-composer require --dev lekoala/kaly-mago:^0.4
+composer require --dev lekoala/kaly-mago:^0.6
 ```
 
 Add a worker at `.mago/worker.php`:
@@ -195,6 +195,22 @@ limits are documented in [docs/fixture-scope.md](docs/fixture-scope.md). Unknown
 architectural analysis is enabled, `KalyExtension::create()` composes the hook
 into the single `kaly` plugin identifier required by the analyzer SDK.
 
+### SQL clock reads
+
+`Kaly\Mago\Rule\NoImplicitSqlClockReadRule` is an opt-in analyzer plugin for
+applications that inject their clock. It reports `kaly/no-implicit-sql-clock-read`
+when SQL passed to a configured database execution method reads the database
+clock through tokens such as `now()`, `CURRENT_DATE` or `clock_timestamp()`.
+The analyzer understands literals, heredoc/nowdoc, statically visible
+interpolation/concatenation prefixes, statically evaluable
+`sprintf()`/`implode()` calls, and constants or local SQL variables exposed as
+literals by Mago; dynamic query construction and clock tokens ending
+ambiguously at a dynamic boundary remain documented false negatives. Column
+defaults such as `DEFAULT CURRENT_TIMESTAMP` are reported by
+default. Sinks, source roots, exemptions and SQL dialects are configurable,
+with presets for Doctrine DBAL-style connections, kaly-db and opt-in Doctrine
+DQL. See [docs/sql-clock.md](docs/sql-clock.md).
+
 ## Native Mago
 
 Before adding a custom rule or attribute, establish what is already native:
@@ -233,13 +249,13 @@ Run `make install`, then `make test` for the full validation gate. Composer
 installs and updates dependencies but does not own the development task
 catalog; `make help` lists the available targets.
 
-`make test-suite` runs the binding, rule, assertion, architecture,
+`make test-suite` runs the binding, rule, assertion, SQL clock, architecture,
 source-category, inventory, native-contract and native-probe corpora. The rule,
 assertion and architecture corpora create throwaway Mago workspaces for every
 case and check exact diagnostics and locations. The inventory corpus also
 checks a deterministic reference-edge report and a partial source change.
 Focused targets such as `make test-rules`, `make test-assertions`,
-`make test-architecture`, `make test-source-categories`, `make test-inventory`,
+`make test-sql-clock`, `make test-architecture`, `make test-source-categories`, `make test-inventory`,
 `make test-native-contracts`, `make test-native-probes` and
 `make test-native-probes-reference` run one corpus at a time.
 
