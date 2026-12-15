@@ -106,6 +106,12 @@ $files = [
             {
                 return [];
             }
+
+            /** @return list<array<string, mixed>> */
+            public function executeNamed(string $sql, string $query = ''): array
+            {
+                return [];
+            }
         }
 
         final class TaggedConnection
@@ -175,6 +181,7 @@ $files = [
                 $db->fetchAllAssociative(sql: 'select now()');
                 $db->executeWithTag('report', 'select current_date');
                 $db->executePair('select current_date', 'select clock_timestamp()');
+                $db->executeNamed(query: 'select now()', sql: 'select current_date');
                 $tagged->executeQuery('select now()', 'select 1');
                 $tagged->executeQuery('report', 'select current_time');
 
@@ -336,6 +343,7 @@ try {
         . "            'Doctrine\\\\DBAL\\\\Connection::executeWithTag#1',\n"
         . "            'Doctrine\\\\DBAL\\\\Connection::executePair#0',\n"
         . "            'Doctrine\\\\DBAL\\\\Connection::executePair#1',\n"
+        . "            'Doctrine\\\\DBAL\\\\Connection::executeNamed',\n"
         . "            'Doctrine\\\\DBAL\\\\TaggedConnection::executeQuery#1',\n"
         . "        ],\n"
         . "        allowedFiles: ['src/allowed.php'],\n"
@@ -399,6 +407,7 @@ try {
         $expect($line('src/cases.php', "executeWithTag('report'"), 'current_date'),
         $expect($line('src/cases.php', 'executePair'), 'current_date'),
         $expect($line('src/cases.php', 'executePair'), 'clock_timestamp()'),
+        $expect($line('src/cases.php', 'executeNamed'), 'current_date'),
         $expect($line('src/cases.php', "'report', 'select current_time'"), 'current_time'),
     ];
 

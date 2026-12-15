@@ -284,7 +284,14 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
             }
         }
 
-        return $call->getArgument($sink['argument'], ...$names);
+        foreach ($names as $name) {
+            $argument = $call->getArgument($sink['argument'], $name);
+            if ($argument !== null) {
+                return $argument;
+            }
+        }
+
+        return null;
     }
 
     /**
