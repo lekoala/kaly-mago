@@ -2033,14 +2033,21 @@ check(
 );
 
 check(
-    'complex-condition: nested ternary decisions are measured once',
+    'complex-condition: nested ternary selectors and outcomes are measured without duplication',
     [
         'src/NestedTernary.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
+        'src/TernaryOutcome.php:2 kaly/complex-condition: This decision combines 4 logical operators and mixes conjunction with disjunction.',
     ],
     lint($complexCondition, $complexConditionCode, [
         'src/NestedTernary.php' => <<<'PHP'
             <?php
             if (($a && $b && ($c || $d) && $e) ? $selected : $fallback) {
+                work();
+            }
+            PHP,
+        'src/TernaryOutcome.php' => <<<'PHP'
+            <?php
+            if ($flag ? ($a && $b && ($c || $d) && $e) : $fallback) {
                 work();
             }
             PHP,

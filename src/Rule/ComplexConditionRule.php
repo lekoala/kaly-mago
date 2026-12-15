@@ -193,10 +193,6 @@ final class ComplexConditionRule implements Rule
             if ($node !== $root && $this->isIndependentExpressionScope($node)) {
                 continue;
             }
-            if ($node->kind === NodeKind::Conditional) {
-                continue;
-            }
-
             if ($node->kind === NodeKind::BinaryOperator) {
                 $operator = strtolower(trim($file->getText($node)));
                 if (in_array($operator, self::LOGICAL_OPERATORS, true)) {
@@ -214,6 +210,10 @@ final class ComplexConditionRule implements Rule
             }
 
             $children = $file->getChildren($node);
+            if ($node->kind === NodeKind::Conditional) {
+                // A nested ternary selector is measured by its own target.
+                $children = array_slice($children, 1);
+            }
             for ($index = count($children) - 1; $index >= 0; --$index) {
                 $stack[] = $children[$index];
             }
