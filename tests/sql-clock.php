@@ -279,6 +279,7 @@ $files = [
                 $db->executeQuery(sprintf('select %s transaction_timestamp()', 'x'));
                 $db->executeQuery(sprintf('select %s', 'now()'));
                 $db->executeQuery(implode(' ', ['select', 'now()']));
+                $db->executeQuery(implode(['select ', 'now()']));
                 $db->executeQuery(Statements::SQL);
                 $db->executeQuery(self::OWN_SQL);
                 $db->executeQuery(parent::PARENT_SQL);
@@ -518,6 +519,7 @@ try {
         $expect($line('src/cases.php', 'sprintf'), 'transaction_timestamp()'),
         $expect($line('src/cases.php', "sprintf('select %s', 'now()'"), 'now()'),
         $expect($line('src/cases.php', 'implode'), 'now()'),
+        $expect($line('src/cases.php', 'implode(['), 'now()'),
         $expect($line('src/cases.php', 'Statements::SQL'), 'statement_timestamp()'),
         $expect($line('src/cases.php', 'self::OWN_SQL'), 'localtime'),
         $expect($line('src/cases.php', 'parent::PARENT_SQL'), 'now()'),

@@ -506,11 +506,20 @@ final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook
     {
         $separatorArgument = $call->getArgument(0, 'separator');
         $arrayArgument = $call->getArgument(1, 'array');
-        if ($separatorArgument === null || $arrayArgument === null) {
+        $separator = null;
+        if ($arrayArgument === null) {
+            if ($separatorArgument === null || $separatorArgument->name !== null || count($call->arguments) !== 1) {
+                return self::emptySqlExtraction();
+            }
+
+            $arrayArgument = $separatorArgument;
+            $separator = '';
+        }
+        if ($separatorArgument === null) {
             return self::emptySqlExtraction();
         }
 
-        $separator = self::exactStaticText($this->extractSqlExpression($context, $source, $separatorArgument->value, null, $depth + 1));
+        $separator ??= self::exactStaticText($this->extractSqlExpression($context, $source, $separatorArgument->value, null, $depth + 1));
         $values = $this->extractStaticArrayValues($context, $source, $arrayArgument->value, $depth);
         if ($separator === null || $values === null) {
             return self::emptySqlExtraction();
