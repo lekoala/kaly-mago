@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Kaly\Mago\Architecture;
 
+use Kaly\Mago\Internal\MethodTargetValidator;
 use Mago\Sdk\Analyzer\AfterAnalysisContext;
 use Mago\Sdk\Analyzer\AfterAnalysisHook;
 use Mago\Sdk\Analyzer\InitializationContext;
 use Mago\Sdk\Analyzer\InitializationHook;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
+use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
 use Mago\Sdk\Analyzer\Plugin;
 use Mago\Sdk\Analyzer\PluginDefinition;
 use Mago\Sdk\Analyzer\PluginRegistry;
@@ -36,8 +38,14 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
 
     private readonly SealedInspector $sealedInspector;
 
-    public function __construct(ArchitecturePolicy $policy = new ArchitecturePolicy())
-    {
+    /** @var list<MethodTargetValidator> */
+    private readonly array $targetValidators;
+
+    /** @param list<MethodCallAnalysisHook> $methodCallAnalysisHooks Additional hooks owned by this plugin */
+    public function __construct(
+        ArchitecturePolicy $policy = new ArchitecturePolicy(),
+        private readonly array $methodCallAnalysisHooks = [],
+    ) {
         $this->buildTimeOnlyEnforcer = $policy->buildTimeOnly === null ? null : new BuildTimeOnlyEnforcer($policy->buildTimeOnly);
         $this->restrictionResolver = new RestrictionResolver($policy->restrictedCalls);
         $this->inventoryReporter = new InventoryReporter($policy, $this->restrictionResolver);
@@ -45,6 +53,11 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
         $this->testOnlyEnforcer = new TestOnlyEnforcer($policy);
 
         $this->sealedInspector = new SealedInspector();
+
+        $this->targetValidators = array_merge(
+            $this->buildTimeOnlyEnforcer === null ? [] : [$this->buildTimeOnlyEnforcer],
+            array_filter($methodCallAnalysisHooks, static fn(MethodCallAnalysisHook $hook): bool => $hook instanceof MethodTargetValidator),
+        );
     }
 
     public function getDefinition(): PluginDefinition
@@ -58,6 +71,7 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
         if ($this->buildTimeOnlyEnforcer !== null) {
             $registry->registerMethodCallAnalysisHook($this->buildTimeOnlyEnforcer);
         }
+        array_map($registry->registerMethodCallAnalysisHook(...), $this->methodCallAnalysisHooks);
         $registry->registerAfterAnalysisHook($this);
     }
 
@@ -96,7 +110,10 @@ final class ArchitecturePlugin implements Plugin, InitializationHook, AfterAnaly
         foreach ($resolved['invalid'] as $invalid) {
             $this->reportInvalidContract($context, $invalid->message, $invalid->location);
         }
-        $this->buildTimeOnlyEnforcer?->validateTargets($context, $configurationLocation);
+        array_map(static fn(MethodTargetValidator $validator) => $validator->validateTargets(
+            $context,
+            $configurationLocation,
+        ), $this->targetValidators);
 
         $this->enforceRestrictions($context, $resolved['targets'], $configurationLocation);
         $this->testOnlyEnforcer->enforce($context, $this->testOnlyResolver->resolve($context->codebase), $configurationLocation);

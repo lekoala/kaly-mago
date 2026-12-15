@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Mago\Architecture;
 
+use Kaly\Mago\Internal\MethodTargetValidator;
 use Mago\Sdk\Analyzer\AfterAnalysisContext;
 use Mago\Sdk\Analyzer\FileAnalysisRequirement;
 use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
@@ -18,7 +19,7 @@ use Mago\Sdk\SourceLocation;
  *
  * @internal
  */
-final class BuildTimeOnlyEnforcer implements MethodCallAnalysisHook
+final class BuildTimeOnlyEnforcer implements MethodCallAnalysisHook, MethodTargetValidator
 {
     public function __construct(
         private readonly BuildTimeOnlyRule $rule,
