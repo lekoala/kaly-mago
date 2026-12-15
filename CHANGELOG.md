@@ -5,7 +5,26 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-15
+
+### Added
+
+- Opt-in `NoImplicitSqlClockReadRule` analyzer plugin reporting
+  `kaly/no-implicit-sql-clock-read` when statically visible SQL passed to
+  configured execution methods reads the database clock.
+- SQL clock scanning for PostgreSQL/ANSI, MySQL, SQLite and Doctrine DQL
+  dialect presets, including quoted-cast special inputs, comment/placeholder
+  awareness and configurable column-default exemptions.
+- Static SQL extraction for literals, heredoc/nowdoc, interpolated literal
+  parts, concatenation operands, literal `sprintf`/`implode` pieces, class
+  constants and single-assigned local variables, with documented false negatives.
+- Semantic `kaly/invalid-sql-clock-sink` validation for explicitly configured
+  sink classes, methods and argument indexes, both standalone and composed with
+  architectural analysis.
+- SQL clock activation, dialect, coverage and adoption documentation in
+  `docs/sql-clock.md`.
+
+## [0.5.0] - 2026-12-15
 
 ### Added
 

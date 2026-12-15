@@ -17,6 +17,8 @@
   and kaly-tests analyzer plugins, chain semantics and runtime-contract limits.
 - [Fixture lifecycle scope analysis](fixture-scope.md) — configured expensive
   fixture operations reported inside per-test lifecycle scopes.
+- [SQL clock analysis](sql-clock.md) — database clock reads reported in SQL
+  passed to configured execution methods.
 
 ## Native capabilities
 

@@ -60,7 +60,7 @@ The package is a dev dependency. Attributes express static metadata; they are no
 - `BuildTimeOnlyRule`: explicit configured methods restricted to file/directory build-time boundaries; uses native resolved direct instance/static method targets without transitive call-graph analysis.
 - Inventory is optional and target-specific; it reports aggregated resolved edges, not exact call sites or all dynamic uses. Never treat an empty inventory as proof of absence beyond its coverage.
 
-Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations and the eight existing lint rules. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
+Read [Kaly contracts and rules](references/kaly-contracts.md) for configuration and usage details, including known limitations, the eight independent lint rules and the SQL clock analyzer. Do not use future proposals (`RestrictedWrite`, mandatory `NamedArguments`, effect/context attributes) as installed features.
 
 ## Design and verification workflow
 

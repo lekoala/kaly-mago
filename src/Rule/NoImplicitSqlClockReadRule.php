@@ -1,0 +1,636 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Mago\Rule;
+
+use InvalidArgumentException;
+use Kaly\Mago\Internal\MethodTargetValidator;
+use Kaly\Mago\Internal\NameResolver;
+use Kaly\Mago\Internal\SourcePath;
+use Kaly\Mago\Lifecycle\LifecycleSyntax;
+use Mago\Sdk\Analyzer\AfterAnalysisContext;
+use Mago\Sdk\Analyzer\FileAnalysisRequirement;
+use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
+use Mago\Sdk\Analyzer\MethodTarget;
+use Mago\Sdk\Analyzer\NodeAnalysisContext;
+use Mago\Sdk\Analyzer\Plugin;
+use Mago\Sdk\Analyzer\PluginDefinition;
+use Mago\Sdk\Analyzer\PluginRegistry;
+use Mago\Sdk\Analyzer\Type;
+use Mago\Sdk\Reporting\Issue;
+use Mago\Sdk\Reporting\Level;
+use Mago\Sdk\SourceLocation;
+use Mago\Sdk\Syntax\CallArgument;
+use Mago\Sdk\Syntax\CallExpression;
+use Mago\Sdk\Syntax\Node;
+use Mago\Sdk\Syntax\NodeKind;
+use Mago\Sdk\Syntax\SourceFile;
+
+/**
+ * SQL sent to a configured database execution method must not ask the database
+ * for its own clock. An application that injects time otherwise loses control
+ * of time exactly at the persistence boundary.
+ *
+ * Static resolution is intentionally one level deep: literals, document and
+ * interpolated string literal parts, concatenation operands, literal sprintf or
+ * implode pieces, literal class constants exposed by Mago, and a local variable
+ * assigned once earlier in the same function body. Dynamic query construction,
+ * parameters, properties, method returns, unpacking and transitive helpers are
+ * documented false negatives.
+ *
+ * @mago-expect lint:too-many-methods — sink resolution, static SQL extraction and path scope stay separate.
+ * @mago-expect lint:excessive-parameter-list — each constructor parameter is an independent consumer-facing rule setting.
+ * @mago-expect lint:cyclomatic-complexity — static SQL extraction has one branch per supported expression shape.
+ * @mago-expect lint:kan-defect — the score follows those expression shapes, not a business workflow.
+ */
+final class NoImplicitSqlClockReadRule implements Plugin, MethodCallAnalysisHook, MethodTargetValidator
+{
+    public const string CODE = 'kaly/no-implicit-sql-clock-read';
+
+    /** @var list<string> */
+    public const array DOCTRINE_DBAL_SINKS = [
+        'Doctrine\\DBAL\\Connection::executeQuery',
+        'Doctrine\\DBAL\\Connection::executeStatement',
+        'Doctrine\\DBAL\\Connection::executeCacheQuery',
+        'Doctrine\\DBAL\\Connection::fetchAssociative',
+        'Doctrine\\DBAL\\Connection::fetchNumeric',
+        'Doctrine\\DBAL\\Connection::fetchOne',
+        'Doctrine\\DBAL\\Connection::fetchAllAssociative',
+        'Doctrine\\DBAL\\Connection::fetchAllNumeric',
+        'Doctrine\\DBAL\\Connection::fetchAllKeyValue',
+        'Doctrine\\DBAL\\Connection::fetchAllAssociativeIndexed',
+        'Doctrine\\DBAL\\Connection::fetchFirstColumn',
+        'Doctrine\\DBAL\\Connection::iterateAssociative',
+        'Doctrine\\DBAL\\Connection::iterateNumeric',
+        'Doctrine\\DBAL\\Connection::iterateColumn',
+        'Doctrine\\DBAL\\Connection::prepare',
+    ];
+
+    /** @var list<string> */
+    public const array KALY_DB_SINKS = [
+        'Kaly\\Db\\Database::execute',
+        'Kaly\\Db\\Database::executeScript',
+        'Kaly\\Db\\Database::fetchOne',
+        'Kaly\\Db\\Database::fetchAll',
+        'Kaly\\Db\\Database::fetchValue',
+        'Kaly\\Db\\Database::fetchColumn',
+        'Kaly\\Db\\Database::fetchPairs',
+        'Kaly\\Db\\Database::iterate',
+    ];
+
+    /** @var list<string> */
+    public const array DOCTRINE_DQL_SINKS = [
+        'Doctrine\\ORM\\EntityManagerInterface::createQuery',
+        'Doctrine\\ORM\\QueryBuilder::where',
+        'Doctrine\\ORM\\QueryBuilder::andWhere',
+        'Doctrine\\ORM\\QueryBuilder::orWhere',
+        'Doctrine\\ORM\\QueryBuilder::having',
+        'Doctrine\\ORM\\QueryBuilder::set',
+        'Doctrine\\ORM\\QueryBuilder::select',
+        'Doctrine\\ORM\\QueryBuilder::addSelect',
+        'Doctrine\\ORM\\QueryBuilder::orderBy',
+    ];
+
+    /** @var non-empty-list<MethodTarget> */
+    private readonly array $targets;
+
+    /** @var non-empty-list<array{class: string, method: string, argument: int, label: string}> */
+    private readonly array $sinks;
+
+    private readonly SqlClockDialect $dialect;
+    private readonly SqlClockTargetValidator $targetValidator;
+    private readonly bool $validateUnknownClasses;
+
+    /**
+     * @param list<string>|null $sqlSinks `Class::method` or `Class::method#argument`; null enables the DBAL preset
+     * @param list<string> $sourceRoots Roots whose SQL execution calls must bind time explicitly
+     * @param list<string> $allowedFiles Exact files exempted from the policy
+     * @param list<string> $allowedDirectories Directories exempted from the policy
+     */
+    public function __construct(
+        ?array $sqlSinks = null,
+        private readonly array $sourceRoots = ['src', 'modules'],
+        private readonly array $allowedFiles = [],
+        private readonly array $allowedDirectories = [],
+        ?SqlClockDialect $dialect = null,
+        private readonly bool $allowColumnDefaults = true,
+    ) {
+        $this->validateUnknownClasses = $sqlSinks !== null;
+        $sqlSinks ??= self::DOCTRINE_DBAL_SINKS;
+        if ($sqlSinks === []) {
+            throw new InvalidArgumentException('NoImplicitSqlClockReadRule requires at least one SQL sink');
+        }
+
+        $targets = [];
+        $sinks = [];
+        foreach ($sqlSinks as $sink) {
+            $parsed = self::parseSink($sink);
+            $sinks[] = $parsed;
+            $targets[] = MethodTarget::exact($parsed['class'], $parsed['method']);
+        }
+
+        $this->targets = $targets;
+        $this->sinks = $sinks;
+        $this->dialect = $dialect ?? SqlClockDialect::postgres();
+        $this->targetValidator = new SqlClockTargetValidator($this->sinks, $this->validateUnknownClasses);
+    }
+
+    public function getDefinition(): PluginDefinition
+    {
+        return new PluginDefinition(
+            'kaly',
+            'Kaly SQL clock rules',
+            'Reports database clock reads in SQL passed to configured execution methods',
+        );
+    }
+
+    public function register(PluginRegistry $registry): void
+    {
+        $registry->registerMethodCallAnalysisHook($this);
+        $registry->registerAfterAnalysisHook($this->targetValidator);
+    }
+
+    /** @return non-empty-list<MethodTarget> */
+    public function getTargets(): array
+    {
+        return $this->targets;
+    }
+
+    /** @return list<FileAnalysisRequirement> */
+    public function getRequirements(): array
+    {
+        return [
+            FileAnalysisRequirement::TargetSubtree,
+            FileAnalysisRequirement::SourceText,
+            FileAnalysisRequirement::ArgumentTypes,
+        ];
+    }
+
+    public function analyze(NodeAnalysisContext $context): void
+    {
+        $source = $context->analysis->getSourceFile();
+        if (!$this->inScope(SourcePath::normalize($source->path))) {
+            return;
+        }
+
+        $node = LifecycleSyntax::fullSourceNode($source, $context->node);
+        if ($node === null) {
+            return;
+        }
+        $call = CallExpression::fromExpression($source, $node);
+        if ($call === null) {
+            return;
+        }
+        $method = strtolower((string) $call->getName($source));
+        if ($method === '') {
+            return;
+        }
+
+        foreach ($this->sinks as $sink) {
+            if (strtolower($sink['method']) !== $method) {
+                continue;
+            }
+
+            $argument = $this->sqlArgument($context, $call, $sink);
+            if ($argument === null || $argument->unpacked) {
+                continue;
+            }
+
+            $type = $context->argumentTypes[$argument->index] ?? null;
+            foreach ($this->extractSqlTexts($context, $source, $argument->value, $type) as $fragment) {
+                $this->inspectSql($context, $fragment['text'], $fragment['node']);
+            }
+        }
+    }
+
+    public function validateTargets(AfterAnalysisContext $context, SourceLocation $configurationLocation): void
+    {
+        $this->targetValidator->validateTargets($context, $configurationLocation);
+    }
+
+    /** @return array{class: string, method: string, argument: int, label: string} */
+    private static function parseSink(string $sink): array
+    {
+        if (preg_match('/^([^:]+)::([^:#]+)(?:#([0-9]+))?$/', $sink, $match) !== 1) {
+            throw new InvalidArgumentException('SQL sinks must use the Class::method or Class::method#argument form');
+        }
+
+        $class = ltrim($match[1], '\\');
+        $method = $match[2];
+        $argument = array_key_exists(3, $match) ? (int) $match[3] : 0;
+
+        return [
+            'class' => $class,
+            'method' => $method,
+            'argument' => $argument,
+            'label' => $class . '::' . $method . '#' . $argument,
+        ];
+    }
+
+    private function inScope(string $path): bool
+    {
+        foreach ($this->allowedFiles as $file) {
+            if (SourcePath::isFile($path, $file)) {
+                return false;
+            }
+        }
+        foreach ($this->allowedDirectories as $directory) {
+            if (SourcePath::isInDirectory($path, $directory)) {
+                return false;
+            }
+        }
+
+        foreach ($this->sourceRoots as $root) {
+            if (SourcePath::relative($path, $root) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array{class: string, method: string, argument: int, label: string} $sink */
+    private function sqlArgument(NodeAnalysisContext $context, CallExpression $call, array $sink): ?CallArgument
+    {
+        $names = [];
+        $method = $context->codebase->getDeclaringMethod($sink['class'], $sink['method']);
+        if ($method !== null && array_key_exists($sink['argument'], $method->parameters)) {
+            $names[] = ltrim($method->parameters[$sink['argument']]->name, '$');
+        }
+        if ($sink['argument'] === 0) {
+            foreach (['sql', 'query', 'statement'] as $conventionalName) {
+                if (!in_array($conventionalName, $names, true)) {
+                    $names[] = $conventionalName;
+                }
+            }
+        }
+
+        return $call->getArgument($sink['argument'], ...$names);
+    }
+
+    /**
+     * Extracts statically visible SQL fragments without following the query through helpers.
+     *
+     * @return list<array{text: string, node: Node}>
+     * @mago-expect lint:halstead — extraction is intentionally explicit about each static SQL expression shape.
+     */
+    private function extractSqlTexts(
+        NodeAnalysisContext $context,
+        SourceFile $source,
+        Node $node,
+        ?Type $type = null,
+        int $depth = 0,
+    ): array {
+        if ($depth > 8) {
+            return [];
+        }
+
+        $node = self::unwrap($source, $node);
+        if ($node->kind === NodeKind::Variable) {
+            return $this->extractSingleAssignedVariable($context, $source, $node, $depth);
+        }
+
+        $literalType = $type?->getLiteralString();
+        if ($literalType !== null) {
+            return [['text' => $literalType, 'node' => $node]];
+        }
+
+        if ($node->kind === NodeKind::Literal) {
+            $child = $source->getChildren($node)[0] ?? null;
+
+            return $child === null ? [] : $this->extractSqlTexts($context, $source, $child, null, $depth + 1);
+        }
+
+        if ($node->kind === NodeKind::LiteralString) {
+            $literal = $source->getLiteralString($node) ?? trim($source->getText($node), "'\"");
+
+            return [['text' => $literal, 'node' => $node]];
+        }
+
+        if (
+            $node->kind === NodeKind::CompositeString
+            || $node->kind === NodeKind::DocumentString
+            || $node->kind === NodeKind::InterpolatedString
+        ) {
+            $fragments = [];
+            foreach ($source->getDescendants($node, NodeKind::LiteralStringPart) as $part) {
+                $text = $source->getText($part);
+                if ($text !== '') {
+                    $fragments[] = ['text' => $text, 'node' => $part];
+                }
+            }
+
+            return $fragments;
+        }
+
+        if ($node->kind === NodeKind::Binary) {
+            $children = $source->getChildren($node);
+            $operator = null;
+            foreach ($children as $index => $child) {
+                if ($child->kind === NodeKind::BinaryOperator) {
+                    $operator = $index;
+                    break;
+                }
+            }
+            if ($operator === null || trim($source->getText($children[$operator])) !== '.') {
+                return [];
+            }
+
+            return array_merge(
+                array_key_exists($operator - 1, $children)
+                    ? $this->extractSqlTexts($context, $source, $children[$operator - 1], null, $depth + 1)
+                    : [],
+                array_key_exists($operator + 1, $children)
+                    ? $this->extractSqlTexts($context, $source, $children[$operator + 1], null, $depth + 1)
+                    : [],
+            );
+        }
+
+        if ($node->kind === NodeKind::Call) {
+            $child = $source->getChildren($node)[0] ?? null;
+            if ($child !== null) {
+                return $this->extractSqlTexts($context, $source, $child, null, $depth + 1);
+            }
+
+            return [];
+        }
+
+        if ($node->kind === NodeKind::FunctionCall) {
+            return $this->extractFunctionPieces($context, $source, $node, $depth);
+        }
+
+        if ($node->kind === NodeKind::Array || $node->kind === NodeKind::LegacyArray) {
+            $fragments = [];
+            foreach ($source->getDescendants($node, NodeKind::LiteralString) as $literal) {
+                $fragments = array_merge($fragments, $this->extractSqlTexts($context, $source, $literal, null, $depth + 1));
+            }
+
+            return $fragments;
+        }
+
+        if ($node->kind === NodeKind::Access || $node->kind === NodeKind::ClassConstantAccess) {
+            return $this->extractClassConstant($context, $source, $node, $depth);
+        }
+
+        return [];
+    }
+
+    /** @return list<array{text: string, node: Node}> */
+    private function extractFunctionPieces(NodeAnalysisContext $context, SourceFile $source, Node $node, int $depth): array
+    {
+        $call = CallExpression::fromNode($source, $node);
+        $name = NameResolver::functionName($source, $call);
+        if ($name !== 'sprintf' && $name !== 'implode' && $name !== 'join') {
+            return [];
+        }
+
+        $fragments = [];
+        foreach ($call->arguments as $argument) {
+            if ($argument->unpacked) {
+                continue;
+            }
+            $fragments = array_merge($fragments, $this->extractSqlTexts($context, $source, $argument->value, null, $depth + 1));
+        }
+
+        return $fragments;
+    }
+
+    /** @return list<array{text: string, node: Node}> */
+    private function extractClassConstant(NodeAnalysisContext $context, SourceFile $source, Node $node, int $depth): array
+    {
+        $node = self::unwrap($source, $node);
+        if ($node->kind === NodeKind::Access) {
+            $next = $source->getChildren($node)[0] ?? null;
+            if ($next === null) {
+                return [];
+            }
+            $node = self::unwrap($source, $next);
+        }
+        if ($node->kind !== NodeKind::ClassConstantAccess) {
+            return [];
+        }
+
+        $children = $source->getChildren($node);
+        $receiver = $children[0] ?? null;
+        $selector = $children[1] ?? null;
+        if ($receiver === null || $selector === null) {
+            return [];
+        }
+
+        $constantNode = $source->getFirstDescendant($selector, NodeKind::LocalIdentifier);
+        $class = $this->constantReceiverClass($source, $node, $receiver);
+        if ($constantNode === null || $class === null) {
+            return [];
+        }
+
+        $constant = trim($source->getText($constantNode));
+        $metadata = $context->codebase->getClassConstant($class, $constant);
+        $literal = $metadata?->inferredType?->getLiteralString();
+        if ($literal !== null) {
+            return [['text' => $literal, 'node' => $node]];
+        }
+
+        return $this->extractLocalConstantDefinition($context, $source, $node, $constant, $depth);
+    }
+
+    private function constantReceiverClass(SourceFile $source, Node $access, Node $receiver): ?string
+    {
+        $unwrapped = self::unwrap($source, $receiver);
+        $keyword = strtolower(trim($source->getText($unwrapped)));
+        if ($keyword === 'self' || $keyword === 'static' || $keyword === 'parent') {
+            foreach ($source->getAncestors($access) as $ancestor) {
+                if (
+                    $ancestor->kind !== NodeKind::Class_
+                    && $ancestor->kind !== NodeKind::Interface
+                    && $ancestor->kind !== NodeKind::Trait
+                    && $ancestor->kind !== NodeKind::Enum
+                ) {
+                    continue;
+                }
+
+                foreach ($source->getChildren($ancestor) as $child) {
+                    if ($child->kind !== NodeKind::LocalIdentifier) {
+                        continue;
+                    }
+
+                    return strtolower(ltrim($source->getResolvedName($child)?->name ?? $source->getText($child), '\\'));
+                }
+            }
+
+            return null;
+        }
+
+        return NameResolver::className($source, $receiver);
+    }
+
+    /** @return list<array{text: string, node: Node}> */
+    private function extractLocalConstantDefinition(
+        NodeAnalysisContext $context,
+        SourceFile $source,
+        Node $access,
+        string $constant,
+        int $depth,
+    ): array {
+        $classLike = null;
+        foreach ($source->getAncestors($access) as $ancestor) {
+            if (
+                $ancestor->kind === NodeKind::Class_
+                || $ancestor->kind === NodeKind::Interface
+                || $ancestor->kind === NodeKind::Trait
+                || $ancestor->kind === NodeKind::Enum
+            ) {
+                $classLike = $ancestor;
+                break;
+            }
+        }
+        if ($classLike === null) {
+            return [];
+        }
+
+        foreach ($source->getDescendants($classLike, NodeKind::ClassLikeConstantItem) as $item) {
+            $children = $source->getChildren($item);
+            $name = null;
+            $value = null;
+            foreach ($children as $child) {
+                if ($child->kind === NodeKind::LocalIdentifier && $name === null) {
+                    $name = trim($source->getText($child));
+                    continue;
+                }
+                if ($name !== null && $value === null) {
+                    $value = $child;
+                }
+            }
+            if ($name !== $constant || $value === null) {
+                continue;
+            }
+
+            return $this->extractSqlTexts($context, $source, $value, null, $depth + 1);
+        }
+
+        return [];
+    }
+
+    /** @return list<array{text: string, node: Node}> */
+    private function extractSingleAssignedVariable(NodeAnalysisContext $context, SourceFile $source, Node $variable, int $depth): array
+    {
+        $name = self::directVariableName($source, $variable);
+        if ($name === null) {
+            return [];
+        }
+
+        $container = $this->variableScope($source, $variable);
+        if ($container === null) {
+            return [];
+        }
+
+        $assignments = [];
+        foreach ($source->getDescendants($container, NodeKind::Assignment) as $assignment) {
+            if (!$this->assignmentBelongsToScope($source, $assignment, $container)) {
+                continue;
+            }
+            $children = $source->getChildren($assignment);
+            $operator = null;
+            foreach ($children as $index => $child) {
+                if ($child->kind === NodeKind::AssignmentOperator) {
+                    $operator = $index;
+                    break;
+                }
+            }
+            if ($operator === null || !array_key_exists($operator - 1, $children) || !array_key_exists($operator + 1, $children)) {
+                continue;
+            }
+            if (self::directVariableName($source, $children[$operator - 1]) !== $name) {
+                continue;
+            }
+            if ($assignment->span->end > $variable->span->start) {
+                continue;
+            }
+            $assignments[] = $children[$operator + 1];
+        }
+
+        if (count($assignments) !== 1) {
+            return [];
+        }
+
+        return $this->extractSqlTexts($context, $source, $assignments[0], null, $depth + 1);
+    }
+
+    private function variableScope(SourceFile $source, Node $node): ?Node
+    {
+        $program = null;
+        foreach ($source->getAncestors($node) as $ancestor) {
+            if ($ancestor->kind === NodeKind::Program) {
+                $program = $ancestor;
+                continue;
+            }
+            if (
+                $ancestor->kind === NodeKind::Method
+                || $ancestor->kind === NodeKind::Function
+                || $ancestor->kind === NodeKind::Closure
+                || $ancestor->kind === NodeKind::ArrowFunction
+            ) {
+                return $ancestor;
+            }
+        }
+
+        return $program;
+    }
+
+    private function assignmentBelongsToScope(SourceFile $source, Node $assignment, Node $container): bool
+    {
+        $scope = $this->variableScope($source, $assignment);
+
+        return $scope !== null && $scope->id === $container->id;
+    }
+
+    private static function directVariableName(SourceFile $source, Node $node): ?string
+    {
+        $node = self::unwrap($source, $node);
+        if ($node->kind === NodeKind::DirectVariable) {
+            return trim($source->getText($node));
+        }
+        if ($node->kind !== NodeKind::Variable) {
+            return null;
+        }
+
+        $child = $source->getChildren($node)[0] ?? null;
+        if ($child === null || $child->kind !== NodeKind::DirectVariable) {
+            return null;
+        }
+
+        return trim($source->getText($child));
+    }
+
+    private function inspectSql(NodeAnalysisContext $context, string $sql, Node $node): void
+    {
+        foreach ($this->dialect->scan($sql) as $match) {
+            if ($this->allowColumnDefaults && preg_match('/\bdefault\s*$/i', substr($sql, 0, $match['offset'])) === 1) {
+                continue;
+            }
+
+            $token = $match['token'];
+            $context->report(
+                Level::Warning,
+                'no-implicit-sql-clock-read',
+                Issue::new(
+                    "SQL `{$token}` reads the database clock, not the application clock; `now()` and `clock_timestamp()` are distinct database clocks.",
+                    $node->span,
+                )->withHelp("Bind the caller's instant as a parameter and capture it once per use case."),
+            );
+        }
+    }
+
+    private static function unwrap(SourceFile $source, Node $node): Node
+    {
+        while ($node->kind === NodeKind::Expression || $node->kind === NodeKind::Parenthesized) {
+            $next = $source->getChildren($node)[0] ?? null;
+            if ($next === null) {
+                return $node;
+            }
+            $node = $next;
+        }
+
+        return $node;
+    }
+}

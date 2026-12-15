@@ -195,6 +195,12 @@ $extension = KalyExtension::create(
 
 Use the most specific justified exception. Do not suppress a clock warning by wrapping the same wall-clock read in an arbitrary helper. Prefer injected time and test the behavior deterministically. Do not claim syntax-only rules resolve arbitrary dynamic calls or cross-file homonyms.
 
+## SQL clock analyzer
+
+`NoImplicitSqlClockReadRule` is an analyzer plugin, not a lint rule. It enforces the SQL half of the injected-clock policy at explicitly configured database execution sinks. Mago resolves the receiver and method target natively, including subclasses; the extension inspects only statically visible SQL at the call. Literals, document strings, interpolated literal parts, concatenation operands, literal `sprintf`/`implode` pieces, literal class constants and one-assignment local variables are covered. Parameters, properties, method returns, unpacking, dynamic receivers, repeated or branch-split assignments and transitive helpers are deliberate false negatives.
+
+The default PostgreSQL dialect reports database clock functions and keywords without matching placeholders, quoted identifiers, comments or ordinary quoted strings; PostgreSQL special date/time inputs such as `'now'::timestamptz` are the narrow quoted-string exception. `DEFAULT CURRENT_TIMESTAMP` is accepted by default as a persistence decision. SQL sink configuration is explicit and strictly validated with `kaly/invalid-sql-clock-sink`; built-in third-party presets are optional method-name integrations, not package dependencies. Use `docs/sql-clock.md` for exact activation, dialect and adoption semantics.
+
 ## DI plugin
 
 `kaly/di` checks explicit `Definitions::bind()` declarations with statically resolved class constants, incompatible implementation, unknown literal constructor parameter names and incompatible scalar/null/union types when overlap is impossible. Each inline binding is checked independently. Mixed/overlapping values, closures, dynamic arrays, incomplete hierarchy and later runtime overwrites are not fully verified. Keep native/runtime validation; do not make a blanket suppression to accommodate DI.
@@ -204,6 +210,7 @@ Use the most specific justified exception. Do not suppress a clock warning by wr
 - [Kaly Mago README](../../../README.md)
 - [Architectural contracts](../../../docs/architectural-contracts.md)
 - [Lint rules](../../../docs/rules.md)
+- [SQL clock analysis](../../../docs/sql-clock.md)
 - [Native Mago contracts](../../../docs/native-mago-contracts.md)
 - [Native capability audit](native-mago-audit.md)
 

@@ -7,6 +7,7 @@ namespace Kaly\Mago;
 use Kaly\Mago\Architecture\ArchitecturePlugin;
 use Kaly\Mago\Architecture\ArchitecturePolicy;
 use Kaly\Mago\Lifecycle\FixtureScopeRule;
+use Kaly\Mago\Rule\NoImplicitSqlClockReadRule;
 use Mago\Sdk\Analyzer\Plugin;
 use Mago\Sdk\Extension;
 use Mago\Sdk\Linter\Rule;
@@ -26,7 +27,7 @@ final class KalyExtension
         $plugins = [];
         $lifecycleHooks = [];
         foreach ($analyzerPlugins ?? [new DiPlugin()] as $plugin) {
-            if ($architecture !== false && $plugin instanceof FixtureScopeRule) {
+            if ($architecture !== false && ($plugin instanceof FixtureScopeRule || $plugin instanceof NoImplicitSqlClockReadRule)) {
                 $lifecycleHooks[] = $plugin;
                 continue;
             }
@@ -39,7 +40,7 @@ final class KalyExtension
         return new Extension(
             identifier: 'lekoala/kaly-mago',
             name: 'Kaly',
-            version: '0.4.0',
+            version: '0.6.0',
             linterRules: $rules,
             analyzerPlugins: $plugins,
         );

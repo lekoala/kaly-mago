@@ -186,8 +186,9 @@ new NoImplicitClockReadRule(
 without arguments. Add `microtime` there only if measurement helpers are part
 of the same application clock policy.
 
-SQL clock reads are a separate policy. `DEFAULT CURRENT_TIMESTAMP` can be a
-legitimate persistence decision, so it is not part of this rule.
+SQL clock reads belong to the separate `NoImplicitSqlClockReadRule` analyzer
+policy documented in [sql-clock.md](sql-clock.md). `DEFAULT CURRENT_TIMESTAMP`
+can be a legitimate persistence decision, so it is not part of this lint rule.
 
 ## `kaly/no-source-scan-test`
 
