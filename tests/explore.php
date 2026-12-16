@@ -207,6 +207,17 @@ checkExplore(
     $metadataMethod['output'],
 );
 
+$interpolated = explore(['InterpolationProbe::render'], $fixture);
+$afterInterpolation = explore(['InterpolationProbe::after'], $fixture);
+checkExplore(
+    'interpolated strings do not truncate method ranges or hide following methods',
+    $interpolated['status'] === 0
+    && str_contains($interpolated['output'], '"value ${$variable} {$name}";')
+    && str_contains($interpolated['output'], "\n    }\n")
+    && $afterInterpolation['status'] === 0,
+    $interpolated['output'] . $afterInterpolation['output'],
+);
+
 $fileLine = explore(['src/Booking/BookingService.php:30'], $fixture);
 $docLine = explore(['src/Booking/BookingService.php:24'], $fixture);
 checkExplore(

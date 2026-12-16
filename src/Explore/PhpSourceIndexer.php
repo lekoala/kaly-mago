@@ -323,8 +323,19 @@ final class PhpSourceIndexer
         $enumCases = [];
         $properties = [];
         $depth = 1;
+        $interpolationDepth = 0;
         for ($cursor = $openIndex + 1; $cursor < $endIndex; ++$cursor) {
             $text = $tokens[$cursor]['text'];
+            if ($this->isInterpolationOpen($tokens[$cursor]['id'])) {
+                ++$interpolationDepth;
+                continue;
+            }
+            if ($interpolationDepth > 0) {
+                if ($text === '}') {
+                    --$interpolationDepth;
+                }
+                continue;
+            }
             if ($text === '{') {
                 ++$depth;
                 continue;
@@ -833,7 +844,18 @@ final class PhpSourceIndexer
     private function findMatching(array $tokens, int $openIndex, string $open, string $close): ?int
     {
         $depth = 0;
+        $interpolationDepth = 0;
         for ($cursor = $openIndex, $count = count($tokens); $cursor < $count; ++$cursor) {
+            if ($this->isInterpolationOpen($tokens[$cursor]['id'])) {
+                ++$interpolationDepth;
+                continue;
+            }
+            if ($interpolationDepth > 0) {
+                if ($tokens[$cursor]['text'] === '}') {
+                    --$interpolationDepth;
+                }
+                continue;
+            }
             if ($tokens[$cursor]['text'] === $open) {
                 ++$depth;
             } elseif ($tokens[$cursor]['text'] === $close) {
@@ -845,6 +867,11 @@ final class PhpSourceIndexer
         }
 
         return null;
+    }
+
+    private function isInterpolationOpen(?int $id): bool
+    {
+        return in_array($id, [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true);
     }
 
     /**
