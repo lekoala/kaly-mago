@@ -1,9 +1,11 @@
 ---
 name: kaly-mago
-description: Use Mago and Kaly Mago to analyze PHP, enforce architecture, choose native PHPDoc and language contracts, configure Guard and lint rules, review exploratory readability diagnostics, or develop Mago extensions. Apply when working with mago.toml, .mago/worker.php, Kaly Mago attributes, static-analysis diagnostics, deterministic PHP, dependency boundaries, readability reviews, or proposals for new architectural contracts.
+description: Use Mago and Kaly Mago to analyze PHP, enforce architecture, choose native PHPDoc and language contracts, configure Guard and lint rules, review exploratory readability diagnostics, or develop Mago extensions. Discover business concepts, locate implementation entry points and relevant tests, navigate PHP source progressively, and share reproducible discovery paths between agents. Apply when working with mago.toml, .mago/worker.php, Kaly Mago attributes, static-analysis diagnostics, deterministic PHP, dependency boundaries, readability reviews, proposals for new architectural contracts, or unfamiliar PHP code whose owning concept or behavior is unclear.
 ---
 
 # Mago and Kaly Mago
+
+Use this skill for two distinct activities: progressive discovery of unfamiliar code and static verification of technical guarantees. Discovery orients reading; it does not replace source inspection, tests or static analysis.
 
 Use the smallest mechanism that expresses the intended guarantee. **Kaly Mago must extend Mago's guarantees, not duplicate its knowledge of PHP.** Prefer native PHP, then native Mago, then project configuration, then Kaly Mago. Add custom analysis only for a demonstrated gap. Use behavioral tests for behavior that static contracts cannot prove.
 
@@ -52,11 +54,53 @@ This skill uses Mago 1.66.3 as its evidence baseline and the Kaly architecture s
 
 Read [Native Mago usage](references/native-mago.md) for native examples, options and caveats. Use [the versioned audit](references/native-mago-audit.md) for full catalogues and evidence links. The audit is a historical source review, not a fully executed native conformance suite.
 
-## Experimental exploration CLI
+## Discover before reading
 
-When the package is installed as a development dependency, `vendor/bin/kaly-mago explore` can provide read-only lexical navigation before implementation reading: project overview, concept or domain inventory, scoped capabilities, symbol summaries, exact `Class::method` source and file-line lookup. Use it to choose what to read; do not treat its rows or concept-directory locations as runtime participation, type correctness or architectural compliance. Physical proximity is candidate-selection evidence, not functional relevance. Prefer ordinary `rg` and source reading when they are the direct tool for the question, and use Mago analysis/tests for verification.
+When the package is installed as a development dependency, use `vendor/bin/kaly-mago explore` when the owning concept, implementation entry point or nearest test is unclear. Start with the business vocabulary rather than guessing class names.
+
+```sh
+vendor/bin/kaly-mago explore booking --limit=4
+vendor/bin/kaly-mago explore booking:confirm
+vendor/bin/kaly-mago explore BookingService
+vendor/bin/kaly-mago explore BookingService::confirm
+```
+
+Retrieve progressively:
+
+- Discover the concept and its likely owner.
+- Narrow to the relevant capability.
+- Inspect the declaration or exact method.
+- Read additional implementation and tests when needed to establish behavior.
+
+Prefer `rg` for exact references, known identifiers and consumer searches. If the issue already identifies the relevant source, inspect it directly.
+
+Missing exploration results do not establish absence. If terminology differs between the issue and the implementation, consult local documentation or ordinary text search rather than repeatedly guessing queries.
+
+Explore provides orientation, not correctness guarantees. Use source inspection, tests and static analysis for verification. Do not treat its rows or concept-directory locations as runtime participation, type correctness or architectural compliance. Physical proximity is candidate-selection evidence, not functional relevance. Retrieve only what informs the next decision.
 
 The explorer deliberately uses a narrow PHP token-stream index because Mago 1.66.3 exposes no stable batch declaration-navigation API. That exception is scoped to the experimental CLI and is not a precedent for analyzer or architectural rules: those must still prefer native Mago semantics and must not reconstruct PHP semantics. See `docs/explore.md` and `docs/explore-evaluation.md` for output contracts, measurements and negative results.
+
+## Reproducible discovery and handoff
+
+When preparing follow-up work, share useful discovery paths rather than lengthy reconstructed source summaries.
+
+A compact discovery reference can include:
+
+- canonical business terminology;
+- a successful Explore query;
+- a relevant declaration or method;
+- the nearest behavioral test;
+- alternate terminology when the code and issue use different names.
+
+Reuse evidence already obtained during the task. Do not perform additional investigation merely to populate a handoff.
+
+Another agent should be able to repeat the discovery against the current source tree using the same tooling.
+
+Preserve information that cannot be rediscovered mechanically: decisions, rejected alternatives, experimental observations, unresolved questions and their supporting evidence.
+
+Treat shared discovery paths as navigation aids, not permanent guarantees. Verify them against the current revision when resuming work.
+
+**Start fresh, not from scratch.**
 
 ## Kaly Mago contracts
 

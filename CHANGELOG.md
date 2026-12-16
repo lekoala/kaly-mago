@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The kaly-mago agent skill now covers progressive code discovery and
+  reproducible discovery handoffs in addition to static-analysis guidance.
+
 ## [0.8.0] - 2026-12-16
 
 ### Added
