@@ -463,7 +463,12 @@ final class ProjectExplorer
         $lines = [$title, ''];
         $relatedDomains = $this->relatedDomains($selectedDeclarations, $key ?? $this->slug($query));
         if ($relatedDomains !== []) {
-            $lines[] = 'Related groups: ' . implode(', ', array_map($this->displayName(...), $relatedDomains));
+            $shownDomains = array_slice(array_keys($relatedDomains), 0, 5);
+            $summary = implode(', ', array_map($this->displayName(...), $shownDomains));
+            if (count($relatedDomains) > count($shownDomains)) {
+                $summary .= '; ' . (count($relatedDomains) - count($shownDomains)) . ' more omitted';
+            }
+            $lines[] = 'Related groups: ' . $summary;
             $lines[] = '';
         }
 
@@ -629,8 +634,12 @@ final class ProjectExplorer
         if ($relatedDomains !== []) {
             $lines[] = '';
             $lines[] = 'RELATED GROUPS';
-            foreach ($relatedDomains as $domain) {
-                $lines[] = $this->displayName($domain) . '  direct declaration relationship';
+            $shownDomains = array_slice($relatedDomains, 0, 5, true);
+            foreach ($shownDomains as $domain => $directLinks) {
+                $lines[] = $this->displayName($domain) . '  ' . $directLinks . ' direct declaration links';
+            }
+            if (count($relatedDomains) > count($shownDomains)) {
+                $lines[] = count($shownDomains) . ' shown / ' . count($relatedDomains) . ' groups';
             }
         }
 
@@ -1036,23 +1045,29 @@ final class ProjectExplorer
 
     /**
      * @param list<array<string, mixed>> $declarations
-     * @return list<string>
+     * @return array<string, int>
      */
     private function relatedDomains(array $declarations, string $selectedDomain): array
     {
-        $domains = [];
+        $counts = [];
         foreach ($declarations as $declaration) {
             foreach ($declaration['references'] ?? [] as $reference) {
                 $target = $this->byFqcn[strtolower($reference)] ?? null;
                 if ($target !== null && $target['domain'] !== $selectedDomain) {
-                    $domains[$target['domain']] = true;
+                    $counts[$target['domain']] = ($counts[$target['domain']] ?? 0) + 1;
                 }
             }
         }
-        $domains = array_keys($domains);
-        sort($domains, SORT_NATURAL);
+        $rows = [];
+        foreach ($counts as $domain => $count) {
+            $rows[] = ['domain' => $domain, 'count' => $count];
+        }
+        usort(
+            $rows,
+            static fn(array $left, array $right): int => $right['count'] <=> $left['count'] ?: strcmp($left['domain'], $right['domain']),
+        );
 
-        return $domains;
+        return array_column($rows, 'count', 'domain');
     }
 
     /**

@@ -367,6 +367,43 @@ checkExplore(
     $reverseReferences['output'],
 );
 
+$groupWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-groups-' . bin2hex(random_bytes(8));
+$groupTypes = ['zed' => 2, 'alpha' => 1, 'bravo' => 1, 'charlie' => 1, 'delta' => 1, 'echo' => 1];
+$uses = [];
+$parameters = [];
+foreach ($groupTypes as $group => $typeCount) {
+    if (!mkdir($groupWorkspace . '/src/' . $group, 0700, true)) {
+        throw new RuntimeException('Unable to create the related-group exploration fixture');
+    }
+    for ($index = 1; $index <= $typeCount; ++$index) {
+        $type = ucfirst($group) . 'Type' . $index;
+        $uses[] = 'use GroupFixture\\' . ucfirst($group) . '\\' . $type . ';';
+        $parameters[] = $type . ' $value' . count($parameters);
+        file_put_contents(
+            $groupWorkspace . '/src/' . $group . '/' . $type . '.php',
+            "<?php\nnamespace GroupFixture\\" . ucfirst($group) . ";\nfinal class {$type}\n{\n}\n",
+        );
+    }
+}
+if (!mkdir($groupWorkspace . '/src/target', 0700, true)) {
+    throw new RuntimeException('Unable to create the related-group exploration fixture');
+}
+file_put_contents(
+    $groupWorkspace . '/src/target/GroupTarget.php',
+    "<?php\nnamespace GroupFixture\\Target;\n"
+    . implode("\n", $uses)
+    . "\nfinal class GroupTarget\n{\n    public function useTypes("
+    . implode(', ', $parameters)
+    . "): bool\n    {\n        return true;\n    }\n}\n",
+);
+$relatedGroups = explore(['target'], $groupWorkspace);
+checkExplore(
+    'related groups are ranked by direct links and explicitly bounded',
+    $relatedGroups['status'] === 0
+    && str_contains($relatedGroups['output'], 'Related groups: Zed, Alpha, Bravo, Charlie, Delta; 1 more omitted'),
+    $relatedGroups['output'],
+);
+
 $fileLine = explore(['src/Booking/BookingService.php:30'], $fixture);
 $docLine = explore(['src/Booking/BookingService.php:24'], $fixture);
 checkExplore(
