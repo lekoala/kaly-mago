@@ -90,8 +90,8 @@ final class PhpSourceIndexer
             ) {
                 continue;
             }
-            $nameIndex = $this->nextMeaningful($tokens, $index);
-            if ($nameIndex === null || $tokens[$nameIndex]['id'] !== T_STRING) {
+            $nameIndex = $this->functionNameIndex($tokens, $index);
+            if ($nameIndex === null) {
                 continue;
             }
 
@@ -331,7 +331,9 @@ final class PhpSourceIndexer
                 continue;
             }
             if ($interpolationDepth > 0) {
-                if ($text === '}') {
+                if ($text === '{') {
+                    ++$interpolationDepth;
+                } elseif ($text === '}') {
                     --$interpolationDepth;
                 }
                 continue;
@@ -349,8 +351,8 @@ final class PhpSourceIndexer
             }
 
             if ($tokens[$cursor]['id'] === T_FUNCTION) {
-                $nameIndex = $this->nextMeaningful($tokens, $cursor);
-                if ($nameIndex !== null && $tokens[$nameIndex]['id'] === T_STRING) {
+                $nameIndex = $this->functionNameIndex($tokens, $cursor);
+                if ($nameIndex !== null) {
                     $method = $this->readFunctionLike($tokens, $source, $cursor, $nameIndex, $namespace, $uses, $relativePath, $owner);
                     if ($method !== null) {
                         $methods[] = $method;
@@ -827,6 +829,22 @@ final class PhpSourceIndexer
     /**
      * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
      */
+    private function functionNameIndex(array $tokens, int $functionIndex): ?int
+    {
+        $nameIndex = $this->nextMeaningful($tokens, $functionIndex);
+        if ($nameIndex !== null && $tokens[$nameIndex]['text'] === '&') {
+            $nameIndex = $this->nextMeaningful($tokens, $nameIndex);
+        }
+        if ($nameIndex === null || preg_match('/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/', $tokens[$nameIndex]['text']) !== 1) {
+            return null;
+        }
+
+        return $nameIndex;
+    }
+
+    /**
+     * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
+     */
     private function findNextText(array $tokens, int $start, string $text): ?int
     {
         for ($cursor = $start + 1, $count = count($tokens); $cursor < $count; ++$cursor) {
@@ -851,7 +869,9 @@ final class PhpSourceIndexer
                 continue;
             }
             if ($interpolationDepth > 0) {
-                if ($tokens[$cursor]['text'] === '}') {
+                if ($tokens[$cursor]['text'] === '{') {
+                    ++$interpolationDepth;
+                } elseif ($tokens[$cursor]['text'] === '}') {
                     --$interpolationDepth;
                 }
                 continue;

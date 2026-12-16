@@ -212,10 +212,24 @@ $afterInterpolation = explore(['InterpolationProbe::after'], $fixture);
 checkExplore(
     'interpolated strings do not truncate method ranges or hide following methods',
     $interpolated['status'] === 0
-    && str_contains($interpolated['output'], '"value ${$variable} {$name}";')
+    && str_contains($interpolated['output'], '"value {${$variable}} {$name}";')
     && str_contains($interpolated['output'], "\n    }\n")
     && $afterInterpolation['status'] === 0,
     $interpolated['output'] . $afterInterpolation['output'],
+);
+
+$referenceMethod = explore(['InterpolationProbe::borrowed'], $fixture);
+$keywordMethod = explore(['InterpolationProbe::empty'], $fixture);
+$referenceFunction = explore(['Fixture\\Shared\\top_reference'], $fixture);
+checkExplore(
+    'reference-returning and contextual-keyword declarations remain navigable',
+    $referenceMethod['status'] === 0
+    && str_contains($referenceMethod['output'], 'function &borrowed()')
+    && $keywordMethod['status'] === 0
+    && str_contains($keywordMethod['output'], 'function empty()')
+    && $referenceFunction['status'] === 0
+    && str_contains($referenceFunction['output'], 'function &top_reference('),
+    $referenceMethod['output'] . $keywordMethod['output'] . $referenceFunction['output'],
 );
 
 $fileLine = explore(['src/Booking/BookingService.php:30'], $fixture);

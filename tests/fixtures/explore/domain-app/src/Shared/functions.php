@@ -13,3 +13,11 @@ function booking_window(\DateTimeImmutable $startsAt, \DateTimeImmutable $endsAt
 {
     return new TimeWindow($startsAt, $endsAt);
 }
+
+/**
+ * Returns a mutable string by reference.
+ */
+function &top_reference(string &$value): string
+{
+    return $value;
+}
