@@ -389,6 +389,10 @@ final class ProjectExplorer
             }
         }
 
+        $directlySelectedNames = [];
+        foreach ($selected as $item) {
+            $directlySelectedNames[strtolower($item['declaration']['fqcn'])] = true;
+        }
         $selectedDeclarations = array_column($selected, 'declaration');
         $templates = $this->matchingTemplates($query, $selectedDeclarations);
         $tests = array_values(array_filter(
@@ -419,17 +423,18 @@ final class ProjectExplorer
             }
         }
 
-        $selectedNames = [];
-        foreach ($selected as $item) {
-            $selectedNames[strtolower($item['declaration']['fqcn'])] = true;
-        }
         foreach ($this->declarations as $candidate) {
             if (array_key_exists($candidate['fqcn'], $selected)) {
                 continue;
             }
             foreach ($candidate['methods'] ?? [] as $method) {
-                foreach ($method['references'] ?? [] as $reference) {
-                    if (array_key_exists(strtolower($reference), $selectedNames)) {
+                $references = $method['references'] ?? [];
+                foreach ($method['parameters'] ?? [] as $parameter) {
+                    array_push($references, ...$parameter['types']);
+                }
+                array_push($references, ...$method['returnTypes'] ?? []);
+                foreach ($references as $reference) {
+                    if (array_key_exists(strtolower($reference), $directlySelectedNames)) {
                         $selected[$candidate['fqcn']] = ['declaration' => $candidate, 'reason' => 'related'];
                         break 2;
                     }

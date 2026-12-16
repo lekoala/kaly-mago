@@ -335,6 +335,38 @@ checkExplore(
     $rankedOperations['output'],
 );
 
+$reverseWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-reverse-' . bin2hex(random_bytes(8));
+if (!mkdir($reverseWorkspace . '/src/Target', 0700, true) || !mkdir($reverseWorkspace . '/src/Consumers', 0700, true)) {
+    throw new RuntimeException('Unable to create the reverse-reference exploration fixture');
+}
+file_put_contents(
+    $reverseWorkspace . '/src/Target/Target.php',
+    "<?php\nnamespace ReverseFixture\\Target;\nuse ReverseFixture\\Shared\\Intermediate;\nfinal class Target\n{\n    public function useIntermediate(Intermediate \$intermediate): bool\n    {\n        return true;\n    }\n}\n",
+);
+if (!mkdir($reverseWorkspace . '/src/Shared', 0700, true)) {
+    throw new RuntimeException('Unable to create the reverse-reference exploration fixture');
+}
+file_put_contents(
+    $reverseWorkspace . '/src/Shared/Intermediate.php',
+    "<?php\nnamespace ReverseFixture\\Shared;\nfinal class Intermediate\n{\n}\n",
+);
+file_put_contents(
+    $reverseWorkspace . '/src/Consumers/ChainedConsumer.php',
+    "<?php\nnamespace ReverseFixture\\Consumers;\nuse ReverseFixture\\Shared\\Intermediate;\nfinal class ChainedConsumer\n{\n    public function consume(Intermediate \$intermediate): bool\n    {\n        return true;\n    }\n}\n",
+);
+file_put_contents(
+    $reverseWorkspace . '/src/Consumers/DirectConsumer.php',
+    "<?php\nnamespace ReverseFixture\\Consumers;\nuse ReverseFixture\\Target\\Target;\nfinal class DirectConsumer\n{\n    public function consume(Target \$target): bool\n    {\n        return true;\n    }\n}\n",
+);
+$reverseReferences = explore(['target'], $reverseWorkspace);
+checkExplore(
+    'reverse references do not recursively expand through related rows',
+    $reverseReferences['status'] === 0
+    && str_contains($reverseReferences['output'], 'DirectConsumer')
+    && !str_contains($reverseReferences['output'], 'ChainedConsumer'),
+    $reverseReferences['output'],
+);
+
 $fileLine = explore(['src/Booking/BookingService.php:30'], $fixture);
 $docLine = explore(['src/Booking/BookingService.php:24'], $fixture);
 checkExplore(
