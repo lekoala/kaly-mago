@@ -373,7 +373,7 @@ if (!mkdir($invokeRankingWorkspace . '/src/order', 0700, true)) {
 }
 file_put_contents(
     $invokeRankingWorkspace . '/src/order/AlphaCancelController.php',
-    "<?php\nnamespace InvokeFixture\\Order;\nfinal class AlphaCancelController\n{\n    public function __invoke(string \$id): void\n    {\n    }\n}\n",
+    "<?php\nnamespace InvokeFixture\\Order;\nfinal class AlphaCancelController\n{\n    public function __Invoke(string \$id): void\n    {\n    }\n}\n",
 );
 for ($index = 0; $index < 8; ++$index) {
     file_put_contents(
@@ -383,10 +383,10 @@ for ($index = 0; $index < 8; ++$index) {
 }
 $rankedInvokableOperations = explore(['order:cancel'], $invokeRankingWorkspace);
 checkExplore(
-    'invokable operations rank by class name before truncation',
+    'mixed-case invokable operations rank by class name before truncation',
     $rankedInvokableOperations['status'] === 0
     && preg_match('/MATCHING OPERATIONS\n([^\n]+)/', $rankedInvokableOperations['output'], $invokeOperationMatch) === 1
-    && str_starts_with($invokeOperationMatch[1], 'AlphaCancelController::__invoke')
+    && str_starts_with($invokeOperationMatch[1], 'AlphaCancelController::__Invoke')
     && str_contains($rankedInvokableOperations['output'], '8 shown / 9 found'),
     $rankedInvokableOperations['output'],
 );

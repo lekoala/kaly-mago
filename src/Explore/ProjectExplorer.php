@@ -1265,7 +1265,7 @@ final class ProjectExplorer
     private function operationSortKey(array $operation, string $domainKey, string $capability): array
     {
         $methodName = $operation['method']['name'];
-        $rankingName = $methodName === '__invoke' ? $operation['declaration']['name'] : $methodName;
+        $rankingName = strcasecmp($methodName, '__invoke') === 0 ? $operation['declaration']['name'] : $methodName;
         $methodRank = 2;
         if ($this->slug($rankingName) === $this->slug($capability)) {
             $methodRank = 0;
@@ -1284,7 +1284,7 @@ final class ProjectExplorer
 
     private function isHiddenMagicMethod(string $methodName, bool $explicit = false): bool
     {
-        if ($explicit || $methodName === '__invoke') {
+        if ($explicit || strcasecmp($methodName, '__invoke') === 0) {
             return false;
         }
 
