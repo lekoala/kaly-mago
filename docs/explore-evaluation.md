@@ -134,9 +134,20 @@ and exact matches before truncation. It addresses the second by accepting
 identifier-like keyword tokens after `case`. It addresses the third by seeding
 reverse references only from direct matches, not recursively from related rows.
 It also prefilters exact `Class::method` and `file.php:line` scans before
-tokenization. The large-application latency improvement of that prefilter has
-not yet been independently remeasured; broad concept and overview queries still
-scan the whole project statelessly.
+tokenization.
+
+The independent retest at `7db5c18` confirmed the prefilter latency gain on the
+same application: median exact `Class::method` time fell from 2.24 s to 0.35 s,
+and median exact `file.php:line` time from 2.69 s to 0.15 s. Concept inventory
+latency remained broadly unchanged at 2.28 s versus 2.31 s because broad queries
+still scan the whole project statelessly. The prefilter did not alter results:
+47 exact queries, including missing, ambiguous and differently cased names,
+produced identical output and exit codes.
+
+Since that retest, symbol summaries have also been changed to prefilter the
+target and direct reference candidates, and related groups are ranked by direct
+links and capped at five. These refinements are fixture-covered but have not yet
+been independently remeasured on the large application.
 
 ## Positive findings
 
@@ -261,6 +272,7 @@ The automated fixture corpus covers:
 - top-level named functions without confusing `use function` imports for declarations;
 - file-line lookup;
 - relevance ranking before deterministic truncation;
+- related groups ranked by direct links and explicitly capped;
 - reverse references bounded to direct matches without recursive related-row expansion;
 - terminal-safe escaping in exact source, paths and diagnostics;
 - deterministic deduplicated output and explicit omission counts;
