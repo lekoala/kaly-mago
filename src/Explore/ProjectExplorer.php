@@ -1447,7 +1447,7 @@ final class ProjectExplorer
 
     private function relativePath(string $path): string
     {
-        return ltrim(substr($path, strlen($this->root)), '/');
+        return str_replace('\\', '/', ltrim(substr($path, strlen($this->root)), '/\\'));
     }
 
     private function shortName(string $name): string
