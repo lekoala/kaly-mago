@@ -64,6 +64,22 @@ function appearsBefore(string $output, string $first, string $second): bool
     return $firstPosition !== false && $secondPosition !== false && $firstPosition < $secondPosition;
 }
 
+require_once $package . '/vendor/autoload.php';
+
+$bookingViewDeclaration = (new Kaly\Mago\Explore\PhpSourceIndexer())->indexFile(
+    $fixture . '/src/Booking/BookingView.php',
+    'src/Booking/BookingView.php',
+)[0] ?? [];
+checkExplore(
+    'property hook references and templates remain indexed',
+    in_array('Fixture\\Booking\\BookingService', $bookingViewDeclaration['references'] ?? [], true)
+    && in_array('booking/confirmation.html.twig', $bookingViewDeclaration['templateRefs'] ?? [], true),
+    json_encode([
+        'references' => $bookingViewDeclaration['references'] ?? [],
+        'templateRefs' => $bookingViewDeclaration['templateRefs'] ?? [],
+    ]),
+);
+
 $overview = explore([], $fixture);
 checkExplore(
     'project overview groups domains and artifacts',
