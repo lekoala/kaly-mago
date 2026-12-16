@@ -7,7 +7,7 @@ performance guarantee and not proof that the command improves every workflow.
 Date: 2026-12-16
 Prototype: repository working tree for the experimental exploration CLI
 Environment: the development VM used for this repository; PHP startup alone
-measured about 0.12–0.17 s during the runs
+measured about 0.12–0.13 s during the runs
 
 ## Method
 
@@ -35,13 +35,13 @@ volume and mechanical command time, not the full cost of orientation.
 | Workflow | Mode | Commands | Output bytes | Median wall time |
 |---|---|---:|---:|---:|
 | kaly-db transaction | `rg`/`sed` | 3 | 59,505 | 0.010 s |
-| kaly-db transaction | `explore` | 3 | 5,457 | 0.608 s |
+| kaly-db transaction | `explore` | 3 | 5,457 | 0.518 s |
 | kaly-di resolution | `rg`/`sed` | 3 | 27,016 | 0.012 s |
-| kaly-di resolution | `explore` | 3 | 6,181 | 0.528 s |
+| kaly-di resolution | `explore` | 3 | 6,181 | 0.464 s |
 | kaly-tests runtime worker | `rg`/`sed` | 4 | 146,526 | 0.013 s |
-| kaly-tests runtime worker | `explore` | 3 | 3,007 | 0.874 s |
+| kaly-tests runtime worker | `explore` | 3 | 3,007 | 0.887 s |
 | kaly-demo-app notifications send | `rg`/`sed` | 3 | 16,960 | 0.012 s |
-| kaly-demo-app notifications send | `explore` | 3 | 4,220 | 0.486 s |
+| kaly-demo-app notifications send | `explore` | 3 | 4,217 | 0.467 s |
 
 Observed output-volume reductions were approximately:
 
@@ -83,11 +83,11 @@ Median of five runs after warming:
 
 | Command | Output bytes | Median wall time |
 |---|---:|---:|
-| `explore --help` | 690 | 0.137 s |
-| `explore` in kaly-mago | 760 | 0.262 s |
-| `explore` in kaly | 1,623 | 0.358 s |
-| `explore transaction` in kaly-db | 1,058 | 0.185 s |
-| `explore runtime` in kaly-tests | 1,359 | 0.272 s |
+| `explore --help` | 690 | 0.121 s |
+| `explore` in kaly-mago | 760 | 0.264 s |
+| `explore` in kaly | 1,623 | 0.334 s |
+| `explore transaction` in kaly-db | 1,058 | 0.174 s |
+| `explore runtime` in kaly-tests | 1,359 | 0.284 s |
 
 A substantial part of the smallest measurements is PHP process startup on this
 VM. There is no persistent cache or index server by design. These numbers are
@@ -207,6 +207,9 @@ The automated fixture corpus covers:
 - test and Markdown artifact rows;
 - ambiguous short class names and fully qualified names;
 - exact multiline method retrieval with attributes and PHPDoc;
+- interpolated strings, reference-returning functions, contextual-keyword methods,
+  anonymous class boundaries and declarations sharing a line;
+- artifact-only concept matches;
 - interface methods without bodies;
 - top-level named functions without confusing `use function` imports for declarations;
 - file-line lookup;
