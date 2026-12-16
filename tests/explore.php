@@ -135,6 +135,38 @@ checkExplore(
     $scoped['output'],
 );
 
+$invokableScoped = explore(['booking:cancel'], $fixture);
+checkExplore(
+    'scoped queries list matching public invokable controllers',
+    $invokableScoped['status'] === 0
+    && containsAll($invokableScoped['output'], [
+        'BookingService::cancel',
+        'CancelBookingController::__invoke',
+    ])
+    && !str_contains($invokableScoped['output'], '__construct')
+    && !str_contains($invokableScoped['output'], '__toString'),
+    $invokableScoped['output'],
+);
+
+$handlerScoped = explore(['notification:reminder'], $fixture);
+checkExplore(
+    'scoped queries list matching public invokable message handlers',
+    $handlerScoped['status'] === 0 && str_contains($handlerScoped['output'], 'SendReminderHandler::__invoke'),
+    $handlerScoped['output'],
+);
+
+$notificationInventory = explore(['notification'], $fixture);
+checkExplore(
+    'inventories show invoke as an operation while hiding other magic methods',
+    $notificationInventory['status'] === 0
+    && preg_match('/^SendReminderHandler\s+__invoke\s+src\/Notification\/SendReminderHandler\.php/m', $notificationInventory['output'])
+        === 1
+    && preg_match('/^CancelBookingController\s+__invoke\s+src\/Booking\/CancelBookingController\.php/m', $domain['output']) === 1
+    && !str_contains($notificationInventory['output'], '__construct')
+    && !str_contains($domain['output'], '__toString'),
+    $domain['output'] . $notificationInventory['output'],
+);
+
 $limitedOperations = explore(['booking:confirm', '--limit=1'], $fixture);
 checkExplore(
     'scoped operation output explicitly reports omitted results',
@@ -333,6 +365,30 @@ checkExplore(
     && str_starts_with($operationMatch[1], 'ZedService::confirm')
     && str_contains($rankedOperations['output'], '8 shown / 9 found'),
     $rankedOperations['output'],
+);
+
+$invokeRankingWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-invoke-ranking-' . bin2hex(random_bytes(8));
+if (!mkdir($invokeRankingWorkspace . '/src/order', 0700, true)) {
+    throw new RuntimeException('Unable to create the invokable ranking exploration fixture');
+}
+file_put_contents(
+    $invokeRankingWorkspace . '/src/order/AlphaCancelController.php',
+    "<?php\nnamespace InvokeFixture\\Order;\nfinal class AlphaCancelController\n{\n    public function __Invoke(string \$id): void\n    {\n    }\n}\n",
+);
+for ($index = 0; $index < 8; ++$index) {
+    file_put_contents(
+        $invokeRankingWorkspace . '/src/order/ZedNoise' . $index . 'Service.php',
+        "<?php\nnamespace InvokeFixture\\Order;\nfinal class ZedNoise{$index}Service\n{\n    public function cancelNoise{$index}(): bool\n    {\n        return true;\n    }\n}\n",
+    );
+}
+$rankedInvokableOperations = explore(['order:cancel'], $invokeRankingWorkspace);
+checkExplore(
+    'mixed-case invokable operations rank by class name before truncation',
+    $rankedInvokableOperations['status'] === 0
+    && preg_match('/MATCHING OPERATIONS\n([^\n]+)/', $rankedInvokableOperations['output'], $invokeOperationMatch) === 1
+    && str_starts_with($invokeOperationMatch[1], 'AlphaCancelController::__Invoke')
+    && str_contains($rankedInvokableOperations['output'], '8 shown / 9 found'),
+    $rankedInvokableOperations['output'],
 );
 
 $reverseWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-reverse-' . bin2hex(random_bytes(8));

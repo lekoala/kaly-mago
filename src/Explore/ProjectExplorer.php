@@ -536,7 +536,7 @@ final class ProjectExplorer
         foreach ($domainDeclarations as $declaration) {
             foreach ($declaration['methods'] ?? [] as $method) {
                 $explicit = $this->methodHasDiscoverAssociation($method, $scopedAssociation);
-                if (str_starts_with($method['name'], '__') && !$explicit) {
+                if ($this->isHiddenMagicMethod($method['name'], $explicit)) {
                     continue;
                 }
                 $methodMatches = $this->matches($capability, $method['name'] . ' ' . $method['doc']);
@@ -1158,7 +1158,7 @@ final class ProjectExplorer
             } else {
                 $operations = [];
                 foreach ($declaration['methods'] ?? [] as $method) {
-                    if ($method['visibility'] === 'public' && !str_starts_with($method['name'], '__')) {
+                    if ($method['visibility'] === 'public' && !$this->isHiddenMagicMethod($method['name'])) {
                         $operations[] = $method['name'];
                     }
                 }
@@ -1265,10 +1265,11 @@ final class ProjectExplorer
     private function operationSortKey(array $operation, string $domainKey, string $capability): array
     {
         $methodName = $operation['method']['name'];
+        $rankingName = strcasecmp($methodName, '__invoke') === 0 ? $operation['declaration']['name'] : $methodName;
         $methodRank = 2;
-        if ($this->slug($methodName) === $this->slug($capability)) {
+        if ($this->slug($rankingName) === $this->slug($capability)) {
             $methodRank = 0;
-        } elseif ($this->matches($capability, $methodName)) {
+        } elseif ($this->matches($capability, $rankingName)) {
             $methodRank = 1;
         }
 
@@ -1279,6 +1280,15 @@ final class ProjectExplorer
             strtolower($operation['declaration']['fqcn']),
             strtolower($methodName),
         ];
+    }
+
+    private function isHiddenMagicMethod(string $methodName, bool $explicit = false): bool
+    {
+        if ($explicit || strcasecmp($methodName, '__invoke') === 0) {
+            return false;
+        }
+
+        return str_starts_with($methodName, '__');
     }
 
     private function reasonRank(string $reason): int
