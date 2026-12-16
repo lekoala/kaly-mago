@@ -1121,10 +1121,11 @@ final class ProjectExplorer
         foreach ($counts as $domain => $count) {
             $rows[] = ['domain' => $domain, 'count' => $count];
         }
-        usort(
-            $rows,
-            static fn(array $left, array $right): int => $right['count'] <=> $left['count'] ?: strcmp($left['domain'], $right['domain']),
-        );
+        usort($rows, static function (array $left, array $right): int {
+            $countOrder = $right['count'] <=> $left['count'];
+
+            return $countOrder !== 0 ? $countOrder : strcmp($left['domain'], $right['domain']);
+        });
 
         return array_column($rows, 'count', 'domain');
     }
