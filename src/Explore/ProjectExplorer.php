@@ -73,11 +73,11 @@ final class ProjectExplorer
     /** @var array<string, array<string, true>> */
     private array $discoveredShortNames = [];
 
-    /** @var array<string, true> */
-    private array $filesWithDomainAttributes = [];
+    /** @var array<string, string> */
+    private array $discoveredFileDomains = [];
 
-    /** @var array<string, true> */
-    private array $localityFiles = [];
+    /** @var array<string, array{score: int, files: int}> */
+    private array $conceptDirectories = [];
 
     public function __construct(string $root)
     {
@@ -459,8 +459,6 @@ final class ProjectExplorer
                 $reason = 'explicit';
             } elseif ($this->matches($query, $declaration['searchableText'])) {
                 $reason = 'match';
-            } elseif (array_key_exists($declaration['file'], $this->localityFiles)) {
-                $reason = 'nearby';
             }
             if ($reason !== null) {
                 $selected[$declaration['fqcn']] = ['declaration' => $declaration, 'reason' => $reason];
@@ -495,17 +493,14 @@ final class ProjectExplorer
         foreach (array_values($selected) as $item) {
             foreach ($this->explorationReferences($item['declaration'], $query, $key) as $reference) {
                 $target = $this->byFqcn[strtolower($reference)] ?? null;
-                if (
-                    $target !== null
-                    && (!array_key_exists($target['fqcn'], $selected) || $selected[$target['fqcn']]['reason'] === 'nearby')
-                ) {
+                if ($target !== null && !array_key_exists($target['fqcn'], $selected)) {
                     $selected[$target['fqcn']] = ['declaration' => $target, 'reason' => 'related'];
                 }
             }
         }
 
         foreach ($this->declarations as $candidate) {
-            if (array_key_exists($candidate['fqcn'], $selected) && $selected[$candidate['fqcn']]['reason'] !== 'nearby') {
+            if (array_key_exists($candidate['fqcn'], $selected)) {
                 continue;
             }
             foreach ($candidate['methods'] ?? [] as $method) {
@@ -537,6 +532,7 @@ final class ProjectExplorer
             $lines[] = 'Related groups: ' . $summary;
             $lines[] = '';
         }
+        $this->appendLocationSection($lines);
 
         $sections = [
             'ENTITIES' => static fn(array $d): bool => $d['architecturalKind'] === 'entity',
@@ -662,6 +658,7 @@ final class ProjectExplorer
         if ($totalOperations > count($operations)) {
             $lines[] = count($operations) . ' shown / ' . $totalOperations . ' found; use --all to expand';
         }
+        $this->appendLocationSection($lines);
 
         $related = [];
         foreach ($operations as $operation) {
@@ -681,7 +678,9 @@ final class ProjectExplorer
             }
         }
         if ($related !== []) {
-            $lines[] = '';
+            if (end($lines) !== '') {
+                $lines[] = '';
+            }
             $lines[] = 'RELATED DECLARATIONS';
             foreach ($this->sortItems($related) as $item) {
                 $declaration = $item['declaration'];
@@ -1001,11 +1000,14 @@ final class ProjectExplorer
     ): void {
         if ($strategy === 'full') {
             $this->scan();
+            $this->conceptDirectories = [];
+            $this->indexConceptNeighborhoods(array_keys($this->scanFiles['candidates']), $domainQuery . ' ' . (string) $capability);
+            $this->sortScannedArtifacts();
 
             return;
         }
 
-        $this->localityFiles = [];
+        $this->conceptDirectories = [];
         $this->scan($this->conceptScanFilter($domainQuery, $capability));
         if ($strategy === 'lexical') {
             return;
@@ -1017,7 +1019,6 @@ final class ProjectExplorer
         if ($capability === null) {
             $this->indexFilesContainingAny($seedNames);
         }
-        $this->indexAttributedReferenceFiles();
 
         $this->sortScannedArtifacts();
     }
@@ -1032,7 +1033,7 @@ final class ProjectExplorer
             return;
         }
         $matches = [];
-        $directories = [];
+        $directoryNameMatches = [];
         foreach ($initialCandidates as $relative) {
             $directory = dirname($relative);
             $directoryText = str_replace(['/', '-', '_'], ' ', strtolower($directory));
@@ -1042,10 +1043,11 @@ final class ProjectExplorer
                     $matches[$directory][strtolower($relative)] = true;
                 }
                 if (str_contains($directoryText, $word)) {
-                    $directories[$directory] = true;
+                    $directoryNameMatches[$directory] = true;
                 }
             }
         }
+        $directories = $directoryNameMatches;
         foreach ($matches as $directory => $files) {
             if (count($files) > 1) {
                 $directories[$directory] = true;
@@ -1068,9 +1070,12 @@ final class ProjectExplorer
                 $files[] = $relative;
             }
         }
-        foreach ($files as $relative) {
-            if (!array_key_exists($relative, $this->scanFiles['candidates'])) {
-                $this->localityFiles[$relative] = true;
+        foreach (array_keys($directories) as $directory) {
+            if ($directory !== '.' && ($directorySizes[$directory] ?? 0) <= 24) {
+                $this->conceptDirectories[$directory] = [
+                    'score' => (count($matches[$directory] ?? []) * 2) + (array_key_exists($directory, $directoryNameMatches) ? 1 : 0),
+                    'files' => $directorySizes[$directory] ?? 0,
+                ];
             }
         }
         $this->indexCandidateFiles($files);
@@ -1171,23 +1176,6 @@ final class ProjectExplorer
         return $this->indexCandidateFiles(array_keys($files));
     }
 
-    private function indexAttributedReferenceFiles(): void
-    {
-        $references = [];
-        foreach ($this->declarations as $declaration) {
-            array_push($references, ...$declaration['references'] ?? []);
-        }
-
-        $files = [];
-        foreach (array_unique($references) as $reference) {
-            $file = $this->discoveredSymbolFiles[strtolower(ltrim($reference, '?'))] ?? null;
-            if ($file !== null && array_key_exists($file, $this->filesWithDomainAttributes)) {
-                $files[$file] = true;
-            }
-        }
-        $this->indexCandidateFiles(array_keys($files));
-    }
-
     /**
      * @param list<string> $names
      * @return list<array<string, mixed>>
@@ -1252,8 +1240,19 @@ final class ProjectExplorer
     private function conceptScanFilter(string $domainQuery, ?string $capability): \Closure
     {
         $needles = $this->words($domainQuery . ' ' . (string) $capability);
+        $compactNeedle = implode('', $needles);
+        $compactPattern = null;
+        if ($compactNeedle !== '') {
+            $compactPattern =
+                '/'
+                . implode('[^a-z0-9]*+', array_map(static fn(string $character): string => preg_quote(
+                    $character,
+                    '/',
+                ), str_split($compactNeedle)))
+                . '/';
+        }
 
-        return function (string $path, string $relative) use ($needles): bool {
+        return function (string $path, string $relative) use ($needles, $compactPattern): bool {
             $source = file_get_contents($path);
             if ($source === false) {
                 return false;
@@ -1263,13 +1262,17 @@ final class ProjectExplorer
                 return true;
             }
             $haystack = strtolower($relative . '\n' . $source);
+            $direct = true;
             foreach ($needles as $needle) {
                 if (!str_contains($haystack, $needle)) {
-                    return false;
+                    $direct = false;
+                    break;
                 }
             }
-
-            return true;
+            if ($direct) {
+                return true;
+            }
+            return $compactPattern !== null && preg_match($compactPattern, $haystack) === 1;
         };
     }
 
@@ -1283,8 +1286,8 @@ final class ProjectExplorer
         }
         foreach ($this->config['domainAttributes'] as $attribute) {
             $shortAttribute = basename(str_replace('\\', '/', (string) $attribute));
-            if (preg_match('/#\[[^\]]*' . preg_quote($shortAttribute, '/') . '\s*\(/i', $source) === 1) {
-                $this->filesWithDomainAttributes[$relative] = true;
+            if (preg_match('/#\[[^\]]*' . preg_quote($shortAttribute, '/') . '\s*\(\s*[\'"]([^\'"]+)/i', $source, $domainMatch) === 1) {
+                $this->discoveredFileDomains[$relative] = $this->slug($domainMatch[1]);
                 break;
             }
         }
@@ -1558,6 +1561,9 @@ final class ProjectExplorer
         if ($separator !== false) {
             $namespace = substr($reference, 0, $separator);
         }
+        if (array_key_exists($file, $this->discoveredFileDomains)) {
+            return $this->discoveredFileDomains[$file];
+        }
 
         return $this->inferDomain([
             'attributes' => [],
@@ -1626,6 +1632,43 @@ final class ProjectExplorer
         }
         if (count($rows) > count($shown)) {
             $lines[] = count($shown) . ' shown / ' . count($rows) . ' found; use --all or --kind to expand';
+        }
+        $lines[] = '';
+    }
+
+    /**
+     * @param list<string> $lines
+     */
+    private function appendLocationSection(array &$lines): void
+    {
+        if ($this->conceptDirectories === []) {
+            return;
+        }
+        $rows = [];
+        foreach ($this->conceptDirectories as $directory => $detail) {
+            $rows[] = ['directory' => $directory, 'score' => $detail['score'], 'files' => $detail['files']];
+        }
+        usort($rows, static function (array $left, array $right): int {
+            $scoreOrder = $right['score'] <=> $left['score'];
+            if ($scoreOrder !== 0) {
+                return $scoreOrder;
+            }
+            $sizeOrder = $left['files'] <=> $right['files'];
+
+            return $sizeOrder !== 0 ? $sizeOrder : strcmp($left['directory'], $right['directory']);
+        });
+
+        if ($lines !== [] && end($lines) !== '') {
+            $lines[] = '';
+        }
+        $lines[] = 'LOCATION';
+        $shown = array_slice($rows, 0, 3);
+        foreach ($shown as $row) {
+            $count = $row['files'];
+            $lines[] = rtrim($row['directory'], '/') . '/ — ' . $count . ' PHP file' . ($count === 1 ? '' : 's');
+        }
+        if (count($rows) > count($shown)) {
+            $lines[] = count($shown) . ' shown / ' . count($rows) . ' locations';
         }
         $lines[] = '';
     }
@@ -1729,7 +1772,7 @@ final class ProjectExplorer
 
     private function reasonRank(string $reason): int
     {
-        return ['explicit' => 0, 'domain' => 1, 'match' => 2, 'nearby' => 3, 'related' => 4][$reason] ?? 5;
+        return ['explicit' => 0, 'domain' => 1, 'match' => 2, 'related' => 3][$reason] ?? 4;
     }
 
     /**
@@ -1887,6 +1930,20 @@ final class ProjectExplorer
             return false;
         }
         $textWords = $this->words($text);
+        $compactQuery = implode('', $queryWords);
+        $compactLength = strlen($compactQuery);
+        if ($compactLength > 0) {
+            $textWordCount = count($textWords);
+            for ($start = 0; $start < $textWordCount; $start++) {
+                $compactText = '';
+                for ($end = $start; $end < $textWordCount && strlen($compactText) < $compactLength; $end++) {
+                    $compactText .= $textWords[$end];
+                    if ($compactText === $compactQuery) {
+                        return true;
+                    }
+                }
+            }
+        }
         foreach ($queryWords as $word) {
             if (in_array($word, $textWords, true)) {
                 continue;

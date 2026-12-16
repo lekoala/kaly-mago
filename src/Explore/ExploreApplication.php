@@ -8,7 +8,6 @@ namespace Kaly\Mago\Explore;
  * @internal
  * @experimental
  *
- * @mago-expect lint:cyclomatic-complexity — the small CLI keeps query and option forms explicit in one experimental entry point.
  */
 final class ExploreApplication
 {
@@ -35,7 +34,6 @@ final class ExploreApplication
         $kind = null;
         $all = false;
         $limit = 8;
-        $discovery = 'convention';
         foreach ($argv as $argument) {
             if ($argument === '--help' || $argument === '-h') {
                 fwrite(STDOUT, self::terminalSafe(self::usage()));
@@ -58,10 +56,6 @@ final class ExploreApplication
                 $limit = max(1, (int) substr($argument, 8));
                 continue;
             }
-            if (str_starts_with($argument, '--discovery=')) {
-                $discovery = substr($argument, 12);
-                continue;
-            }
             if (str_starts_with($argument, '--')) {
                 fwrite(STDERR, self::terminalSafe("Unknown option `{$argument}`.\n\n" . self::usage()));
 
@@ -75,18 +69,9 @@ final class ExploreApplication
             $query = $argument;
         }
 
-        if (!in_array($discovery, ['convention', 'lexical', 'full'], true)) {
-            fwrite(
-                STDERR,
-                self::terminalSafe("Unknown discovery strategy `{$discovery}`. Use convention, lexical or full.\n\n" . self::usage()),
-            );
-
-            return self::USAGE;
-        }
-
         try {
             $explorer = new ProjectExplorer($path);
-            $result = $explorer->explore($query, ['kind' => $kind, 'all' => $all, 'limit' => $limit, 'discovery' => $discovery]);
+            $result = $explorer->explore($query, ['kind' => $kind, 'all' => $all, 'limit' => $limit]);
         } catch (\InvalidArgumentException|\RuntimeException $exception) {
             fwrite(STDERR, self::terminalSafe('Error: ' . $exception->getMessage() . "\n"));
 
@@ -120,7 +105,7 @@ final class ExploreApplication
             Kaly Mago experimental explorer
 
             Usage:
-              kaly-mago explore [query] [--path=PROJECT] [--kind=KIND] [--limit=N] [--all] [--discovery=STRATEGY]
+              kaly-mago explore [query] [--path=PROJECT] [--kind=KIND] [--limit=N] [--all]
 
             Queries:
               (none)                         Project overview
@@ -129,11 +114,6 @@ final class ExploreApplication
               BookingService                 Class, interface, trait, enum or function summary
               BookingService::confirm        Exact method source
               src/Booking/Service.php:42     Enclosing declaration at a file line
-
-            Discovery strategies:
-              convention                     Lexical, structural and concept-location expansion (default)
-              lexical                        Direct path/content matches only
-              full                           Exhaustively tokenize every eligible source file
 
             Exit codes:
               0  Results were found

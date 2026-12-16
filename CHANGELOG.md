@@ -12,7 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Experimental read-only `kaly-mago explore` CLI for project overviews,
   domain/capability inventories, enum vocabulary, direct bounded relationships,
   template/test/documentation discovery, symbol summaries, exact method source
-  retrieval and file-line navigation. The command never executes project code.
+  retrieval and file-line navigation. Concept and scoped queries use selective
+  search-first indexing, normalized compound concept names and compact
+  concept-directory locations without treating physical proximity as functional
+  relevance. The command never executes project code.
 - Composer bin packaging for `vendor/bin/kaly-mago`, representative exploration
   fixtures, a behavior corpus and consumer-install coverage.
 - Optional project-owned discovery metadata conventions and a small experimental
