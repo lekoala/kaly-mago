@@ -1,0 +1,238 @@
+# Experimental code exploration
+
+`kaly-mago explore` is an experimental, read-only source navigation command.
+It makes the vocabulary, capabilities and functional structure of a PHP project
+cheaply discoverable before reading implementations.
+
+It is deliberately different from adjacent tools:
+
+| Tool | Purpose |
+|---|---|
+| `rg` | Find textual occurrences of a known concept |
+| `kaly-mago explore` | Discover relevant declarations, capabilities and artifacts |
+| Source inspection | Understand exact implementations |
+| Mago lint/analysis | Verify technical correctness |
+| Tests | Verify behavior |
+
+The guiding separation is: explore to reduce uncertainty, verify to establish
+guarantees. Exploration output is lexical evidence, not a proof of runtime
+behavior.
+
+## Invocation
+
+In a Composer development installation, use the vendor binary:
+
+```sh
+vendor/bin/kaly-mago explore
+vendor/bin/kaly-mago explore booking
+vendor/bin/kaly-mago explore booking:confirm
+vendor/bin/kaly-mago explore BookingService
+vendor/bin/kaly-mago explore 'App\Booking\BookingService'
+vendor/bin/kaly-mago explore BookingService::confirm
+vendor/bin/kaly-mago explore src/Booking/BookingService.php:42
+```
+
+In this repository the same entry point is `php bin/kaly-mago`. Use
+`--path=PROJECT` to inspect another directory. Output is plain text and never
+requires ANSI color.
+
+The query syntax distinguishes:
+
+- no query: compact project overview;
+- `booking`: domain, module or concept inventory;
+- `booking:confirm`: functional scope plus capability or concept;
+- `BookingService`: symbol summary;
+- `App\Booking\BookingService`: fully qualified symbol summary;
+- `BookingService::confirm`: exact method retrieval;
+- `file.php:42`: retrieval of the enclosing meaningful declaration; absolute paths
+  within the inspected project are accepted too.
+
+A single colon expresses a functional scope. A double colon expresses a PHP
+symbol/member relationship. If a short class name is ambiguous, the command
+returns the candidates and exit code `2` instead of choosing one silently.
+
+Useful inventory options are:
+
+```sh
+vendor/bin/kaly-mago explore booking --kind=enum
+vendor/bin/kaly-mago explore booking --kind=entity
+vendor/bin/kaly-mago explore booking --limit=3
+vendor/bin/kaly-mago explore booking --all
+```
+
+Inventories are deliberately bounded. Omitted rows are reported explicitly, for
+example `8 shown / 14 found`; they are never silently discarded.
+
+## What the command discovers
+
+The scanner indexes PHP classes, interfaces, traits, enums and named functions.
+Depending on the query, output can include:
+
+- declaration kind and source location;
+- enum cases;
+- public operation names in broad inventories;
+- full normalized signatures and source ranges in symbol summaries;
+- constructor/property type dependencies;
+- implements/extends relationships;
+- direct parameter, return, property, instantiation and class-reference types;
+- existing PHPDoc summaries;
+- templates, tests and related Markdown documentation;
+- the reason a row appears: `[domain]`, `[match]`, `[explicit]` or `[related]`.
+
+`Class::method` and `file.php:line` retrieval preserve the original source text
+of the declaration, including attributes and PHPDoc. They do not execute the
+method, boot the application, instantiate services or use reflection.
+
+Scoped exploration such as `booking:confirm` combines lexical evidence. Method
+names and documentation are primary evidence. A class name can make its public
+methods candidate entry points, but does not make every private implementation
+helper relevant; private operations need stronger name or documentation evidence.
+It is not an execution trace and does not imply that every displayed operation is
+part of the actual runtime path.
+
+## Domain inference and ownership
+
+The prototype combines three distinct signals:
+
+1. physical organization such as `src/Booking/` and `templates/booking/`;
+2. PHP namespace/module organization, using Composer PSR-4 prefixes when available;
+3. optional project-owned metadata attributes.
+
+A namespace or directory is presented as a neutral group, not as proof of a
+business domain. Technical libraries therefore remain explorable even when they
+have no domain-oriented architecture. Declarations without reliable ownership
+stay unassigned or in their neutral module group.
+
+Domain ownership and functional participation are different concepts. A
+notification service may participate in booking confirmation without belonging
+to the booking group.
+
+## Optional metadata
+
+Metadata is entirely optional and has no runtime effect. Applications can use
+their own attributes; no production dependency on kaly-mago is required and the
+tool never instantiates them:
+
+```php
+#[Domain('booking')]
+final class Appointment
+{
+}
+```
+
+```php
+#[Domain('notification')]
+final class ReminderPlanner
+{
+    #[Discover('booking:confirm')]
+    public function planFor(Appointment $appointment): void
+    {
+    }
+}
+```
+
+`Domain`-style metadata means ownership. `Discover`-style metadata means an
+additional functional association. Do not duplicate information already obvious
+from names, namespaces or paths; metadata is for genuine discoverability gaps,
+shared concepts and cross-domain participation.
+
+The default recognized short attribute names are `Domain` and `Discover`. A
+small experimental JSON file named `kaly-mago-explore.json` may configure them,
+plus artifact directories:
+
+```json
+{
+  "templateDirectories": ["templates"],
+  "testDirectories": ["tests"],
+  "domainAttributes": ["App\\Metadata\\Domain"],
+  "discoverAttributes": ["App\\Metadata\\Discover"]
+}
+```
+
+This is intentionally not an extensive configuration DSL. Useful results must
+be possible without it. The command also reads the simple `[source] paths` and
+`excludes` string arrays in `mago.toml` when present.
+
+## Declaration classification
+
+Objective PHP kinds (`class`, `interface`, `trait`, `enum`, `function`) are
+kept distinct from architectural interpretations. `entity` and `value-object`
+require explicit attribute evidence in the prototype. `service` and
+`entry-point` are conservative naming conventions, not verified architectural
+facts. `readonly` alone is not evidence of a value object. When evidence is
+insufficient, the generic declaration kind is used.
+
+No base class, framework interface, ORM package or mandatory annotation is
+required.
+
+## Related artifacts
+
+Templates are first-class exploration artifacts. PHP, `.phtml` and Twig files
+under template directories are discovered by path. Literal template references
+in PHP source, such as `render('booking/confirmation.html.twig')`, are marked
+as stronger evidence than simple path matches. Dynamic template names are not
+resolved.
+
+Tests and Markdown documentation use inexpensive path/name discovery. Frontend
+parsing and a generalized artifact plugin system are deliberately out of scope
+for this prototype.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Results were found |
+| `1` | No matching result was found |
+| `2` | Invalid, ambiguous or unusable input |
+
+## Agent-oriented workflow
+
+```text
+1. Explore the domain.
+2. Narrow to the relevant capability.
+3. Identify existing declarations and public operations.
+4. Inspect the necessary implementation.
+5. Use ordinary source searches whenever appropriate.
+6. Verify changes with existing checks and tests.
+```
+
+The command is an available exploration capability, not a mandatory step for
+every task. A typical replacement for an imprecise `rg -A35` search is exact
+method retrieval with `explore Class::method`; a broad concept query then helps
+decide which implementations are worth reading.
+
+## Technical approach and current limitations
+
+Mago 1.66.3 exposes syntax snapshots to analyzer/linter extensions and a
+single-file `mago cst --json` debugging command, but no stable batch declaration
+navigation API. In a local probe, one 3.3 KB file produced about 616 KB of CST
+JSON and took about 0.22 s, making one process per source file unsuitable for
+interactive project-wide scanning. The prototype therefore uses PHP's native
+token stream for a narrow lexical index. It does not type-check, infer runtime
+semantics or build a parallel Mago analyzer.
+
+Current limitations to evaluate before stabilization:
+
+- name resolution is lexical and covers ordinary imports, not every PHP edge case;
+- attribute matching currently uses short names, so same-named attribute classes can collide;
+- grouped use imports and multiple namespace blocks are only partially supported;
+- relationships are direct and bounded, never a transitive dependency or call graph;
+  one-hop reverse references are included when a method body directly references a selected declaration;
+- matching is lexical word matching with a limited prefix concession, not synonym-aware semantic search;
+- dynamic template names, dynamic class names and string-only references are not resolved;
+- architectural classifications based on names are hints rather than verified facts;
+- tests are artifact rows, not indexed symbols, to keep production inventories focused;
+- lowercase functions may need their fully qualified name to distinguish them from concepts;
+- documentation links are path/name evidence, not semantic use-case associations;
+- no persistent index or cache exists yet.
+
+## Performance and evaluation
+
+The prototype is stateless and scans the project on each invocation. Measured
+results and real-repository comparisons are recorded in
+[explore-evaluation.md](explore-evaluation.md). Those measurements are evidence
+for the experiment, not performance guarantees.
+
+The API, attribute names, grouping rules, output shape and configuration file
+are experimental. Feedback from real application consumers is needed before
+stabilizing them.

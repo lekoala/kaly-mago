@@ -2,7 +2,7 @@ PHP ?= php
 COMPOSER_BIN ?= composer
 MAGO ?= vendor/bin/mago
 
-.PHONY: help install update check test test-suite test-rules test-assertions test-fixture-scope test-sql-clock test-architecture test-architecture-incremental test-source-categories test-inventory test-native-contracts test-native-probes test-native-probes-reference test-consumer test-consumer-rules test-consumer-architecture format format-check lint readability
+.PHONY: help install update check test test-suite test-rules test-assertions test-fixture-scope test-sql-clock test-architecture test-architecture-incremental test-source-categories test-inventory test-explore test-native-contracts test-native-probes test-native-probes-reference test-consumer test-consumer-rules test-consumer-architecture format format-check lint readability
 
 help:
 	@echo make install                       Install Composer dependencies
@@ -18,6 +18,7 @@ help:
 	@echo make test-architecture-incremental Run the incremental architecture corpus
 	@echo make test-source-categories        Run only the source category corpus
 	@echo make test-inventory                Run only the inventory corpus
+	@echo make test-explore                  Run only the explore CLI corpus
 	@echo make test-native-contracts         Run the native Mago contract fixtures
 	@echo make test-native-probes            Run native probes against the installed Mago candidate
 	@echo make test-native-probes-reference  Reproduce the pinned Mago 1.66.3 probe baseline
@@ -47,6 +48,7 @@ test-suite:
 	$(PHP) tests/architecture-incremental.php
 	$(PHP) tests/source-categories.php
 	$(PHP) tests/inventory.php
+	$(PHP) tests/explore.php
 	$(PHP) tests/native-contracts.php
 	$(PHP) skills/kaly-mago/scripts/native-probes.php --candidate $(PHP) $(MAGO)
 
@@ -73,6 +75,9 @@ test-source-categories:
 
 test-inventory:
 	$(PHP) tests/inventory.php
+
+test-explore:
+	$(PHP) tests/explore.php
 
 test-native-contracts:
 	$(PHP) tests/native-contracts.php

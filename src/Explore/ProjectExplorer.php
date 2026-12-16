@@ -1,0 +1,1464 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Mago\Explore;
+
+/**
+ * Experimental deterministic project exploration engine.
+ *
+ * Query interpretation and deterministic row composition stay in one class for
+ * this experiment so the CLI output contract can be reviewed end to end.
+ *
+ * @internal
+ * @experimental
+ *
+ * @mago-expect lint:cyclomatic-complexity — each query form and output section is deliberately explicit in the experimental CLI contract.
+ * @mago-expect lint:kan-defect — the score follows those output-form branches, not a runtime business workflow.
+ * @mago-expect lint:too-many-methods — section, artifact and exact-source rendering remain separate review units.
+ */
+final class ProjectExplorer
+{
+    private const EXCLUDED_DIRECTORIES = [
+        '.git' => true,
+        '.mago' => true,
+        '.idea' => true,
+        '.vscode' => true,
+        'vendor' => true,
+        'node_modules' => true,
+        'coverage' => true,
+        'dist' => true,
+        'build' => true,
+        'cache' => true,
+    ];
+
+    private readonly string $root;
+    private readonly PhpSourceIndexer $indexer;
+
+    /** @var null|list<array<string, mixed>> */
+    private ?array $declarations = null;
+
+    /** @var list<array<string, mixed>> */
+    private array $artifacts = [];
+
+    /** @var array<string, array<string, mixed>> */
+    private array $byFqcn = [];
+
+    /** @var array<string, list<array<string, mixed>>> */
+    private array $byShortName = [];
+
+    /** @var array<string, mixed> */
+    private array $config;
+
+    /** @var list<string> */
+    private array $composerNamespacePrefixes = [];
+
+    public function __construct(string $root)
+    {
+        $realRoot = realpath($root);
+        if ($realRoot === false || !is_dir($realRoot)) {
+            throw new \InvalidArgumentException("Project path does not exist or is not a directory: {$root}");
+        }
+        $this->root = $realRoot;
+        $this->indexer = new PhpSourceIndexer();
+        $this->config = $this->readConfiguration();
+    }
+
+    /**
+     * @param array{kind?: string|null, all?: bool, limit?: int} $options
+     * @return array{status: int, output: string}
+     */
+    public function explore(?string $query, array $options = []): array
+    {
+        $this->scan();
+        $query = trim((string) $query);
+        if ($query === '') {
+            return ['status' => 0, 'output' => $this->renderOverview($options)];
+        }
+        if (preg_match('/^(.+\.php):(\d+)$/i', $query, $fileMatch) === 1) {
+            return $this->renderFileLine($fileMatch[1], (int) $fileMatch[2]);
+        }
+        if (str_contains($query, '::')) {
+            [$class, $member] = explode('::', $query, 2);
+            if ($class === '' || $member === '') {
+                return $this->error('Invalid symbol syntax. Use ClassName::method or a fully qualified PHP name.');
+            }
+
+            return $this->renderMethod($class, $member);
+        }
+        if ($this->looksLikeSymbol($query)) {
+            return $this->renderSymbol($query);
+        }
+        if (str_contains($query, ':')) {
+            $parts = explode(':', $query, 2);
+            if ($parts[0] === '' || $parts[1] === '') {
+                return $this->error('Invalid scoped query. Use domain:capability, for example booking:confirm.');
+            }
+
+            return $this->renderScopedCapability($parts[0], $parts[1], $options);
+        }
+
+        return $this->renderDomain($query, $options);
+    }
+
+    private function scan(): void
+    {
+        if ($this->declarations !== null) {
+            return;
+        }
+        $this->declarations = [];
+        $this->artifacts = [];
+        $this->byFqcn = [];
+        $this->byShortName = [];
+
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+            new \RecursiveDirectoryIterator($this->root, \FilesystemIterator::SKIP_DOTS),
+            function (\SplFileInfo $file): bool {
+                if (!$file->isDir()) {
+                    return true;
+                }
+                $name = $file->getFilename();
+
+                return !array_key_exists($name, self::EXCLUDED_DIRECTORIES) && !str_starts_with($name, '.');
+            },
+        ));
+
+        foreach ($iterator as $file) {
+            if (!$file instanceof \SplFileInfo || !$file->isFile()) {
+                continue;
+            }
+            $path = $file->getPathname();
+            $relative = $this->relativePath($path);
+            if ($this->isExcludedPath($relative)) {
+                continue;
+            }
+            $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            if ($this->isTestPath($relative)) {
+                if ($extension === 'php') {
+                    $this->artifacts[] = $this->artifact('test', $relative);
+                }
+                continue;
+            }
+            if ($this->isTemplatePath($relative)) {
+                if (in_array($extension, ['php', 'phtml', 'twig'], true)) {
+                    $this->artifacts[] = $this->artifact('template', $relative);
+                }
+                continue;
+            }
+            if ($extension === 'php') {
+                if ($this->isTestPath($relative)) {
+                    $this->artifacts[] = $this->artifact('test', $relative);
+                    continue;
+                }
+                if ($this->isSourcePath($relative)) {
+                    foreach ($this->indexer->indexFile($path, $relative) as $declaration) {
+                        $this->addDeclaration($declaration);
+                    }
+                }
+                continue;
+            }
+            if ($extension === 'md' && (str_starts_with($relative, 'docs/') || strcasecmp(basename($relative), 'README.md') === 0)) {
+                $this->artifacts[] = $this->artifact('documentation', $relative);
+            }
+        }
+
+        usort(
+            $this->declarations,
+            static fn(array $left, array $right): int => [$left['fqcn'], $left['file']] <=> [$right['fqcn'], $right['file']],
+        );
+        usort($this->artifacts, static fn(array $left, array $right): int => $left['path'] <=> $right['path']);
+    }
+
+    /**
+     * @param array<string, mixed> $declaration
+     */
+    private function addDeclaration(array $declaration): void
+    {
+        $declaration['domain'] = $this->inferDomain($declaration);
+        $declaration['architecturalKind'] = $this->classify($declaration);
+        $searchable = [$declaration['fqcn'], $declaration['file'], $declaration['doc']];
+        array_push($searchable, ...$declaration['enumCases'] ?? []);
+        foreach ($declaration['methods'] ?? [] as $method) {
+            $searchable[] = $method['name'];
+            $searchable[] = $method['doc'];
+        }
+        $declaration['searchableText'] = implode(' ', array_filter($searchable));
+        $this->declarations[] = $declaration;
+        $this->byFqcn[strtolower($declaration['fqcn'])] = $declaration;
+        $this->byShortName[strtolower($declaration['name'])][] = $declaration;
+    }
+
+    /**
+     * @return array{kind: string, path: string, name: string, words: string}
+     */
+    private function artifact(string $kind, string $path): array
+    {
+        return [
+            'kind' => $kind,
+            'path' => $path,
+            'name' => basename($path),
+            'words' => strtolower(str_replace(['-', '_', '/', '.'], ' ', $path)),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $declaration
+     */
+    private function inferDomain(array $declaration): string
+    {
+        $explicitDomains = $this->attributeValues($declaration, 'domain');
+        if ($explicitDomains !== []) {
+            return $this->slug($explicitDomains[0]);
+        }
+
+        $parts = explode('/', $declaration['file']);
+        array_pop($parts);
+        $ignored = ['src' => true, 'app' => true, 'lib' => true, 'tests' => true, 'test' => true, 'module' => true, 'modules' => true];
+        foreach ($parts as $part) {
+            if (!array_key_exists(strtolower($part), $ignored)) {
+                return $this->slug($part);
+            }
+        }
+
+        $namespace = $declaration['namespace'];
+        foreach ($this->composerNamespacePrefixes as $prefix) {
+            if ($prefix !== '' && str_starts_with($namespace . '\\', $prefix . '\\')) {
+                $remainder = trim(substr($namespace, strlen($prefix)), '\\');
+                if ($remainder === '') {
+                    $prefixSegments = array_values(array_filter(explode('\\', $prefix)));
+                    $namespace = (string) end($prefixSegments);
+                } else {
+                    $namespace = $remainder;
+                }
+                break;
+            }
+        }
+        $segments = array_values(array_filter(explode('\\', $namespace)));
+        if (($segments[0] ?? '') === 'App') {
+            array_shift($segments);
+        }
+
+        return $segments !== [] ? $this->slug($segments[0]) : 'unassigned';
+    }
+
+    /**
+     * @param array<string, mixed> $declaration
+     */
+    private function classify(array $declaration): string
+    {
+        if ($declaration['kind'] !== 'class') {
+            return $declaration['kind'];
+        }
+        $attributeNames = array_map(static fn(array $attribute): string => strtolower(basename(str_replace(
+            '\\',
+            '/',
+            $attribute['name'],
+        ))), $declaration['attributes']);
+        if (in_array('entity', $attributeNames, true)) {
+            return 'entity';
+        }
+        if (in_array('valueobject', $attributeNames, true) || in_array('value-object', $attributeNames, true)) {
+            return 'value-object';
+        }
+        $name = $declaration['name'];
+        if (str_ends_with($name, 'Exception')) {
+            return 'exception';
+        }
+        if (preg_match('/(Controller|Api|Command|Endpoint)$/', $name) === 1) {
+            return 'entry-point';
+        }
+        if (preg_match('/(Service|Policy|Planner|Repository|Factory)$/', $name) === 1) {
+            return 'service';
+        }
+        return 'class';
+    }
+
+    /**
+     * @param array{kind?: string|null, all?: bool, limit?: int} $options
+     */
+    private function renderOverview(array $options): string
+    {
+        $groups = [];
+        foreach ($this->declarations as $declaration) {
+            $domain = $declaration['domain'];
+            $groups[$domain] ??= ['entity' => 0, 'enum' => 0, 'interface' => 0, 'class' => 0, 'template' => 0];
+            $architecturalKind = $declaration['architecturalKind'];
+            if ($architecturalKind === 'entity') {
+                ++$groups[$domain]['entity'];
+            } elseif ($declaration['kind'] === 'enum') {
+                ++$groups[$domain]['enum'];
+            } elseif ($declaration['kind'] === 'interface') {
+                ++$groups[$domain]['interface'];
+            } elseif ($declaration['kind'] === 'class') {
+                ++$groups[$domain]['class'];
+            }
+        }
+        foreach ($this->artifacts as $artifact) {
+            if ($artifact['kind'] !== 'template') {
+                continue;
+            }
+            $domain = $this->inferArtifactDomain($artifact['path']);
+            $groups[$domain] ??= ['entity' => 0, 'enum' => 0, 'interface' => 0, 'class' => 0, 'template' => 0];
+            ++$groups[$domain]['template'];
+        }
+        ksort($groups, SORT_NATURAL);
+
+        $lines = [
+            'PROJECT OVERVIEW (experimental)',
+            '',
+            sprintf('%-18s %8s %6s %11s %8s %10s', 'Group', 'Entities', 'Enums', 'Interfaces', 'Classes', 'Templates'),
+        ];
+        foreach ($groups as $group => $counts) {
+            if ($group === 'unassigned') {
+                continue;
+            }
+            $lines[] = sprintf(
+                '%-18s %8d %6d %11d %8d %10s',
+                $this->displayName($group),
+                $counts['entity'],
+                $counts['enum'],
+                $counts['interface'],
+                $counts['class'],
+                $counts['template'] === 0 ? '-' : (string) $counts['template'],
+            );
+        }
+        $domainCount = count(array_filter(array_keys($groups), static fn(string $group): bool => $group !== 'unassigned'));
+        $unassigned = 0;
+        foreach ($this->declarations as $declaration) {
+            if ($declaration['domain'] === 'unassigned') {
+                ++$unassigned;
+            }
+        }
+        $lines[] = '';
+        $lines[] = $domainCount . ' inferred namespace/module groups';
+        $lines[] = $unassigned . ' unassigned declarations';
+        $lines[] = '';
+        $lines[] = 'Explore a domain or module:';
+        $example = array_key_first(array_filter($groups, static fn(string $group): bool => $group !== 'unassigned', ARRAY_FILTER_USE_KEY));
+        $lines[] = '  kaly-mago explore ' . ($example === null ? '<concept>' : $example);
+
+        return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * @param array{kind?: string|null, all?: bool, limit?: int} $options
+     */
+    private function renderDomain(string $query, array $options): array
+    {
+        $key = $this->resolveGroup($query);
+        $selected = [];
+        foreach ($this->declarations as $declaration) {
+            $reason = null;
+            if ($key !== null && $declaration['domain'] === $key) {
+                $reason = 'domain';
+            } elseif ($this->hasDiscoverAssociation($declaration, $query)) {
+                $reason = 'explicit';
+            } elseif ($this->matches($query, $declaration['searchableText'])) {
+                $reason = 'match';
+            }
+            if ($reason !== null) {
+                $selected[$declaration['fqcn']] = ['declaration' => $declaration, 'reason' => $reason];
+            }
+        }
+
+        if ($selected === []) {
+            return [
+                'status' => 1,
+                'output' =>
+                    'No declarations or artifacts match `'
+                        . $query
+                        . "`. Try `kaly-mago explore` for the project overview or use a fully qualified symbol name.\n",
+            ];
+        }
+
+        foreach (array_values($selected) as $item) {
+            foreach ($this->explorationReferences($item['declaration'], $query, $key) as $reference) {
+                $target = $this->byFqcn[strtolower($reference)] ?? null;
+                if ($target !== null && !array_key_exists($target['fqcn'], $selected)) {
+                    $selected[$target['fqcn']] = ['declaration' => $target, 'reason' => 'related'];
+                }
+            }
+        }
+
+        $selectedNames = [];
+        foreach ($selected as $item) {
+            $selectedNames[strtolower($item['declaration']['fqcn'])] = true;
+        }
+        foreach ($this->declarations as $candidate) {
+            if (array_key_exists($candidate['fqcn'], $selected)) {
+                continue;
+            }
+            foreach ($candidate['methods'] ?? [] as $method) {
+                foreach ($method['references'] ?? [] as $reference) {
+                    if (array_key_exists(strtolower($reference), $selectedNames)) {
+                        $selected[$candidate['fqcn']] = ['declaration' => $candidate, 'reason' => 'related'];
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        $title = strtoupper($this->displayName($key ?? $this->slug($query)));
+        $lines = [$title, ''];
+        $relatedDomains = $this->relatedDomains(array_column($selected, 'declaration'), $key ?? $this->slug($query));
+        if ($relatedDomains !== []) {
+            $lines[] = 'Related groups: ' . implode(', ', array_map($this->displayName(...), $relatedDomains));
+            $lines[] = '';
+        }
+
+        $sections = [
+            'ENTITIES' => static fn(array $d): bool => $d['architecturalKind'] === 'entity',
+            'ENUMS' => static fn(array $d): bool => $d['kind'] === 'enum',
+            'VALUE OBJECTS' => static fn(array $d): bool => $d['architecturalKind'] === 'value-object',
+            'SERVICES' => static fn(array $d): bool => $d['architecturalKind'] === 'service',
+            'INTERFACES' => static fn(array $d): bool => $d['kind'] === 'interface',
+            'ENTRY POINTS' => static fn(array $d): bool => $d['architecturalKind'] === 'entry-point',
+            'TRAITS' => static fn(array $d): bool => $d['kind'] === 'trait',
+            'CLASSES' => static fn(array $d): bool => $d['kind'] === 'class'
+            && in_array($d['architecturalKind'], ['class', 'exception'], true),
+            'FUNCTIONS' => static fn(array $d): bool => $d['kind'] === 'function',
+        ];
+        $kindFilter = strtolower((string) ($options['kind'] ?? ''));
+        $validKinds = [
+            'entity' => true,
+            'entities' => true,
+            'enum' => true,
+            'enums' => true,
+            'value-object' => true,
+            'value-objects' => true,
+            'service' => true,
+            'services' => true,
+            'interface' => true,
+            'interfaces' => true,
+            'entry-point' => true,
+            'entry-points' => true,
+            'trait' => true,
+            'traits' => true,
+            'class' => true,
+            'classes' => true,
+            'function' => true,
+            'functions' => true,
+        ];
+        if ($kindFilter !== '' && !array_key_exists($kindFilter, $validKinds)) {
+            return $this->error(
+                'Unknown kind filter `'
+                . $kindFilter
+                . '`. Use entity, enum, value-object, service, interface, entry-point, trait, class or function.',
+            );
+        }
+        foreach ($sections as $heading => $predicate) {
+            if ($kindFilter !== '' && !$this->kindMatchesFilter($kindFilter, $heading)) {
+                continue;
+            }
+            $rows = [];
+            foreach ($selected as $item) {
+                if ($predicate($item['declaration'])) {
+                    $rows[] = $item;
+                }
+            }
+            $this->appendDeclarationSection($lines, $heading, $rows, $options, $query);
+        }
+
+        if ($kindFilter === '') {
+            $templates = $this->matchingTemplates($query, array_column($selected, 'declaration'));
+            $this->appendArtifactSection($lines, 'TEMPLATES', $templates, $options);
+            $tests = array_values(array_filter(
+                $this->artifacts,
+                fn(array $artifact): bool => $artifact['kind'] === 'test' && $this->matches($query, $artifact['path']),
+            ));
+            $this->appendArtifactSection($lines, 'TESTS', $tests, $options);
+            $documents = array_values(array_filter(
+                $this->artifacts,
+                fn(array $artifact): bool => $artifact['kind'] === 'documentation' && $this->matches($query, $artifact['path']),
+            ));
+            $this->appendArtifactSection($lines, 'DOCUMENTATION', $documents, $options);
+        }
+
+        $lines[] = '';
+        $lines[] = 'Inspect a symbol or narrow the scope, for example:';
+        $lines[] = '  kaly-mago explore ' . $query . ':<capability>';
+        $lines[] = '  kaly-mago explore <ClassName>::<method>';
+
+        return ['status' => 0, 'output' => implode("\n", $lines) . "\n"];
+    }
+
+    /**
+     * @param array{kind?: string|null, all?: bool, limit?: int} $options
+     */
+    private function renderScopedCapability(string $domainQuery, string $capability, array $options): array
+    {
+        $domainKey = $this->resolveGroup($domainQuery) ?? $this->slug($domainQuery);
+        $domainDeclarations = [];
+        foreach ($this->declarations as $declaration) {
+            if (
+                $declaration['domain'] === $domainKey
+                || $this->hasDiscoverAssociation($declaration, $domainQuery)
+                || $this->matches($domainQuery, $declaration['searchableText'])
+            ) {
+                $domainDeclarations[] = $declaration;
+            }
+        }
+
+        $operations = [];
+        $scopedAssociation = $domainQuery . ':' . $capability;
+        foreach ($domainDeclarations as $declaration) {
+            foreach ($declaration['methods'] ?? [] as $method) {
+                $explicit = $this->methodHasDiscoverAssociation($method, $scopedAssociation);
+                if (str_starts_with($method['name'], '__') && !$explicit) {
+                    continue;
+                }
+                $methodMatches = $this->matches($capability, $method['name'] . ' ' . $method['doc']);
+                $publicCapabilityEntrypoint =
+                    ($method['visibility'] ?? 'public') === 'public'
+                    && $this->matches($capability, $declaration['name'] . ' ' . $declaration['doc']);
+                if ($explicit || $methodMatches || $publicCapabilityEntrypoint) {
+                    $operations[] = [
+                        'declaration' => $declaration,
+                        'method' => $method,
+                        'reason' => $explicit ? 'explicit' : 'match',
+                    ];
+                }
+            }
+        }
+
+        $operationKeys = [];
+        foreach ($operations as $operation) {
+            $operationKeys[$operation['declaration']['fqcn'] . '::' . $operation['method']['name']] = true;
+        }
+        foreach ($this->declarations as $declaration) {
+            foreach ($declaration['methods'] ?? [] as $method) {
+                $key = $declaration['fqcn'] . '::' . $method['name'];
+                if (!array_key_exists($key, $operationKeys) && $this->methodHasDiscoverAssociation($method, $scopedAssociation)) {
+                    $operations[] = ['declaration' => $declaration, 'method' => $method, 'reason' => 'explicit'];
+                    $operationKeys[$key] = true;
+                }
+            }
+        }
+
+        if ($operations === []) {
+            return [
+                'status' => 1,
+                'output' =>
+                    'No operations match `'
+                        . $domainQuery
+                        . ':'
+                        . $capability
+                        . "`. This is a lexical exploration result, not proof that the capability is absent.\n",
+            ];
+        }
+
+        usort(
+            $operations,
+            static fn(array $left, array $right): int => (
+                [$left['declaration']['fqcn'], $left['method']['name']] <=> [$right['declaration']['fqcn'], $right['method']['name']]
+            ),
+        );
+        $operationLimit = $options['all'] ?? false ? PHP_INT_MAX : max(1, (int) ($options['limit'] ?? 8));
+        $totalOperations = count($operations);
+        $operations = array_slice($operations, 0, $operationLimit);
+
+        $lines = [strtoupper($this->displayName($domainKey) . ' / ' . $capability), '', 'MATCHING OPERATIONS'];
+        foreach ($operations as $operation) {
+            $lines[] = sprintf(
+                '%s::%s%s  %s:%d [%s]',
+                $operation['declaration']['name'],
+                $operation['method']['name'],
+                str_repeat(' ', max(1, 24 - strlen($operation['declaration']['name'] . '::' . $operation['method']['name']))),
+                $operation['declaration']['file'],
+                $operation['method']['line'],
+                $operation['reason'],
+            );
+        }
+        if ($totalOperations > count($operations)) {
+            $lines[] = count($operations) . ' shown / ' . $totalOperations . ' found; use --all to expand';
+        }
+
+        $related = [];
+        foreach ($operations as $operation) {
+            $references = $operation['method']['references'];
+            foreach ($operation['method']['parameters'] as $parameter) {
+                array_push($references, ...$parameter['types']);
+            }
+            array_push($references, ...$operation['method']['returnTypes']);
+            foreach ($references as $reference) {
+                $target = $this->byFqcn[strtolower($reference)] ?? null;
+                if ($target !== null && $target['fqcn'] !== $operation['declaration']['fqcn']) {
+                    $related[$target['fqcn']] = [
+                        'declaration' => $target,
+                        'reason' => $target['domain'] === $domainKey ? 'domain' : 'related',
+                    ];
+                }
+            }
+        }
+        if ($related !== []) {
+            $lines[] = '';
+            $lines[] = 'RELATED DECLARATIONS';
+            foreach ($this->sortItems($related) as $item) {
+                $declaration = $item['declaration'];
+                $lines[] = sprintf(
+                    '%-24s %-11s %s:%d [%s]',
+                    $this->displayDeclarationName($declaration),
+                    $declaration['architecturalKind'],
+                    $declaration['file'],
+                    $declaration['line'],
+                    $item['reason'],
+                );
+            }
+        }
+
+        $relatedDomains = $this->relatedDomains(array_column($related, 'declaration'), $domainKey);
+        if ($relatedDomains !== []) {
+            $lines[] = '';
+            $lines[] = 'RELATED GROUPS';
+            foreach ($relatedDomains as $domain) {
+                $lines[] = $this->displayName($domain) . '  direct declaration relationship';
+            }
+        }
+
+        $templates = [];
+        foreach ($operations as $operation) {
+            foreach ($operation['method']['templateRefs'] as $reference) {
+                foreach ($this->artifacts as $artifact) {
+                    if ($artifact['kind'] === 'template' && str_ends_with($artifact['path'], $reference)) {
+                        $artifact['evidence'] = 'literal reference';
+                        $templates[$artifact['path']] = $artifact;
+                    }
+                }
+            }
+        }
+        foreach ($this->artifacts as $artifact) {
+            if (
+                $artifact['kind'] === 'template'
+                && !array_key_exists($artifact['path'], $templates)
+                && $this->matches($capability, $artifact['path'])
+            ) {
+                $artifact['evidence'] = 'path match';
+                $templates[$artifact['path']] = $artifact;
+            }
+        }
+        if ($templates !== []) {
+            $lines[] = '';
+            $lines[] = 'TEMPLATES';
+            foreach ($templates as $template) {
+                $lines[] = $template['path'] . '  ' . $template['evidence'];
+            }
+            $lines[] = '';
+        }
+
+        $tests = array_values(array_filter(
+            $this->artifacts,
+            fn(array $artifact): bool => (
+                $artifact['kind'] === 'test'
+                && ($this->matches($capability, $artifact['path']) || $this->matches($domainQuery, $artifact['path']))
+            ),
+        ));
+        $this->appendArtifactSection($lines, 'TESTS', $tests, $options);
+        $documents = array_values(array_filter(
+            $this->artifacts,
+            fn(array $artifact): bool => (
+                $artifact['kind'] === 'documentation'
+                && ($this->matches($capability, $artifact['path']) || $this->matches($domainQuery, $artifact['path']))
+            ),
+        ));
+        $this->appendArtifactSection($lines, 'DOCUMENTATION', $documents, $options);
+
+        $first = $operations[0];
+        $lines[] = '';
+        $lines[] = 'Inspect an operation:';
+        $lines[] = '  kaly-mago explore ' . $first['declaration']['name'] . '::' . $first['method']['name'];
+
+        return ['status' => 0, 'output' => implode("\n", $lines) . "\n"];
+    }
+
+    private function renderSymbol(string $query): array
+    {
+        [$declaration, $candidates] = $this->resolveSymbol($query);
+        if ($declaration === null) {
+            if ($candidates !== []) {
+                $lines = ['Ambiguous symbol `' . $query . '`. Candidates:', ''];
+                foreach ($candidates as $candidate) {
+                    $lines[] = $candidate['fqcn'] . '  ' . $candidate['file'] . ':' . $candidate['line'];
+                }
+                $lines[] = '';
+                $lines[] = 'Use a fully qualified PHP name.';
+
+                return ['status' => 2, 'output' => implode("\n", $lines) . "\n"];
+            }
+
+            return [
+                'status' => 1,
+                'output' => 'No declaration named `' . $query . "` was found. Try `kaly-mago explore` or a concept query.\n",
+            ];
+        }
+
+        $lines = [
+            $declaration['fqcn'],
+            $declaration['file'] . ':' . $declaration['line'] . '–' . $declaration['endLine'],
+            '',
+        ];
+        if ($declaration['kind'] === 'function') {
+            $lines[] = $declaration['signature'];
+            $lines[] = '';
+            $lines[] = 'Exact implementation:';
+            $lines[] = '  kaly-mago explore ' . $declaration['file'] . ':' . $declaration['line'];
+
+            return ['status' => 0, 'output' => implode("\n", $lines) . "\n"];
+        }
+
+        $modifiers = implode(' ', array_filter(
+            $declaration['modifiers'],
+            static fn(string $modifier): bool => !in_array($modifier, ['public', 'private', 'protected'], true),
+        ));
+        $lines[] = trim(($modifiers === '' ? '' : $modifiers . ' ') . $declaration['kind'] . ' ' . $declaration['name']);
+        if ($declaration['doc'] !== '') {
+            $lines[] = $declaration['doc'];
+        }
+        if ($declaration['extends'] !== []) {
+            $lines[] = 'Extends: ' . implode(', ', array_map($this->shortName(...), $declaration['extends']));
+        }
+        if ($declaration['implements'] !== []) {
+            $lines[] = 'Implements: ' . implode(', ', array_map($this->shortName(...), $declaration['implements']));
+        }
+        if ($declaration['kind'] === 'enum' && $declaration['enumCases'] !== []) {
+            $lines[] = '';
+            $lines[] = 'Cases: ' . implode(' | ', $declaration['enumCases']);
+        }
+        $visibleProperties = [];
+        foreach ($declaration['properties'] ?? [] as $property) {
+            $visibleProperties[] = $property['name'] . ': ' . implode('|', array_map($this->shortName(...), $property['types']));
+        }
+        if ($visibleProperties !== []) {
+            $lines[] = '';
+            $lines[] = 'Properties:';
+            foreach (array_slice($visibleProperties, 0, 8) as $property) {
+                $lines[] = '  ' . $property;
+            }
+            if (count($visibleProperties) > 8) {
+                $lines[] = '  8 shown / ' . count($visibleProperties) . ' found';
+            }
+        }
+
+        $public = [];
+        $private = [];
+        foreach ($declaration['methods'] ?? [] as $method) {
+            if ($method['visibility'] === 'public') {
+                $public[] = $method;
+            } else {
+                $private[] = $method;
+            }
+        }
+        if ($public !== []) {
+            $lines[] = '';
+            $lines[] = 'Public API:';
+            foreach ($public as $method) {
+                $lines[] = '  ' . $method['signature'];
+                $lines[] = '    L' . $method['line'] . '–' . $method['endLine'];
+            }
+        }
+        if ($private !== []) {
+            $lines[] = '';
+            $lines[] = 'Non-public methods:';
+            foreach ($private as $method) {
+                $lines[] = sprintf('  %-28s L%d–%d', $method['name'] . '(...)', $method['line'], $method['endLine']);
+            }
+        }
+
+        $dependencies = [];
+        foreach ($declaration['methods'] ?? [] as $method) {
+            if ($method['name'] !== '__construct') {
+                continue;
+            }
+            foreach ($method['parameters'] as $parameter) {
+                array_push($dependencies, ...$parameter['types']);
+            }
+        }
+        foreach ($declaration['properties'] ?? [] as $property) {
+            array_push($dependencies, ...$property['types']);
+        }
+        $dependencies = $this->knownReferences(array_values(array_unique($dependencies)));
+        if ($dependencies !== []) {
+            $lines[] = '';
+            $lines[] = 'Dependencies:';
+            foreach ($dependencies as $dependency) {
+                $lines[] = '  ' . $this->shortName($dependency);
+            }
+        }
+
+        $related = $this->knownReferences($declaration['references']);
+        if ($related !== []) {
+            $lines[] = '';
+            $lines[] = 'Related declarations:';
+            foreach (array_slice($related, 0, 12) as $reference) {
+                $lines[] = '  ' . $this->shortName($reference);
+            }
+            if (count($related) > 12) {
+                $lines[] = '  12 shown / ' . count($related) . ' found';
+            }
+        }
+
+        return ['status' => 0, 'output' => implode("\n", $lines) . "\n"];
+    }
+
+    private function renderMethod(string $classQuery, string $methodName): array
+    {
+        [$declaration, $candidates] = $this->resolveSymbol($classQuery);
+        if ($declaration === null) {
+            if ($candidates !== []) {
+                $lines = ['Ambiguous class `' . $classQuery . '`. Candidates:'];
+                foreach ($candidates as $candidate) {
+                    $lines[] = $candidate['fqcn'] . '  ' . $candidate['file'] . ':' . $candidate['line'];
+                }
+
+                return ['status' => 2, 'output' => implode("\n", $lines) . "\n"];
+            }
+
+            return ['status' => 1, 'output' => 'No class-like declaration named `' . $classQuery . "` was found.\n"];
+        }
+
+        $method = null;
+        foreach ($declaration['methods'] ?? [] as $candidate) {
+            if (strcasecmp($candidate['name'], $methodName) === 0) {
+                $method = $candidate;
+                break;
+            }
+        }
+        if ($method === null) {
+            return ['status' => 1, 'output' => 'Method `' . $methodName . '` was not found on ' . $declaration['fqcn'] . ".\n"];
+        }
+
+        return ['status' => 0, 'output' => $this->renderExactDeclaration($declaration, $method)];
+    }
+
+    private function renderFileLine(string $file, int $line): array
+    {
+        $normalized = trim(str_replace('\\', '/', $file), '/');
+        $rootPath = trim(str_replace('\\', '/', $this->root), '/');
+        if ($normalized !== '' && str_starts_with($normalized, $rootPath . '/')) {
+            $normalized = substr($normalized, strlen($rootPath) + 1);
+        }
+        foreach ($this->declarations as $declaration) {
+            if ($declaration['file'] !== $normalized && !str_ends_with($declaration['file'], $normalized)) {
+                continue;
+            }
+            foreach ($declaration['methods'] ?? [] as $method) {
+                if ($line >= ($method['prefixLine'] ?? $method['line']) && $line <= $method['endLine']) {
+                    return ['status' => 0, 'output' => $this->renderExactDeclaration($declaration, $method)];
+                }
+            }
+            if ($line >= ($declaration['prefixLine'] ?? $declaration['line']) && $line <= $declaration['endLine']) {
+                $source = file_get_contents($this->root . '/' . $declaration['file']);
+                if ($source === false) {
+                    return ['status' => 1, 'output' => 'Unable to read ' . $declaration['file'] . "\n"];
+                }
+                $output =
+                    $declaration['fqcn']
+                    . "\n"
+                    . $declaration['file']
+                    . ':'
+                    . $declaration['line']
+                    . '–'
+                    . $declaration['endLine']
+                    . "\n\n";
+                $prefixStart = $this->lineStartOffset($source, $declaration['prefixStart']);
+                $output .= rtrim(substr($source, $prefixStart, $declaration['end'] - $prefixStart)) . "\n";
+
+                return ['status' => 0, 'output' => $output];
+            }
+        }
+
+        return ['status' => 1, 'output' => 'No enclosing PHP declaration found at ' . $file . ':' . $line . ".\n"];
+    }
+
+    /**
+     * @param array<string, mixed> $declaration
+     * @param array<string, mixed> $method
+     */
+    private function renderExactDeclaration(array $declaration, array $method): string
+    {
+        $source = file_get_contents($this->root . '/' . $declaration['file']);
+        if ($source === false) {
+            return 'Unable to read ' . $declaration['file'] . "\n";
+        }
+        $owner = $declaration['kind'] === 'function' ? '' : $declaration['fqcn'] . '::';
+        $output = $owner . $method['name'] . "\n";
+        $output .= $declaration['file'] . ':' . $method['line'] . '–' . $method['endLine'] . "\n\n";
+        $prefixStart = $this->lineStartOffset($source, $method['prefixStart']);
+        $output .= rtrim(substr($source, $prefixStart, $method['end'] - $prefixStart)) . "\n";
+
+        return $output;
+    }
+
+    /**
+     * @return array{0: array<string, mixed>|null, 1: list<array<string, mixed>>}
+     */
+    private function resolveSymbol(string $query): array
+    {
+        $query = trim($query, '\\');
+        $exact = $this->byFqcn[strtolower($query)] ?? null;
+        if ($exact !== null) {
+            return [$exact, []];
+        }
+        $short = $this->byShortName[strtolower($query)] ?? [];
+        if (count($short) === 1) {
+            return [$short[0], []];
+        }
+        if (count($short) > 1) {
+            usort($short, static fn(array $left, array $right): int => $left['fqcn'] <=> $right['fqcn']);
+
+            return [null, $short];
+        }
+        $suffix = [];
+        foreach ($this->declarations as $declaration) {
+            if (str_ends_with(strtolower($declaration['fqcn']), '\\' . strtolower($query))) {
+                $suffix[] = $declaration;
+            }
+        }
+        if (count($suffix) === 1) {
+            return [$suffix[0], []];
+        }
+
+        return [null, $suffix];
+    }
+
+    private function looksLikeSymbol(string $query): bool
+    {
+        return str_contains($query, '\\') || preg_match('/^[A-Z]/', $query) === 1;
+    }
+
+    private function resolveGroup(string $query): ?string
+    {
+        $wanted = $this->slug($query);
+        $groups = [];
+        foreach ($this->declarations as $declaration) {
+            $groups[$declaration['domain']] = true;
+        }
+        foreach (array_keys($groups) as $group) {
+            if ($group === $wanted) {
+                return $group;
+            }
+        }
+        foreach (array_keys($groups) as $group) {
+            if ($this->matches($wanted, $group)) {
+                return $group;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns direct relationships that are useful for a broad inventory.
+     *
+     * Constructor dependencies are implementation noise unless they point to a
+     * meaningful capability or domain type; operation signatures remain the
+     * primary relationship evidence.
+     *
+     * @param array<string, mixed> $declaration
+     * @return list<string>
+     */
+    private function explorationReferences(array $declaration, string $query, ?string $domainKey): array
+    {
+        $references = array_merge($declaration['extends'] ?? [], $declaration['implements'] ?? []);
+        $declarationIsInScope =
+            $domainKey !== null && $declaration['domain'] === $domainKey
+            || $this->matches($query, $declaration['name'] . ' ' . $declaration['file'] . ' ' . $declaration['doc']);
+        foreach ($declaration['methods'] ?? [] as $method) {
+            if (($method['visibility'] ?? 'public') !== 'public') {
+                continue;
+            }
+            $methodIsRelevant =
+                $declarationIsInScope || $this->matches($query, $method['name'] . ' ' . $method['doc'] . ' ' . $method['signature']);
+            if (!$methodIsRelevant) {
+                continue;
+            }
+            foreach ($method['parameters'] as $parameter) {
+                foreach ($parameter['types'] as $type) {
+                    $target = $this->byFqcn[strtolower($type)] ?? null;
+                    if ($method['name'] !== '__construct' || $target !== null && $target['architecturalKind'] !== 'class') {
+                        $references[] = $type;
+                    }
+                }
+            }
+            if ($method['name'] !== '__construct') {
+                array_push($references, ...$method['returnTypes'], ...$method['references']);
+            }
+        }
+
+        return array_values(array_unique($references));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $declarations
+     * @return list<string>
+     */
+    private function relatedDomains(array $declarations, string $selectedDomain): array
+    {
+        $domains = [];
+        foreach ($declarations as $declaration) {
+            foreach ($declaration['references'] ?? [] as $reference) {
+                $target = $this->byFqcn[strtolower($reference)] ?? null;
+                if ($target !== null && $target['domain'] !== $selectedDomain) {
+                    $domains[$target['domain']] = true;
+                }
+            }
+        }
+        $domains = array_keys($domains);
+        sort($domains, SORT_NATURAL);
+
+        return $domains;
+    }
+
+    /**
+     * @param array<string, array{declaration: array<string, mixed>, reason: string}> $rows
+     * @param array{all?: bool, limit?: int} $options
+     * @param list<string> $lines
+     */
+    private function appendDeclarationSection(
+        array &$lines,
+        string $heading,
+        array $rows,
+        array $options,
+        ?string $priorityQuery = null,
+    ): void {
+        if ($rows === []) {
+            return;
+        }
+        $rows = $this->sortItems($rows);
+        $limit = $options['all'] ?? false ? PHP_INT_MAX : max(1, (int) ($options['limit'] ?? 8));
+        $shown = array_slice($rows, 0, $limit);
+        $lines[] = $heading;
+        foreach ($shown as $item) {
+            $declaration = $item['declaration'];
+            $detail = '';
+            if ($declaration['kind'] === 'enum') {
+                $cases = $declaration['enumCases'];
+                $detail = count($cases) <= 4 ? implode(' | ', $cases) : count($cases) . ' cases';
+            } else {
+                $operations = [];
+                foreach ($declaration['methods'] ?? [] as $method) {
+                    if ($method['visibility'] === 'public' && !str_starts_with($method['name'], '__')) {
+                        $operations[] = $method['name'];
+                    }
+                }
+                if ($priorityQuery !== null) {
+                    $matchingOperations = [];
+                    $otherOperations = [];
+                    foreach ($operations as $operation) {
+                        if ($this->matches($priorityQuery, $operation)) {
+                            $matchingOperations[] = $operation;
+                        } else {
+                            $otherOperations[] = $operation;
+                        }
+                    }
+                    $operations = array_merge($matchingOperations, $otherOperations);
+                }
+                $detail = implode(', ', array_slice($operations, 0, 4));
+                if (count($operations) > 4) {
+                    $detail .= ' +' . (count($operations) - 4) . ' more';
+                }
+            }
+            $lines[] = trim(sprintf(
+                '%-24s %-42s %s:%d [%s]',
+                $this->displayDeclarationName($declaration),
+                $detail,
+                $declaration['file'],
+                $declaration['line'],
+                $item['reason'],
+            ));
+        }
+        if (count($rows) > count($shown)) {
+            $lines[] = count($shown) . ' shown / ' . count($rows) . ' found; use --all or --kind to expand';
+        }
+        $lines[] = '';
+    }
+
+    /**
+     * @param list<array<string, mixed>> $artifacts
+     * @param array{all?: bool, limit?: int} $options
+     * @param list<string> $lines
+     */
+    private function appendArtifactSection(array &$lines, string $heading, array $artifacts, array $options): void
+    {
+        if ($artifacts === []) {
+            return;
+        }
+        usort($artifacts, static fn(array $left, array $right): int => $left['path'] <=> $right['path']);
+        $limit = $options['all'] ?? false ? PHP_INT_MAX : max(1, (int) ($options['limit'] ?? 8));
+        $shown = array_slice($artifacts, 0, $limit);
+        $lines[] = $heading;
+        foreach ($shown as $artifact) {
+            $lines[] = $artifact['path'];
+        }
+        if (count($artifacts) > count($shown)) {
+            $lines[] = count($shown) . ' shown / ' . count($artifacts) . ' found; use --all to expand';
+        }
+        $lines[] = '';
+    }
+
+    /**
+     * @param array<string, array{declaration: array<string, mixed>, reason: string}> $items
+     * @return list<array{declaration: array<string, mixed>, reason: string}>
+     */
+    private function sortItems(array $items): array
+    {
+        $items = array_values($items);
+        usort($items, static fn(array $left, array $right): int => $left['declaration']['name'] <=> $right['declaration']['name']);
+
+        return $items;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $declarations
+     * @return list<array<string, mixed>>
+     */
+    private function matchingTemplates(string $query, array $declarations): array
+    {
+        $literalReferences = [];
+        foreach ($declarations as $declaration) {
+            array_push($literalReferences, ...$declaration['templateRefs']);
+            foreach ($declaration['methods'] ?? [] as $method) {
+                array_push($literalReferences, ...$method['templateRefs']);
+            }
+        }
+        $templates = [];
+        foreach ($this->artifacts as $artifact) {
+            if ($artifact['kind'] !== 'template') {
+                continue;
+            }
+            foreach ($literalReferences as $reference) {
+                if (str_ends_with($artifact['path'], $reference)) {
+                    $templates[$artifact['path']] = $artifact;
+                    continue 2;
+                }
+            }
+            if ($this->matches($query, $artifact['path'])) {
+                $templates[$artifact['path']] = $artifact;
+            }
+        }
+
+        return array_values($templates);
+    }
+
+    /**
+     * @param array<string, mixed> $declaration
+     */
+    private function hasDiscoverAssociation(array $declaration, string $query): bool
+    {
+        foreach ($this->attributeValues($declaration, 'discover') as $association) {
+            if ($this->matches($query, $association)) {
+                return true;
+            }
+        }
+        foreach ($declaration['methods'] ?? [] as $method) {
+            foreach ($method['attributes'] ?? [] as $attribute) {
+                if (!$this->isConfiguredAttribute($attribute['name'], 'discover')) {
+                    continue;
+                }
+                foreach ($attribute['arguments'] as $association) {
+                    if ($this->matches($query, $association)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<string, mixed> $method
+     */
+    private function methodHasDiscoverAssociation(array $method, string $query): bool
+    {
+        foreach ($method['attributes'] ?? [] as $attribute) {
+            if (!$this->isConfiguredAttribute($attribute['name'], 'discover')) {
+                continue;
+            }
+            foreach ($attribute['arguments'] as $association) {
+                if ($this->slug($association) === $this->slug($query)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<string, mixed> $declaration
+     * @return list<string>
+     */
+    private function attributeValues(array $declaration, string $type): array
+    {
+        $values = [];
+        foreach ($declaration['attributes'] ?? [] as $attribute) {
+            if (!$this->isConfiguredAttribute($attribute['name'], $type)) {
+                continue;
+            }
+            array_push($values, ...$attribute['arguments']);
+        }
+
+        return $values;
+    }
+
+    private function isConfiguredAttribute(string $name, string $type): bool
+    {
+        $short = strtolower(basename(str_replace('\\', '/', $name)));
+        $configured = $type === 'domain' ? $this->config['domainAttributes'] : $this->config['discoverAttributes'];
+        foreach ($configured as $attribute) {
+            if ($short === strtolower(basename(str_replace('\\', '/', (string) $attribute)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param list<string> $references
+     * @return list<string>
+     */
+    private function knownReferences(array $references): array
+    {
+        $known = [];
+        foreach ($references as $reference) {
+            if (array_key_exists(strtolower($reference), $this->byFqcn)) {
+                $known[] = $reference;
+            }
+        }
+        sort($known, SORT_NATURAL);
+
+        return array_values(array_unique($known));
+    }
+
+    private function matches(string $query, string $text): bool
+    {
+        $queryWords = $this->words($query);
+        if ($queryWords === []) {
+            return false;
+        }
+        $textWords = $this->words($text);
+        foreach ($queryWords as $word) {
+            if (in_array($word, $textWords, true)) {
+                continue;
+            }
+            $found = false;
+            if (strlen($word) >= 5) {
+                foreach ($textWords as $textWord) {
+                    if (str_starts_with($textWord, $word)) {
+                        $found = true;
+                        break;
+                    }
+                }
+            }
+            if (!$found) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function words(string $value): array
+    {
+        $value = (string) preg_replace('/(?<=[a-z])(?=[A-Z])/', ' ', $value);
+        $value = strtolower((string) preg_replace('/[^A-Za-z0-9]+/', ' ', $value));
+
+        return array_values(array_filter(explode(' ', $value), static fn(string $word): bool => $word !== ''));
+    }
+
+    private function slug(string $value): string
+    {
+        $value = (string) preg_replace('/(?<=[a-z])(?=[A-Z])/', '-', $value);
+        $value = strtolower((string) preg_replace('/[^A-Za-z0-9]+/', '-', $value));
+
+        return trim($value, '-');
+    }
+
+    /**
+     * @param array<string, mixed> $declaration
+     */
+    private function displayDeclarationName(array $declaration): string
+    {
+        if (count($this->byShortName[strtolower($declaration['name'])] ?? []) > 1) {
+            return $declaration['fqcn'];
+        }
+
+        return $declaration['name'];
+    }
+
+    private function displayName(string $group): string
+    {
+        return str_replace(' ', '', ucwords(str_replace(['-', '_'], ' ', $group)));
+    }
+
+    private function inferArtifactDomain(string $path): string
+    {
+        $parts = explode('/', dirname($path));
+        foreach (array_reverse($parts) as $part) {
+            if (!in_array(strtolower($part), ['templates', 'template', 'tests', 'test', 'docs'], true)) {
+                return $this->slug($part);
+            }
+        }
+
+        return 'unassigned';
+    }
+
+    private function isTemplatePath(string $relative): bool
+    {
+        foreach ($this->config['templateDirectories'] as $directory) {
+            $directory = trim((string) $directory, '/');
+            if ($directory !== '' && str_starts_with($relative, $directory . '/')) {
+                return true;
+            }
+        }
+
+        return preg_match('/(?:^|\/)templates?\//', $relative) === 1;
+    }
+
+    private function isTestPath(string $relative): bool
+    {
+        foreach ($this->config['testDirectories'] as $directory) {
+            $directory = trim((string) $directory, '/');
+            if ($directory !== '' && str_starts_with($relative, $directory . '/')) {
+                return true;
+            }
+        }
+
+        return preg_match('/(?:^|\/)tests?\//', $relative) === 1 || str_ends_with($relative, 'Test.php');
+    }
+
+    private function kindMatchesFilter(string $filter, string $heading): bool
+    {
+        $heading = strtolower(str_replace(' ', '-', $heading));
+        $aliases = [
+            'entity' => 'entities',
+            'enum' => 'enums',
+            'value-object' => 'value-objects',
+            'service' => 'services',
+            'interface' => 'interfaces',
+            'entry-point' => 'entry-points',
+            'trait' => 'traits',
+            'class' => 'classes',
+            'function' => 'functions',
+        ];
+
+        return ($aliases[$filter] ?? null) === $heading || $filter === $heading;
+    }
+
+    private function isSourcePath(string $relative): bool
+    {
+        $paths = $this->config['sourcePaths'];
+        if ($paths === []) {
+            return true;
+        }
+        foreach ($paths as $path) {
+            $path = trim((string) $path, '/');
+            if ($path === '' || $path === '.') {
+                return true;
+            }
+            if ($relative === $path || str_starts_with($relative, $path . '/')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function isExcludedPath(string $relative): bool
+    {
+        foreach ($this->config['excludes'] as $excluded) {
+            $excluded = trim((string) $excluded, '/');
+            if ($excluded !== '' && ($relative === $excluded || str_starts_with($relative, $excluded . '/'))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function readTomlStringArray(string $section, string $key): array
+    {
+        if (!preg_match('/^' . preg_quote($key, '/') . '\s*=\s*\[(.*?)\]\s*$/ms', $section, $match)) {
+            return [];
+        }
+        preg_match_all('/"((?:\\\\.|[^"])*)"/', $match[1], $strings);
+
+        return array_map(static fn(string $value): string => stripcslashes($value), $strings[1]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function readConfiguration(): array
+    {
+        $config = [
+            'templateDirectories' => ['templates'],
+            'testDirectories' => ['tests'],
+            'domainAttributes' => ['Domain'],
+            'discoverAttributes' => ['Discover'],
+            'sourcePaths' => [],
+            'excludes' => [],
+        ];
+        $composerFile = $this->root . '/composer.json';
+        if (is_file($composerFile)) {
+            $composer = json_decode((string) file_get_contents($composerFile), true);
+            $prefixes = array_keys(array_merge($composer['autoload']['psr-4'] ?? [], $composer['autoload-dev']['psr-4'] ?? []));
+            usort($prefixes, static fn(string $left, string $right): int => strlen($right) <=> strlen($left));
+            $this->composerNamespacePrefixes = array_map(static fn(string $prefix): string => trim($prefix, '\\'), $prefixes);
+        }
+        $magoFile = $this->root . '/mago.toml';
+        if (is_file($magoFile)) {
+            $mago = (string) file_get_contents($magoFile);
+            if (preg_match('/^\[source\]\s*(.*?)(?=^\[|\z)/ms', $mago, $sourceSection) === 1) {
+                $config['sourcePaths'] = $this->readTomlStringArray($sourceSection[1], 'paths');
+                $config['excludes'] = $this->readTomlStringArray($sourceSection[1], 'excludes');
+            }
+        }
+        $configFile = $this->root . '/kaly-mago-explore.json';
+        if (!is_file($configFile)) {
+            return $config;
+        }
+        $decoded = json_decode((string) file_get_contents($configFile), true);
+        if (!is_array($decoded)) {
+            return $config;
+        }
+        foreach (array_keys($config) as $key) {
+            if (array_key_exists($key, $decoded) && is_array($decoded[$key])) {
+                $config[$key] = array_values(array_filter($decoded[$key], 'is_string'));
+            }
+        }
+
+        return $config;
+    }
+
+    private function lineStartOffset(string $source, int $offset): int
+    {
+        $newline = strrpos(substr($source, 0, $offset), "\n");
+
+        return $newline === false ? 0 : $newline + 1;
+    }
+
+    private function relativePath(string $path): string
+    {
+        return ltrim(substr($path, strlen($this->root)), '/');
+    }
+
+    private function shortName(string $name): string
+    {
+        $position = strrpos($name, '\\');
+
+        return $position === false ? $name : substr($name, $position + 1);
+    }
+
+    private function error(string $message): array
+    {
+        return ['status' => 2, 'output' => 'Error: ' . $message . "\n"];
+    }
+}

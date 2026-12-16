@@ -7,6 +7,7 @@ Kaly Mago extends Mago rather than reimplementing it. It combines:
 - architectural contracts enforced through Mago's analyzer;
 - independent lint rules for deterministic and maintainable PHP;
 - exploratory, opt-in readability diagnostics;
+- an experimental read-only project exploration CLI;
 - optional kaly-di and kaly-tpl integrations;
 - versioned documentation and an agent skill describing what PHP, Mago,
   Guard and the native linter already guarantee.
@@ -179,6 +180,26 @@ can run the same opt-in review with its local `make readability` target; the
 target is not part of `make check` or `make test` and is not automatically
 available in consumer projects.
 
+## Experimental code exploration
+
+The package also ships an experimental `kaly-mago explore` executable. It is a
+read-only lexical navigation prototype for discovering project vocabulary,
+functional scopes, exact method source, enum cases, templates, tests and related
+documentation before reading implementations:
+
+```sh
+vendor/bin/kaly-mago explore booking
+vendor/bin/kaly-mago explore booking:confirm
+vendor/bin/kaly-mago explore BookingService::confirm
+```
+
+The command does not execute project code, boot the application or replace Mago
+analysis. Its grouping rules, optional metadata experiment, output shape,
+measurements and known negative results are documented in
+[docs/explore.md](docs/explore.md) and
+[docs/explore-evaluation.md](docs/explore-evaluation.md). The API is explicitly
+experimental and no stable release commitment is part of the prototype.
+
 ## Integrations
 
 ### kaly-di
@@ -280,7 +301,8 @@ installs and updates dependencies but does not own the development task
 catalog; `make help` lists the available targets.
 
 `make test-suite` runs the binding, rule, assertion, SQL clock, architecture,
-source-category, inventory, native-contract and native-probe corpora. The rule,
+source-category, inventory, exploration, native-contract and native-probe
+corpora. The rule,
 assertion and architecture corpora create throwaway Mago workspaces for every
 case and check exact diagnostics and locations. The inventory corpus also
 checks a deterministic reference-edge report and a partial source change.

@@ -1,0 +1,19 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+$autoloads = [
+    dirname(__DIR__) . '/vendor/autoload.php',
+    dirname(__DIR__, 3) . '/autoload.php',
+];
+
+foreach ($autoloads as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        exit((new Kaly\Mago\Explore\ExploreApplication())->run($argv));
+    }
+}
+
+fwrite(STDERR, "Unable to locate the Composer autoloader. Install dependencies first.\n");
+exit(2);
