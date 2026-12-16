@@ -918,18 +918,29 @@ final class ProjectExplorer
 
     private function scanSymbolSummary(string $query): void
     {
-        $this->scan($this->symbolScanFilter($query));
+        $queryName = $this->shortSymbolName($query);
+        $this->scan($this->symbolFileNameScanFilter($queryName));
         [$declaration] = $this->resolveSymbol($query);
+        if ($declaration === null) {
+            $this->declarations = null;
+            $this->scan($this->symbolScanFilter($query));
+            [$declaration] = $this->resolveSymbol($query);
+        }
         if ($declaration === null) {
             return;
         }
 
-        $names = [$this->shortSymbolName($query)];
+        $names = [$queryName];
         foreach ($declaration['references'] ?? [] as $reference) {
             $names[] = $this->shortSymbolName($reference);
         }
         $this->declarations = null;
         $this->scan($this->symbolListScanFilter($names));
+    }
+
+    private function symbolFileNameScanFilter(string $shortName): \Closure
+    {
+        return static fn(string $path, string $relative): bool => stripos(basename($relative), $shortName) !== false;
     }
 
     private function symbolScanFilter(string $classQuery): \Closure
