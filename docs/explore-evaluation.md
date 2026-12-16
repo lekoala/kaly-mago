@@ -149,6 +149,33 @@ target and direct reference candidates, and related groups are ranked by direct
 links and capped at five. These refinements are fixture-covered but have not yet
 been independently remeasured on the large application.
 
+## Indexing pass optimization
+
+A synthetic large corpus of 3,171 PHP files (12.9 MB of source, produced by
+copying first-party Kaly sources seven times) was used to separate scanning,
+tokenization and extraction costs. File reading and native `token_get_all()`
+were small compared with declaration extraction. The dominant cost was repeated
+token-array traversal: class ranges were matched twice, method bodies were
+scanned once for references and again for templates, the whole class was then
+scanned again for the same facts, and each method body was traversed again while
+collecting class members.
+
+The current prototype removes those repeated traversals and the unused retained
+copy of every declaration source. On the synthetic corpus, median broad
+inventory time over five warm runs fell from 3.83 s to 2.79 s, while peak RSS
+fell from 114,180 KB to about 101,000 KB. Thirteen output comparisons covering
+fixtures, first-party repositories and the synthetic corpus were byte-identical,
+with identical exit codes. Extraction hashes for `kaly`, `kaly-db`, `kaly-tests`
+and the domain fixture were also identical apart from the deliberately removed
+unused declaration-source field. Smaller first-party repository inventories
+improved, for example `kaly` from about 0.33 s to 0.27 s.
+
+`PhpToken::tokenize()` was measured as faster than the current normalization
+step, but normalization is no longer the dominant cost. Migrating the indexer to
+object tokens would be a broad representation change and is not justified by
+the current measurements. Native extraction, FFI and upstream Mago integration
+remain speculative future options rather than demonstrated necessities.
+
 ## Positive findings
 
 ### 1. Exact navigation replaces arbitrary windows

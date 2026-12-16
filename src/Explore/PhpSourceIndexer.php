@@ -87,7 +87,7 @@ final class PhpSourceIndexer
             if ($nameIndex === null || $tokens[$nameIndex]['id'] !== T_STRING) {
                 continue;
             }
-            $declaration = $this->readClassLike($tokens, $source, $index, $namespace, $uses, $relativePath);
+            $declaration = $this->readClassLike($tokens, $source, $index, $namespace, $uses, $relativePath, $openIndex, $endIndex);
             if ($declaration !== null) {
                 $declarations[] = $declaration;
             }
@@ -108,6 +108,7 @@ final class PhpSourceIndexer
 
             $function = $this->readFunctionLike($tokens, $source, $index, $nameIndex, $namespace, $uses, $relativePath, null);
             if ($function !== null) {
+                unset($function['tokenEnd'], $function['parameterStart'], $function['parameterEnd']);
                 $function['kind'] = 'function';
                 $function['fqcn'] = ($namespace === '' ? '' : $namespace . '\\') . $function['name'];
                 $declarations[] = $function;
@@ -224,18 +225,26 @@ final class PhpSourceIndexer
      * @param array<string, string> $uses
      * @return null|array<string, mixed>
      */
-    private function readClassLike(array $tokens, string $source, int $index, string $namespace, array $uses, string $relativePath): ?array
-    {
+    private function readClassLike(
+        array $tokens,
+        string $source,
+        int $index,
+        string $namespace,
+        array $uses,
+        string $relativePath,
+        ?int $openIndex = null,
+        ?int $endIndex = null,
+    ): ?array {
         $nameIndex = $this->nextMeaningful($tokens, $index);
         if ($nameIndex === null) {
             return null;
         }
         $name = $tokens[$nameIndex]['text'];
-        $openIndex = $this->findNextText($tokens, $nameIndex, '{');
+        $openIndex ??= $this->findNextText($tokens, $nameIndex, '{');
         if ($openIndex === null) {
             return null;
         }
-        $endIndex = $this->findMatching($tokens, $openIndex, '{', '}');
+        $endIndex ??= $this->findMatching($tokens, $openIndex, '{', '}');
         if ($endIndex === null) {
             return null;
         }
@@ -256,7 +265,10 @@ final class PhpSourceIndexer
         [$extends, $implements] = $this->readInheritance($tokens, $nameIndex, $openIndex, $namespace, $uses);
         $members = $this->readMembers($tokens, $source, $openIndex, $endIndex, $namespace, $uses, $relativePath, $fqcn);
         $attributes = $this->readAttributes($prefix);
-        $declarationSource = substr($source, $start, $end - $start);
+        $templateReferences = $members['templateRefs'];
+        foreach ($members['methods'] as $method) {
+            array_push($templateReferences, ...$method['templateRefs']);
+        }
 
         return [
             'kind' => $kind,
@@ -278,9 +290,8 @@ final class PhpSourceIndexer
             'methods' => $members['methods'],
             'enumCases' => $members['enumCases'],
             'properties' => $members['properties'],
-            'references' => $this->readReferences($tokens, $index, $endIndex, $namespace, $uses, $extends, $implements, $members),
-            'templateRefs' => $this->readTemplateReferences($tokens, $index, $endIndex),
-            'source' => $declarationSource,
+            'references' => $this->readReferences($extends, $implements, $members),
+            'templateRefs' => array_values(array_unique($templateReferences)),
         ];
     }
 
@@ -318,7 +329,7 @@ final class PhpSourceIndexer
     /**
      * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
      * @param array<string, string> $uses
-     * @return array{methods: list<array<string, mixed>>, enumCases: list<string>, properties: list<array<string, mixed>>}
+     * @return array{methods: list<array<string, mixed>>, enumCases: list<string>, properties: list<array<string, mixed>>, references: list<string>, templateRefs: list<string>}
      */
     private function readMembers(
         array $tokens,
@@ -333,6 +344,8 @@ final class PhpSourceIndexer
         $methods = [];
         $enumCases = [];
         $properties = [];
+        $references = [];
+        $templateReferences = [];
         $depth = 1;
         $interpolationDepth = 0;
         for ($cursor = $openIndex + 1; $cursor < $endIndex; ++$cursor) {
@@ -361,12 +374,41 @@ final class PhpSourceIndexer
                 continue;
             }
 
+            if ($tokens[$cursor]['id'] === T_CONSTANT_ENCAPSED_STRING) {
+                $templateReference = $this->templateReferenceAt($tokens[$cursor]['text']);
+                if ($templateReference !== null) {
+                    $templateReferences[] = $templateReference;
+                }
+            }
+            if ($this->isNameToken($tokens[$cursor]['id']) && preg_match('/^[A-Z\\\\]/', $tokens[$cursor]['text']) === 1) {
+                $reference = $this->typeReferenceAt($tokens, $cursor, $namespace, $uses);
+                if ($reference !== null) {
+                    $references[] = $reference;
+                }
+            }
+
             if ($tokens[$cursor]['id'] === T_FUNCTION) {
                 $nameIndex = $this->functionNameIndex($tokens, $cursor);
                 if ($nameIndex !== null) {
                     $method = $this->readFunctionLike($tokens, $source, $cursor, $nameIndex, $namespace, $uses, $relativePath, $owner);
                     if ($method !== null) {
+                        $methodEndIndex = $method['tokenEnd'];
+                        for (
+                            $propertyCursor = $method['parameterStart'] + 1;
+                            $propertyCursor < $method['parameterEnd'];
+                            ++$propertyCursor
+                        ) {
+                            if ($tokens[$propertyCursor]['id'] !== T_VARIABLE) {
+                                continue;
+                            }
+                            $property = $this->readProperty($tokens, $source, $propertyCursor, $namespace, $uses);
+                            if ($property !== null) {
+                                $properties[] = $property;
+                            }
+                        }
+                        unset($method['tokenEnd'], $method['parameterStart'], $method['parameterEnd']);
                         $methods[] = $method;
+                        $cursor = $methodEndIndex;
                     }
                 }
                 continue;
@@ -392,6 +434,8 @@ final class PhpSourceIndexer
             'methods' => $methods,
             'enumCases' => array_values(array_unique($enumCases)),
             'properties' => $properties,
+            'references' => array_values(array_unique($references)),
+            'templateRefs' => array_values(array_unique($templateReferences)),
         ];
     }
 
@@ -464,6 +508,7 @@ final class PhpSourceIndexer
 
         $start = $tokens[$functionIndex]['offset'];
         $end = $tokens[$endIndex]['offset'] + strlen($tokens[$endIndex]['text']);
+        $bodyEvidence = $this->readBodyEvidence($tokens, $functionIndex, $endIndex, $namespace, $uses);
 
         return [
             'kind' => 'method',
@@ -485,8 +530,11 @@ final class PhpSourceIndexer
             'returnTypes' => $returnTypes,
             'doc' => $this->readDocSummary($prefix),
             'attributes' => $this->readAttributes($prefix),
-            'templateRefs' => $this->readTemplateReferences($tokens, $functionIndex, $endIndex),
-            'references' => $this->readBodyReferences($tokens, $functionIndex, $endIndex, $namespace, $uses),
+            'templateRefs' => $bodyEvidence['templateRefs'],
+            'references' => $bodyEvidence['references'],
+            'tokenEnd' => $endIndex,
+            'parameterStart' => $openParenthesis,
+            'parameterEnd' => $closeParenthesis,
         ];
     }
 
@@ -629,23 +677,13 @@ final class PhpSourceIndexer
     }
 
     /**
-     * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
-     * @param array{methods: list<array<string, mixed>>, enumCases: list<string>, properties: list<array<string, mixed>>} $members
+     * @param array{methods: list<array<string, mixed>>, properties: list<array<string, mixed>>, references: list<string>} $members
      * @param list<string> $extends
      * @param list<string> $implements
-     * @param array<string, string> $uses
      * @return list<string>
      */
-    private function readReferences(
-        array $tokens,
-        int $startIndex,
-        int $endIndex,
-        string $namespace,
-        array $uses,
-        array $extends,
-        array $implements,
-        array $members,
-    ): array {
+    private function readReferences(array $extends, array $implements, array $members): array
+    {
         $references = array_merge($extends, $implements);
         foreach ($members['properties'] as $property) {
             array_push($references, ...$property['types']);
@@ -656,7 +694,7 @@ final class PhpSourceIndexer
             }
             array_push($references, ...$method['returnTypes'], ...$method['references']);
         }
-        array_push($references, ...$this->readBodyReferences($tokens, $startIndex, $endIndex, $namespace, $uses));
+        array_push($references, ...$members['references']);
 
         return array_values(array_unique($references));
     }
@@ -664,48 +702,60 @@ final class PhpSourceIndexer
     /**
      * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
      * @param array<string, string> $uses
-     * @return list<string>
+     * @return array{references: list<string>, templateRefs: list<string>}
      */
-    private function readBodyReferences(array $tokens, int $startIndex, int $endIndex, string $namespace, array $uses): array
+    private function readBodyEvidence(array $tokens, int $startIndex, int $endIndex, string $namespace, array $uses): array
     {
         $references = [];
+        $templates = [];
         for ($cursor = $startIndex; $cursor <= $endIndex; ++$cursor) {
             $token = $tokens[$cursor];
+            if ($token['id'] === T_CONSTANT_ENCAPSED_STRING) {
+                $templateReference = $this->templateReferenceAt($token['text']);
+                if ($templateReference !== null) {
+                    $templates[] = $templateReference;
+                }
+            }
             if (!$this->isNameToken($token['id']) || !preg_match('/^[A-Z\\\\]/', $token['text'])) {
                 continue;
             }
-            $previous = $this->previousMeaningfulText($tokens, $cursor);
-            if ($previous === 'new' || $previous === 'instanceof' || $previous === 'extends' || $previous === 'implements') {
-                $references[] = $this->resolveName($token['text'], $namespace, $uses);
-                continue;
-            }
-            $next = $this->nextMeaningfulText($tokens, $cursor);
-            if ($next === '::') {
-                $references[] = $this->resolveName($token['text'], $namespace, $uses);
+            $reference = $this->typeReferenceAt($tokens, $cursor, $namespace, $uses);
+            if ($reference !== null) {
+                $references[] = $reference;
             }
         }
 
-        return array_values(array_unique($references));
+        return [
+            'references' => array_values(array_unique($references)),
+            'templateRefs' => array_values(array_unique($templates)),
+        ];
     }
 
     /**
      * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
-     * @return list<string>
+     * @param array<string, string> $uses
      */
-    private function readTemplateReferences(array $tokens, int $startIndex, int $endIndex): array
+    private function typeReferenceAt(array $tokens, int $cursor, string $namespace, array $uses): ?string
     {
-        $templates = [];
-        for ($cursor = $startIndex; $cursor <= $endIndex; ++$cursor) {
-            if ($tokens[$cursor]['id'] !== T_CONSTANT_ENCAPSED_STRING) {
-                continue;
-            }
-            $literal = trim($tokens[$cursor]['text'], '\'"');
-            if (preg_match('/^[A-Za-z0-9_.@\-]+\/[A-Za-z0-9_.\/@-]+\.(?:html\.twig|twig|phtml|php)$/', $literal) === 1) {
-                $templates[] = ltrim($literal, '@');
-            }
+        $previous = $this->previousMeaningfulText($tokens, $cursor);
+        if ($previous === 'new' || $previous === 'instanceof' || $previous === 'extends' || $previous === 'implements') {
+            return $this->resolveName($tokens[$cursor]['text'], $namespace, $uses);
+        }
+        if ($this->nextMeaningfulText($tokens, $cursor) === '::') {
+            return $this->resolveName($tokens[$cursor]['text'], $namespace, $uses);
         }
 
-        return array_values(array_unique($templates));
+        return null;
+    }
+
+    private function templateReferenceAt(string $tokenText): ?string
+    {
+        $literal = trim($tokenText, '\'"');
+        if (preg_match('/^[A-Za-z0-9_.@\-]+\/[A-Za-z0-9_.\/@-]+\.(?:html\.twig|twig|phtml|php)$/', $literal) !== 1) {
+            return null;
+        }
+
+        return ltrim($literal, '@');
     }
 
     /**
@@ -1033,6 +1083,6 @@ final class PhpSourceIndexer
 
     private function lineAt(string $source, int $offset): int
     {
-        return substr_count(substr($source, 0, $offset), "\n") + 1;
+        return substr_count($source, "\n", 0, $offset) + 1;
     }
 }
