@@ -229,6 +229,13 @@ checkExplore(
     $fileLine['output'] . $docLine['output'],
 );
 
+$artifactOnly = explore(['orphan'], $fixture);
+checkExplore(
+    'artifact-only concept matches are returned',
+    $artifactOnly['status'] === 0 && str_contains($artifactOnly['output'], 'templates/orphan/panel.twig'),
+    $artifactOnly['output'],
+);
+
 $empty = explore(['does-not-exist'], $fixture);
 checkExplore(
     'empty results are explicit and use the documented exit code',

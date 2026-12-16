@@ -346,6 +346,34 @@ final class ProjectExplorer
     private function renderDomain(string $query, array $options): array
     {
         $key = $this->resolveGroup($query);
+        $kindFilter = strtolower((string) ($options['kind'] ?? ''));
+        $validKinds = [
+            'entity' => true,
+            'entities' => true,
+            'enum' => true,
+            'enums' => true,
+            'value-object' => true,
+            'value-objects' => true,
+            'service' => true,
+            'services' => true,
+            'interface' => true,
+            'interfaces' => true,
+            'entry-point' => true,
+            'entry-points' => true,
+            'trait' => true,
+            'traits' => true,
+            'class' => true,
+            'classes' => true,
+            'function' => true,
+            'functions' => true,
+        ];
+        if ($kindFilter !== '' && !array_key_exists($kindFilter, $validKinds)) {
+            return $this->error(
+                'Unknown kind filter `'
+                . $kindFilter
+                . '`. Use entity, enum, value-object, service, interface, entry-point, trait, class or function.',
+            );
+        }
         $selected = [];
         foreach ($this->declarations as $declaration) {
             $reason = null;
@@ -361,7 +389,18 @@ final class ProjectExplorer
             }
         }
 
-        if ($selected === []) {
+        $selectedDeclarations = array_column($selected, 'declaration');
+        $templates = $this->matchingTemplates($query, $selectedDeclarations);
+        $tests = array_values(array_filter(
+            $this->artifacts,
+            fn(array $artifact): bool => $artifact['kind'] === 'test' && $this->matches($query, $artifact['path']),
+        ));
+        $documents = array_values(array_filter(
+            $this->artifacts,
+            fn(array $artifact): bool => $artifact['kind'] === 'documentation' && $this->matches($query, $artifact['path']),
+        ));
+        $artifactResults = $kindFilter === '' && ($templates !== [] || $tests !== [] || $documents !== []);
+        if ($selected === [] && !$artifactResults) {
             return [
                 'status' => 1,
                 'output' =>
@@ -398,9 +437,11 @@ final class ProjectExplorer
             }
         }
 
+        $selectedDeclarations = array_column($selected, 'declaration');
+        $templates = $this->matchingTemplates($query, $selectedDeclarations);
         $title = strtoupper($this->displayName($key ?? $this->slug($query)));
         $lines = [$title, ''];
-        $relatedDomains = $this->relatedDomains(array_column($selected, 'declaration'), $key ?? $this->slug($query));
+        $relatedDomains = $this->relatedDomains($selectedDeclarations, $key ?? $this->slug($query));
         if ($relatedDomains !== []) {
             $lines[] = 'Related groups: ' . implode(', ', array_map($this->displayName(...), $relatedDomains));
             $lines[] = '';
@@ -418,34 +459,6 @@ final class ProjectExplorer
             && in_array($d['architecturalKind'], ['class', 'exception'], true),
             'FUNCTIONS' => static fn(array $d): bool => $d['kind'] === 'function',
         ];
-        $kindFilter = strtolower((string) ($options['kind'] ?? ''));
-        $validKinds = [
-            'entity' => true,
-            'entities' => true,
-            'enum' => true,
-            'enums' => true,
-            'value-object' => true,
-            'value-objects' => true,
-            'service' => true,
-            'services' => true,
-            'interface' => true,
-            'interfaces' => true,
-            'entry-point' => true,
-            'entry-points' => true,
-            'trait' => true,
-            'traits' => true,
-            'class' => true,
-            'classes' => true,
-            'function' => true,
-            'functions' => true,
-        ];
-        if ($kindFilter !== '' && !array_key_exists($kindFilter, $validKinds)) {
-            return $this->error(
-                'Unknown kind filter `'
-                . $kindFilter
-                . '`. Use entity, enum, value-object, service, interface, entry-point, trait, class or function.',
-            );
-        }
         foreach ($sections as $heading => $predicate) {
             if ($kindFilter !== '' && !$this->kindMatchesFilter($kindFilter, $heading)) {
                 continue;
@@ -460,17 +473,8 @@ final class ProjectExplorer
         }
 
         if ($kindFilter === '') {
-            $templates = $this->matchingTemplates($query, array_column($selected, 'declaration'));
             $this->appendArtifactSection($lines, 'TEMPLATES', $templates, $options);
-            $tests = array_values(array_filter(
-                $this->artifacts,
-                fn(array $artifact): bool => $artifact['kind'] === 'test' && $this->matches($query, $artifact['path']),
-            ));
             $this->appendArtifactSection($lines, 'TESTS', $tests, $options);
-            $documents = array_values(array_filter(
-                $this->artifacts,
-                fn(array $artifact): bool => $artifact['kind'] === 'documentation' && $this->matches($query, $artifact['path']),
-            ));
             $this->appendArtifactSection($lines, 'DOCUMENTATION', $documents, $options);
         }
 
