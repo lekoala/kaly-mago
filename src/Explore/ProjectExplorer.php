@@ -1790,13 +1790,13 @@ final class ProjectExplorer
             return ['rank' => 1, 'evidence' => 'domain + capability in path'];
         }
         if ($pathCapability) {
-            return ['rank' => 1, 'evidence' => 'capability path'];
+            return ['rank' => 2, 'evidence' => 'capability path'];
         }
         if ($pathDomain && $textCapability || $textDomain && $pathCapability || $textDomain && $textCapability) {
-            return ['rank' => 2, 'evidence' => 'domain + capability in text'];
+            return ['rank' => 3, 'evidence' => 'domain + capability in text'];
         }
         if ($isDocumentation && $context['all'] && $textCapability) {
-            return ['rank' => 3, 'evidence' => 'capability keyword'];
+            return ['rank' => 4, 'evidence' => 'capability keyword'];
         }
 
         return null;

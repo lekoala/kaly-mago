@@ -173,6 +173,7 @@ checkExplore(
         'it_records_booking_confirmation:14',
     ])
     && appearsBefore($scoped['output'], 'tests/Integration/AppointmentFlowTest.php', 'tests/Booking/BookingConfirmationTest.php')
+    && appearsBefore($scoped['output'], 'tests/Booking/BookingConfirmationTest.php', 'tests/Confirm/ConfirmWorkflowTest.php')
     && !str_contains($scoped['output'], 'tests/Booking/GenericMethodNameTest.php')
     && !str_contains($scoped['output'], 'docs/misc/operations.md')
     && !str_contains($scoped['output'], 'src/Unrelated/')

@@ -178,9 +178,10 @@ runtime path.
 Scoped tests and documentation are ranked before truncation. Exact mentions of
 operation-owning class names are the strongest artifact evidence and can
 surface a relevant test outside the expected module. Domain-plus-capability
-path or text evidence is weaker. Domain-only matches are not enough for scoped
-artifacts, generic method-name occurrences are not treated as strong evidence,
-and isolated documentation keywords are reserved for `--all`. Artifact rows
+path or text evidence is weaker, and domain-plus-capability path evidence ranks
+before capability-only path evidence. Domain-only matches are not enough for
+scoped artifacts, generic method-name occurrences are not treated as strong
+evidence, and isolated documentation keywords are reserved for `--all`. Artifact rows
 display the reason in brackets. These are lexical associations, not verified
 behavioral coverage.
 
