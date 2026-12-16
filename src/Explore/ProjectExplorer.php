@@ -940,7 +940,7 @@ final class ProjectExplorer
 
     private function symbolFileNameScanFilter(string $shortName): \Closure
     {
-        return static fn(string $path, string $relative): bool => stripos(basename($relative), $shortName) !== false;
+        return static fn(string $path, string $relative): bool => $shortName !== '' && stripos(basename($relative), $shortName) !== false;
     }
 
     private function symbolScanFilter(string $classQuery): \Closure
