@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.0] - 2026-12-16
 
 ### Added
 
@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   omission counts and no tracker or archive resolution.
 - Experimental `kaly-mago why` offline lookup for explicit historical Markdown
   records in project-owned local directories or Git archive refs, with lazy
-  fetching disabled and missing records distinguished from archive failures.
+  fetching disabled, root-relative Git archive paths, absolute Windows local
+  paths and missing records distinguished from archive or directory failures.
 
 ### Changed
 
