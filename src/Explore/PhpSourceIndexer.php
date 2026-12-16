@@ -370,10 +370,6 @@ final class PhpSourceIndexer
                 --$depth;
                 continue;
             }
-            if ($depth !== 1) {
-                continue;
-            }
-
             if ($tokens[$cursor]['id'] === T_CONSTANT_ENCAPSED_STRING) {
                 $templateReference = $this->templateReferenceAt($tokens[$cursor]['text']);
                 if ($templateReference !== null) {
@@ -385,6 +381,9 @@ final class PhpSourceIndexer
                 if ($reference !== null) {
                     $references[] = $reference;
                 }
+            }
+            if ($depth !== 1) {
+                continue;
             }
 
             if ($tokens[$cursor]['id'] === T_FUNCTION) {
