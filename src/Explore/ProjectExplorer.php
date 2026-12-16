@@ -74,6 +74,9 @@ final class ProjectExplorer
     private array $discoveredShortNames = [];
 
     /** @var array<string, true> */
+    private array $filesWithDomainAttributes = [];
+
+    /** @var array<string, true> */
     private array $localityFiles = [];
 
     public function __construct(string $root)
@@ -1014,6 +1017,7 @@ final class ProjectExplorer
         if ($capability === null) {
             $this->indexFilesContainingAny($seedNames);
         }
+        $this->indexAttributedReferenceFiles();
 
         $this->sortScannedArtifacts();
     }
@@ -1167,6 +1171,23 @@ final class ProjectExplorer
         return $this->indexCandidateFiles(array_keys($files));
     }
 
+    private function indexAttributedReferenceFiles(): void
+    {
+        $references = [];
+        foreach ($this->declarations as $declaration) {
+            array_push($references, ...$declaration['references'] ?? []);
+        }
+
+        $files = [];
+        foreach (array_unique($references) as $reference) {
+            $file = $this->discoveredSymbolFiles[strtolower(ltrim($reference, '?'))] ?? null;
+            if ($file !== null && array_key_exists($file, $this->filesWithDomainAttributes)) {
+                $files[$file] = true;
+            }
+        }
+        $this->indexCandidateFiles(array_keys($files));
+    }
+
     /**
      * @param list<string> $names
      * @return list<array<string, mixed>>
@@ -1259,6 +1280,13 @@ final class ProjectExplorer
         $namespace = '';
         if (preg_match('/^\s*namespace\s+([^;{]+)/m', $source, $namespaceMatch) === 1) {
             $namespace = trim($namespaceMatch[1], " \\");
+        }
+        foreach ($this->config['domainAttributes'] as $attribute) {
+            $shortAttribute = basename(str_replace('\\', '/', (string) $attribute));
+            if (preg_match('/#\[[^\]]*' . preg_quote($shortAttribute, '/') . '\s*\(/i', $source) === 1) {
+                $this->filesWithDomainAttributes[$relative] = true;
+                break;
+            }
         }
         preg_match_all(
             '/^\s*(?:final\s+|abstract\s+|readonly\s+)*(?:class|interface|trait|enum)\s+([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/mi',
