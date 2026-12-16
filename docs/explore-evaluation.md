@@ -34,7 +34,7 @@ volume and mechanical command time, not the full cost of orientation.
 
 These baseline measurements were recorded before the large-application trial
 fixes described below. Output shape and broad-scan cost remain relevant; exact
-lookup timing may now be lower because candidate files are prefiltered.
+lookup timing is independently remeasured in that trial below.
 
 | Workflow | Mode | Commands | Output bytes | Median wall time |
 |---|---|---:|---:|---:|
