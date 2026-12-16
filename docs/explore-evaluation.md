@@ -312,14 +312,14 @@ The structured-context change was compared with tag `0.8.0` on the same VM using
 | Scoped query | Version / mode | wall ms | peak MB | bytes | tokenized files | artifact reads | artifact read ms |
 |---|---|---:|---:|---:|---:|---:|---:|
 | kaly-db `database:transaction` | 0.8.0 default | 25.0 | 4 | 1268 | 20 | n/a | n/a |
-| kaly-db `database:transaction` | current default | 27.1 | 4 | 1543 | 20 | 49 | 0.7 |
-| kaly-db `database:transaction` | current `--source` | 38.0 | 6 | 7443 | 28 | 49 | 0.7 |
+| kaly-db `database:transaction` | current default | 27.3 | 4 | 1543 | 20 | 49 | 0.6 |
+| kaly-db `database:transaction` | current `--source` | 37.8 | 6 | 7443 | 28 | 49 | 0.7 |
 | kaly `http:middleware` | 0.8.0 default | 96.1 | 8 | 1667 | 89 | n/a | n/a |
-| kaly `http:middleware` | current default | 108.4 | 8 | 1972 | 89 | 343 | 4.4 |
-| kaly `http:middleware` | current `--source` | 134.5 | 8 | 7088 | 97 | 343 | 4.5 |
+| kaly `http:middleware` | current default | 112.1 | 8 | 1972 | 89 | 343 | 4.3 |
+| kaly `http:middleware` | current `--source` | 136.5 | 8 | 7088 | 97 | 343 | 4.3 |
 | kaly-tests `runtime:worker` | 0.8.0 default | 52.9 | 10 | 790 | 17 | n/a | n/a |
-| kaly-tests `runtime:worker` | current default | 63.4 | 10 | 1223 | 17 | 40 | 0.6 |
-| kaly-tests `runtime:worker` | current `--source` | 70.3 | 10 | 2234 | 18 | 40 | 0.7 |
+| kaly-tests `runtime:worker` | current default | 63.3 | 10 | 1223 | 17 | 40 | 0.6 |
+| kaly-tests `runtime:worker` | current `--source` | 70.3 | 10 | 2234 | 18 | 40 | 0.6 |
 
 The default remains compact and avoids additional PHP syntax extraction in these cases; its extra cost is primarily artifact evidence scanning. `--source` intentionally increases output volume and pays for selected test tokenization plus source rendering. In exchange, it can replace repeated one-method lookups with one structured response. Artifact read time is small because reads are bounded, but the number of reads remains proportional to discovered test/documentation artifacts; no persistent artifact index was introduced.
 
