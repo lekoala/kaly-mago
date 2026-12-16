@@ -272,6 +272,7 @@ The automated fixture corpus covers:
 - top-level named functions without confusing `use function` imports for declarations;
 - file-line lookup;
 - relevance ranking before deterministic truncation;
+- public invokable controllers and message handlers, including class-name ranking;
 - related groups ranked by direct links and explicitly capped;
 - reverse references bounded to direct matches without recursive related-row expansion;
 - terminal-safe escaping in exact source, paths and diagnostics;

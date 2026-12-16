@@ -98,8 +98,12 @@ Scoped exploration such as `booking:confirm` combines lexical evidence. Method
 names and documentation are primary evidence. A class name can make its public
 methods candidate entry points, but does not make every private implementation
 helper relevant; private operations need stronger name or documentation evidence.
-It is not an execution trace and does not imply that every displayed operation is
-part of the actual runtime path.
+Public `__invoke` is treated as an operation because it is often the business
+entry point of an invokable controller, message handler or single-action class;
+other magic methods remain hidden from inventories and are hidden from scoped
+queries unless explicitly associated with the capability. It is not an execution
+trace and does not imply that every displayed operation is part of the actual
+runtime path.
 
 ## Domain inference and ownership
 
