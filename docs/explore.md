@@ -241,9 +241,10 @@ Current limitations to evaluate before stabilization:
 
 The prototype is stateless and scans the project on each invocation. Exact
 `Class::method` and `file.php:line` lookups prefilter candidate source files
-before tokenization. Symbol summaries use the same prefilter, then rescan only
-the target and its direct reference candidates so dependency and relationship
-rows remain available; broad inventories still scan every configured source file.
+before tokenization. Symbol summaries first try a conventional filename match,
+then tokenize only files whose text mentions the target or its direct reference
+names so dependency and relationship rows remain available; broad inventories
+still scan every configured source file.
 Measured results and real-repository comparisons are recorded in
 [explore-evaluation.md](explore-evaluation.md). Those measurements are evidence
 for the experiment, not performance guarantees.
