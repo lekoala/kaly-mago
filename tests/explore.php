@@ -239,7 +239,15 @@ checkExplore(
     $anonymousMethod['output'],
 );
 
-$compactMethod = explore(['CompactProbe::compact'], $fixture);
+$compactWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-compact';
+if (!is_dir($compactWorkspace . '/src')) {
+    mkdir($compactWorkspace . '/src', 0700, true);
+}
+file_put_contents(
+    $compactWorkspace . '/src/CompactProbe.php',
+    "<?php\nnamespace CompactFixture;\nfinal class CompactProbe\n{\n    public function before(): string { return 'before'; } public function compact(): string { return 'compact'; }\n}\n",
+);
+$compactMethod = explore(['CompactProbe::compact'], $compactWorkspace);
 checkExplore(
     'exact retrieval excludes neighboring declarations on the same line',
     $compactMethod['status'] === 0
