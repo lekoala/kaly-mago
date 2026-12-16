@@ -835,15 +835,25 @@ final class ProjectExplorer
 
     private function renderFileLine(string $file, int $line): array
     {
-        $normalized = trim(str_replace('\\', '/', $file), '/');
+        $isAbsolute = str_starts_with($file, '/') || preg_match('/^[A-Za-z]:[\\\\\/]/', $file) === 1;
+        $realFile = $isAbsolute ? realpath($file) : false;
+        $normalized = trim(str_replace('\\', '/', $realFile === false ? $file : $realFile), '/');
         $rootPath = trim(str_replace('\\', '/', $this->root), '/');
         if ($normalized !== '' && str_starts_with($normalized, $rootPath . '/')) {
             $normalized = substr($normalized, strlen($rootPath) + 1);
         }
+
+        $exactMatches = [];
+        $suffixMatches = [];
         foreach ($this->declarations as $declaration) {
-            if ($declaration['file'] !== $normalized && !str_ends_with($declaration['file'], $normalized)) {
-                continue;
+            if ($declaration['file'] === $normalized) {
+                $exactMatches[] = $declaration;
+            } elseif ($normalized !== '' && str_ends_with($declaration['file'], '/' . $normalized)) {
+                $suffixMatches[] = $declaration;
             }
+        }
+        $candidates = $exactMatches !== [] ? $exactMatches : $suffixMatches;
+        foreach ($candidates as $declaration) {
             foreach ($declaration['methods'] ?? [] as $method) {
                 if ($line >= ($method['prefixLine'] ?? $method['line']) && $line <= $method['endLine']) {
                     return ['status' => 0, 'output' => $this->renderExactDeclaration($declaration, $method)];
