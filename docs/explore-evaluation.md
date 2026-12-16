@@ -327,6 +327,24 @@ Regression fixtures cover accurate operation-derived locations, cross-module tes
 
 Remaining limits are deliberate: combined domain/capability documentation evidence can still be broad in repositories where both words are common, source excerpt order inherits operation ranking, test methods are lexical navigation hints rather than verified behavioral coverage, and PHPUnit runner semantics are not reconstructed.
 
+## Historical reference extraction follow-up
+
+Historical reference extraction is inactive unless prefixes are configured or explicitly selected. When inactive, output and extraction behavior are unchanged; the explorer corpus checks that existing concept and scoped output contains no reference rows, and a smoke comparison against the parent revision produced byte-identical output for `booking`, `booking:confirm`, `booking:confirm --source`, `BookingService` and `BookingService::confirm` on the domain fixture.
+
+When enabled, references are collected from comment tokens during the existing declaration/body evidence traversal. The first-party measurement below compares mean internal extraction time across seven interleaved exhaustive project scans on the same VM. These values isolate extraction, not total CLI wall time; small differences remain measurement evidence rather than benchmark guarantees.
+
+| Project | extraction without links ms | extraction with `MY,ADR` ms | measured delta |
+|---|---:|---:|---:|
+| kaly-db | 34.31 | 35.30 | +0.98 ms (+2.9%) |
+| kaly | 146.17 | 147.22 | +1.05 ms (+0.7%) |
+| kaly-tests | 110.02 | 110.80 | +0.78 ms (+0.7%) |
+
+A synthetic 500-method fixture with 1,500 reference-bearing comments measured a mean indexing cost of 16.15 ms without prefixes and 17.58 ms with `MY,ADR` across 80 interleaved indexings (+1.43 ms, +8.9%). This is a worst-case orientation measurement. The cost remains proportional to comment tokens in files already selected for tokenization; no additional file traversal, persistent index, tracker access or test tokenization is introduced.
+
+Regression fixtures cover declaration-level and method-level scoping, leading inline method comments, class-body inline comments, PHPDoc, duplicates, unrelated prefixes, string literals, ambiguous `pr`/`pull request` references, sibling-method isolation, trailing-comment exclusion, explicit `--links` selection, output limits and omission counts, selected test references, class inspection and unchanged output without configured prefixes.
+
+References are deliberately not resolved and do not affect ranking. They identify historical context worth retrieving; continued applicability must still be verified against current source and tests.
+
 ## Positive findings
 
 ### 1. Exact navigation replaces arbitrary windows

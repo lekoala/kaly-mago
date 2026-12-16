@@ -23,6 +23,22 @@ namespace Kaly\Mago\Explore;
  */
 final class PhpSourceIndexer
 {
+    private readonly ?string $referencePattern;
+
+    /** @param list<string> $referencePrefixes */
+    public function __construct(array $referencePrefixes = [])
+    {
+        $referencePrefixes = array_values(array_unique(array_filter(
+            $referencePrefixes,
+            static fn(string $prefix): bool => preg_match('/^[A-Z][A-Z0-9]*$/D', $prefix) === 1,
+        )));
+        $this->referencePattern = $referencePrefixes === []
+            ? null
+            : '/(?<![A-Za-z0-9_])('
+            . implode('|', array_map(static fn(string $prefix): string => preg_quote($prefix, '/'), $referencePrefixes))
+            . ')-[0-9]+(?![A-Za-z0-9_])/';
+    }
+
     private const BUILTIN_TYPES = [
         'array' => true,
         'bool' => true,
@@ -150,6 +166,91 @@ final class PhpSourceIndexer
 
     /**
      * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
+     * @return list<string>
+     */
+    private function commentLinks(array $tokens, int $startIndex, int $endIndex): array
+    {
+        if ($this->referencePattern === null) {
+            return [];
+        }
+        $links = [];
+        for ($cursor = max(0, $startIndex), $count = min(count($tokens) - 1, $endIndex); $cursor <= $count; ++$cursor) {
+            if (!in_array($tokens[$cursor]['id'], [T_COMMENT, T_DOC_COMMENT], true)) {
+                continue;
+            }
+            preg_match_all($this->referencePattern, $tokens[$cursor]['text'], $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+            foreach ($matches as $match) {
+                [$id, $offset] = $match[0];
+                $before = substr($tokens[$cursor]['text'], max(0, $offset - 32), min(32, $offset));
+                if (preg_match('/(?:^|\W)(?:pr|pull\s+request)[\s:.\-]*$/i', $before) === 1) {
+                    continue;
+                }
+                $links[$id] = true;
+            }
+        }
+
+        return array_keys($links);
+    }
+
+    /**
+     * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
+     */
+    private function commentStartsMethodPrefix(array $tokens, int $commentIndex): bool
+    {
+        if (!$this->commentStartsOnOwnLine($tokens, $commentIndex)) {
+            return false;
+        }
+
+        $modifierIds = [T_FINAL, T_ABSTRACT, T_PUBLIC, T_PROTECTED, T_PRIVATE, T_STATIC];
+        if (defined('T_READONLY')) {
+            $modifierIds[] = T_READONLY;
+        }
+        $attributeDepth = 0;
+        for ($cursor = $commentIndex + 1, $count = count($tokens); $cursor < $count; ++$cursor) {
+            $token = $tokens[$cursor];
+            if ($attributeDepth > 0) {
+                if ($token['text'] === '[') {
+                    ++$attributeDepth;
+                } elseif ($token['text'] === ']') {
+                    --$attributeDepth;
+                }
+                continue;
+            }
+            if ($token['id'] === T_WHITESPACE || in_array($token['id'], [T_COMMENT, T_DOC_COMMENT], true)) {
+                continue;
+            }
+            if (defined('T_ATTRIBUTE') && $token['id'] === T_ATTRIBUTE) {
+                $attributeDepth = 1;
+                continue;
+            }
+            if (in_array($token['id'], $modifierIds, true)) {
+                continue;
+            }
+
+            return $token['id'] === T_FUNCTION;
+        }
+
+        return false;
+    }
+
+    /**
+     * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
+     */
+    private function commentStartsOnOwnLine(array $tokens, int $commentIndex): bool
+    {
+        for ($previous = $commentIndex - 1; $previous >= 0; --$previous) {
+            if ($tokens[$previous]['id'] === T_WHITESPACE) {
+                continue;
+            }
+
+            return $tokens[$previous]['line'] !== $tokens[$commentIndex]['line'];
+        }
+
+        return true;
+    }
+
+    /**
+     * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
      */
     private function readNamespace(array $tokens): string
     {
@@ -249,7 +350,8 @@ final class PhpSourceIndexer
             return null;
         }
 
-        $prefixStart = $this->findPrefixStart($tokens, $index);
+        $prefixTokenStart = $this->findPrefixTokenStart($tokens, $index);
+        $prefixStart = $tokens[$prefixTokenStart]['offset'];
         $prefix = substr($source, $prefixStart, $tokens[$index]['offset'] - $prefixStart);
         $kind = 'class';
         if ($tokens[$index]['id'] === T_INTERFACE) {
@@ -292,6 +394,7 @@ final class PhpSourceIndexer
             'properties' => $members['properties'],
             'references' => $this->readReferences($extends, $implements, $members),
             'templateRefs' => array_values(array_unique($templateReferences)),
+            'links' => array_values(array_unique(array_merge($this->commentLinks($tokens, $prefixTokenStart, $index), $members['links']))),
         ];
     }
 
@@ -329,7 +432,7 @@ final class PhpSourceIndexer
     /**
      * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
      * @param array<string, string> $uses
-     * @return array{methods: list<array<string, mixed>>, enumCases: list<string>, properties: list<array<string, mixed>>, references: list<string>, templateRefs: list<string>}
+     * @return array{methods: list<array<string, mixed>>, enumCases: list<string>, properties: list<array<string, mixed>>, references: list<string>, templateRefs: list<string>, links: list<string>}
      */
     private function readMembers(
         array $tokens,
@@ -346,6 +449,8 @@ final class PhpSourceIndexer
         $properties = [];
         $references = [];
         $templateReferences = [];
+        $links = [];
+        $pendingMethodLinks = [];
         $depth = 1;
         $interpolationDepth = 0;
         for ($cursor = $openIndex + 1; $cursor < $endIndex; ++$cursor) {
@@ -382,14 +487,34 @@ final class PhpSourceIndexer
                     $references[] = $reference;
                 }
             }
+            if ($depth === 1 && $tokens[$cursor]['id'] === T_COMMENT && $this->commentStartsOnOwnLine($tokens, $cursor)) {
+                $commentLinks = $this->commentLinks($tokens, $cursor, $cursor);
+                if ($this->commentStartsMethodPrefix($tokens, $cursor)) {
+                    array_push($pendingMethodLinks, ...$commentLinks);
+                } else {
+                    array_push($links, ...$commentLinks);
+                }
+            }
             if ($depth !== 1) {
                 continue;
             }
 
             if ($tokens[$cursor]['id'] === T_FUNCTION) {
                 $nameIndex = $this->functionNameIndex($tokens, $cursor);
+                $methodLinks = $pendingMethodLinks;
+                $pendingMethodLinks = [];
                 if ($nameIndex !== null) {
-                    $method = $this->readFunctionLike($tokens, $source, $cursor, $nameIndex, $namespace, $uses, $relativePath, $owner);
+                    $method = $this->readFunctionLike(
+                        $tokens,
+                        $source,
+                        $cursor,
+                        $nameIndex,
+                        $namespace,
+                        $uses,
+                        $relativePath,
+                        $owner,
+                        $methodLinks,
+                    );
                     if ($method !== null) {
                         $methodEndIndex = $method['tokenEnd'];
                         for (
@@ -435,12 +560,14 @@ final class PhpSourceIndexer
             'properties' => $properties,
             'references' => array_values(array_unique($references)),
             'templateRefs' => array_values(array_unique($templateReferences)),
+            'links' => array_values(array_unique($links)),
         ];
     }
 
     /**
      * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
      * @param array<string, string> $uses
+     * @param list<string> $leadingLinks
      * @return null|array<string, mixed>
      */
     private function readFunctionLike(
@@ -452,6 +579,7 @@ final class PhpSourceIndexer
         array $uses,
         string $relativePath,
         ?string $owner,
+        array $leadingLinks = [],
     ): ?array {
         $openParenthesis = $this->findNextText($tokens, $nameIndex, '(');
         if ($openParenthesis === null) {
@@ -479,7 +607,8 @@ final class PhpSourceIndexer
         }
 
         $modifierStart = $this->findModifierStart($tokens, $functionIndex);
-        $prefixStart = $this->findPrefixStart($tokens, $functionIndex);
+        $prefixTokenStart = $this->findPrefixTokenStart($tokens, $functionIndex);
+        $prefixStart = $tokens[$prefixTokenStart]['offset'];
         $signatureStart = $tokens[$modifierStart]['offset'];
         $signatureEnd = $tokens[$terminator]['offset'];
         $signature = trim(substr($source, $signatureStart, $signatureEnd - $signatureStart));
@@ -531,6 +660,11 @@ final class PhpSourceIndexer
             'attributes' => $this->readAttributes($prefix),
             'templateRefs' => $bodyEvidence['templateRefs'],
             'references' => $bodyEvidence['references'],
+            'links' => array_values(array_unique(array_merge(
+                $leadingLinks,
+                $this->commentLinks($tokens, $prefixTokenStart, $functionIndex),
+                $bodyEvidence['links'],
+            ))),
             'tokenEnd' => $endIndex,
             'parameterStart' => $openParenthesis,
             'parameterEnd' => $closeParenthesis,
@@ -701,14 +835,18 @@ final class PhpSourceIndexer
     /**
      * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
      * @param array<string, string> $uses
-     * @return array{references: list<string>, templateRefs: list<string>}
+     * @return array{references: list<string>, templateRefs: list<string>, links: list<string>}
      */
     private function readBodyEvidence(array $tokens, int $startIndex, int $endIndex, string $namespace, array $uses): array
     {
         $references = [];
         $templates = [];
+        $links = [];
         for ($cursor = $startIndex; $cursor <= $endIndex; ++$cursor) {
             $token = $tokens[$cursor];
+            if (in_array($token['id'], [T_COMMENT, T_DOC_COMMENT], true)) {
+                array_push($links, ...$this->commentLinks($tokens, $cursor, $cursor));
+            }
             if ($token['id'] === T_CONSTANT_ENCAPSED_STRING) {
                 $templateReference = $this->templateReferenceAt($token['text']);
                 if ($templateReference !== null) {
@@ -727,6 +865,7 @@ final class PhpSourceIndexer
         return [
             'references' => array_values(array_unique($references)),
             'templateRefs' => array_values(array_unique($templates)),
+            'links' => array_values(array_unique($links)),
         ];
     }
 
@@ -813,7 +952,7 @@ final class PhpSourceIndexer
     /**
      * @param list<array{id: int|null, text: string, line: int, offset: int}> $tokens
      */
-    private function findPrefixStart(array $tokens, int $declarationIndex): int
+    private function findPrefixTokenStart(array $tokens, int $declarationIndex): int
     {
         $startIndex = $declarationIndex;
         $modifierIds = [T_FINAL, T_ABSTRACT, T_PUBLIC, T_PROTECTED, T_PRIVATE, T_STATIC];
@@ -841,7 +980,7 @@ final class PhpSourceIndexer
             break;
         }
 
-        return $tokens[$startIndex]['offset'];
+        return $startIndex;
     }
 
     /**

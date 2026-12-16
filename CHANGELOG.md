@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ranked scoped test and documentation evidence, cross-module test discovery
   through declaration names, navigable conventional and PHPUnit attribute-based
   test methods, and exact file-line retrieval in discovered PHP test files.
+- Optional configured historical reference display in exploration output through
+  `referencePrefixes` or `--links`, with declaration/method scoping, compact
+  omission counts and no tracker or archive resolution.
 
 ### Changed
 

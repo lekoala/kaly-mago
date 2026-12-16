@@ -8,6 +8,7 @@ namespace Kaly\Mago\Explore;
  * @internal
  * @experimental
  *
+ * @mago-expect lint:cyclomatic-complexity — one branch per explicit CLI option keeps experimental argument parsing visible.
  */
 final class ExploreApplication
 {
@@ -34,6 +35,7 @@ final class ExploreApplication
         $kind = null;
         $all = false;
         $source = false;
+        $referencePrefixes = null;
         $limit = 8;
         foreach ($argv as $argument) {
             if ($argument === '--help' || $argument === '-h') {
@@ -47,6 +49,16 @@ final class ExploreApplication
             }
             if ($argument === '--source') {
                 $source = true;
+                continue;
+            }
+            if (str_starts_with($argument, '--links=')) {
+                $value = substr($argument, 8);
+                if (!preg_match('/^[A-Z][A-Z0-9]*(?:,[A-Z][A-Z0-9]*)*$/D', $value)) {
+                    fwrite(STDERR, self::terminalSafe("Expected --links=MY,ADR with uppercase alphanumeric prefixes.\n"));
+
+                    return self::USAGE;
+                }
+                $referencePrefixes = explode(',', $value);
                 continue;
             }
             if (str_starts_with($argument, '--path=')) {
@@ -75,7 +87,7 @@ final class ExploreApplication
         }
 
         try {
-            $explorer = new ProjectExplorer($path);
+            $explorer = new ProjectExplorer($path, $referencePrefixes);
             $result = $explorer->explore($query, ['kind' => $kind, 'all' => $all, 'limit' => $limit, 'source' => $source]);
         } catch (\InvalidArgumentException|\RuntimeException $exception) {
             fwrite(STDERR, self::terminalSafe('Error: ' . $exception->getMessage() . "\n"));
@@ -110,7 +122,7 @@ final class ExploreApplication
             Kaly Mago experimental explorer
 
             Usage:
-              kaly-mago explore [query] [--path=PROJECT] [--kind=KIND] [--limit=N] [--all] [--source]
+              kaly-mago explore [query] [--path=PROJECT] [--kind=KIND] [--limit=N] [--all] [--source] [--links=MY,ADR]
 
             Queries:
               (none)                         Project overview
