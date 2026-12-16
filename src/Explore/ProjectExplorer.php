@@ -97,8 +97,9 @@ final class ProjectExplorer
 
             return $this->renderMethod($class, $member);
         }
-        $this->scan();
         if ($this->looksLikeSymbol($query)) {
+            $this->scanSymbolSummary($query);
+
             return $this->renderSymbol($query);
         }
         if (str_contains($query, ':')) {
@@ -106,9 +107,11 @@ final class ProjectExplorer
             if ($parts[0] === '' || $parts[1] === '') {
                 return $this->error('Invalid scoped query. Use domain:capability, for example booking:confirm.');
             }
+            $this->scan();
 
             return $this->renderScopedCapability($parts[0], $parts[1], $options);
         }
+        $this->scan();
 
         return $this->renderDomain($query, $options);
     }
@@ -913,16 +916,61 @@ final class ProjectExplorer
         return $normalized;
     }
 
+    private function scanSymbolSummary(string $query): void
+    {
+        $this->scan($this->symbolScanFilter($query));
+        [$declaration] = $this->resolveSymbol($query);
+        if ($declaration === null) {
+            return;
+        }
+
+        $names = [$this->shortSymbolName($query)];
+        foreach ($declaration['references'] ?? [] as $reference) {
+            $names[] = $this->shortSymbolName($reference);
+        }
+        $this->declarations = null;
+        $this->scan($this->symbolListScanFilter($names));
+    }
+
     private function symbolScanFilter(string $classQuery): \Closure
     {
-        $separatorPosition = strrpos($classQuery, '\\');
-        $shortName = $separatorPosition === false ? $classQuery : substr($classQuery, $separatorPosition + 1);
+        return $this->symbolListScanFilter([$this->shortSymbolName($classQuery)]);
+    }
 
-        return static function (string $path, string $relative) use ($shortName): bool {
+    /**
+     * @param list<string> $names
+     */
+    private function symbolListScanFilter(array $names): \Closure
+    {
+        $uniqueNames = [];
+        foreach ($names as $name) {
+            if ($name !== '') {
+                $uniqueNames[strtolower($name)] = $name;
+            }
+        }
+        $uniqueNames = array_values($uniqueNames);
+
+        return static function (string $path, string $relative) use ($uniqueNames): bool {
             $source = file_get_contents($path);
+            if ($source === false) {
+                return false;
+            }
+            foreach ($uniqueNames as $name) {
+                if (stripos($source, $name) !== false) {
+                    return true;
+                }
+            }
 
-            return $source !== false && stripos($source, $shortName) !== false;
+            return false;
         };
+    }
+
+    private function shortSymbolName(string $name): string
+    {
+        $name = trim($name, '\\?');
+        $separatorPosition = strrpos($name, '\\');
+
+        return $separatorPosition === false ? $name : substr($name, $separatorPosition + 1);
     }
 
     /**
