@@ -232,6 +232,13 @@ checkExplore(
     $referenceMethod['output'] . $keywordMethod['output'] . $referenceFunction['output'],
 );
 
+$anonymousMethod = explore(['Fixture\\Shared\\hiddenInsideAnonymousClass'], $fixture);
+checkExplore(
+    'anonymous class methods are not exposed as top-level functions',
+    $anonymousMethod['status'] === 1,
+    $anonymousMethod['output'],
+);
+
 $fileLine = explore(['src/Booking/BookingService.php:30'], $fixture);
 $docLine = explore(['src/Booking/BookingService.php:24'], $fixture);
 checkExplore(

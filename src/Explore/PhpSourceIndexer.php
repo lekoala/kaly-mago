@@ -67,14 +67,25 @@ final class PhpSourceIndexer
             }
 
             $nameIndex = $this->nextMeaningful($tokens, $index);
-            if ($nameIndex === null || $tokens[$nameIndex]['id'] !== T_STRING) {
-                continue;
+            $openSearchIndex = $nameIndex ?? $index;
+            if ($nameIndex !== null && $tokens[$nameIndex]['id'] !== T_STRING) {
+                $openSearchIndex = $index;
+                if ($tokens[$nameIndex]['text'] === '(') {
+                    $closeConstructor = $this->findMatching($tokens, $nameIndex, '(', ')');
+                    if ($closeConstructor === null) {
+                        continue;
+                    }
+                    $openSearchIndex = $closeConstructor;
+                }
             }
 
-            $openIndex = $this->findNextText($tokens, $nameIndex, '{');
+            $openIndex = $this->findNextText($tokens, $openSearchIndex, '{');
             $endIndex = $openIndex === null ? null : $this->findMatching($tokens, $openIndex, '{', '}');
             if ($openIndex !== null && $endIndex !== null) {
                 $classRanges[] = [$index, $endIndex];
+            }
+            if ($nameIndex === null || $tokens[$nameIndex]['id'] !== T_STRING) {
+                continue;
             }
             $declaration = $this->readClassLike($tokens, $source, $index, $namespace, $uses, $relativePath);
             if ($declaration !== null) {
