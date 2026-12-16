@@ -54,10 +54,12 @@ final class ProjectExplorer
     /** @var list<string> */
     private array $composerNamespacePrefixes = [];
 
-    /** @var array{selectionTime: float, extractionTime: float} */
+    /** @var array{selectionTime: float, extractionTime: float, artifactReadTime: float, artifactReads: int} */
     private array $scanStats = [
         'selectionTime' => 0.0,
         'extractionTime' => 0.0,
+        'artifactReadTime' => 0.0,
+        'artifactReads' => 0,
     ];
 
     /** @var array{eligible: array<string, true>, candidates: array<string, true>, tokenized: array<string, true>} */
@@ -91,7 +93,7 @@ final class ProjectExplorer
     }
 
     /**
-     * @param array{kind?: string|null, all?: bool, limit?: int, discovery?: string} $options
+     * @param array{kind?: string|null, all?: bool, limit?: int, source?: bool, discovery?: string} $options
      * @return array{status: int, output: string}
      */
     public function explore(?string $query, array $options = []): array
@@ -111,6 +113,19 @@ final class ProjectExplorer
                     && str_ends_with($relative, '/' . $normalizedFile)
                 ),
             );
+
+            foreach ($this->artifacts as $artifact) {
+                if (
+                    $artifact['kind'] === 'test'
+                    && (
+                        $artifact['path'] === $normalizedFile
+                        || $normalizedFile !== ''
+                        && str_ends_with($artifact['path'], '/' . $normalizedFile)
+                    )
+                ) {
+                    $this->indexSourceFile($this->root . '/' . $artifact['path'], $artifact['path']);
+                }
+            }
 
             return $this->renderFileLine($fileMatch[1], (int) $fileMatch[2]);
         }
@@ -574,7 +589,7 @@ final class ProjectExplorer
     }
 
     /**
-     * @param array{kind?: string|null, all?: bool, limit?: int} $options
+     * @param array{kind?: string|null, all?: bool, limit?: int, source?: bool} $options
      */
     private function renderScopedCapability(string $domainQuery, string $capability, array $options): array
     {
@@ -639,6 +654,7 @@ final class ProjectExplorer
         }
 
         $operations = $this->sortOperations($operations, $domainKey, $capability);
+        $allOperations = $operations;
         $operationLimit = $options['all'] ?? false ? PHP_INT_MAX : max(1, (int) ($options['limit'] ?? 8));
         $totalOperations = count($operations);
         $operations = array_slice($operations, 0, $operationLimit);
@@ -658,7 +674,7 @@ final class ProjectExplorer
         if ($totalOperations > count($operations)) {
             $lines[] = count($operations) . ' shown / ' . $totalOperations . ' found; use --all to expand';
         }
-        $this->appendLocationSection($lines);
+        $this->appendOperationLocationSection($lines, $allOperations);
 
         $related = [];
         foreach ($operations as $operation) {
@@ -738,22 +754,20 @@ final class ProjectExplorer
             $lines[] = '';
         }
 
-        $tests = array_values(array_filter(
-            $this->artifacts,
-            fn(array $artifact): bool => (
-                $artifact['kind'] === 'test'
-                && ($this->matches($capability, $artifact['path']) || $this->matches($domainQuery, $artifact['path']))
-            ),
-        ));
-        $this->appendArtifactSection($lines, 'TESTS', $tests, $options);
-        $documents = array_values(array_filter(
-            $this->artifacts,
-            fn(array $artifact): bool => (
-                $artifact['kind'] === 'documentation'
-                && ($this->artifactMatches($capability, $artifact) || $this->artifactMatches($domainQuery, $artifact))
-            ),
-        ));
-        $this->appendArtifactSection($lines, 'DOCUMENTATION', $documents, $options);
+        $evidenceNames = [];
+        foreach ($allOperations as $operation) {
+            $evidenceNames[$operation['declaration']['name']] = true;
+        }
+        $evidenceNames = array_keys($evidenceNames);
+
+        $testContext = ['capability' => $capability, 'evidenceNames' => $evidenceNames];
+        $tests = $this->rankScopedArtifacts('test', $evidenceNames, $domainQuery, $capability, $options);
+        $this->appendScopedArtifactSection($lines, 'TESTS', $tests, $options, $testContext);
+        $documents = $this->rankScopedArtifacts('documentation', $evidenceNames, $domainQuery, $capability, $options);
+        $this->appendScopedArtifactSection($lines, 'DOCUMENTATION', $documents, $options, $testContext);
+        if ($options['source'] ?? false) {
+            $this->appendSourceSection($lines, $operations);
+        }
 
         $first = $operations[0];
         $lines[] = '';
@@ -979,7 +993,7 @@ final class ProjectExplorer
     }
 
     /**
-     * @return array{eligible: int, candidates: int, tokenized: int, selectionTime: float, extractionTime: float}
+     * @return array{eligible: int, candidates: int, tokenized: int, selectionTime: float, extractionTime: float, artifactReadTime: float, artifactReads: int}
      */
     public function scanStats(): array
     {
@@ -989,6 +1003,8 @@ final class ProjectExplorer
             'tokenized' => count($this->scanFiles['tokenized']),
             'selectionTime' => $this->scanStats['selectionTime'],
             'extractionTime' => $this->scanStats['extractionTime'],
+            'artifactReadTime' => $this->scanStats['artifactReadTime'],
+            'artifactReads' => $this->scanStats['artifactReads'],
         ];
     }
 
@@ -1674,6 +1690,256 @@ final class ProjectExplorer
     }
 
     /**
+     * @param list<string> $lines
+     * @param list<array{declaration: array<string, mixed>, method: array<string, mixed>, reason: string}> $operations
+     */
+    private function appendOperationLocationSection(array &$lines, array $operations): void
+    {
+        $counts = [];
+        foreach ($operations as $operation) {
+            $directory = dirname($operation['declaration']['file']);
+            $counts[$directory] = ($counts[$directory] ?? 0) + 1;
+        }
+        if ($counts === []) {
+            return;
+        }
+        $rows = [];
+        foreach ($counts as $directory => $count) {
+            $rows[] = ['directory' => $directory, 'count' => $count];
+        }
+        usort(
+            $rows,
+            static fn(array $left, array $right): int => [$right['count'], $left['directory']] <=> [$left['count'], $right['directory']],
+        );
+
+        if ($lines !== [] && end($lines) !== '') {
+            $lines[] = '';
+        }
+        $lines[] = 'LOCATION';
+        $shown = array_slice($rows, 0, 3);
+        foreach ($shown as $row) {
+            $count = $row['count'];
+            $lines[] = rtrim($row['directory'], '/') . '/ — ' . $count . ' matching operation' . ($count === 1 ? '' : 's');
+        }
+        if (count($rows) > count($shown)) {
+            $lines[] = count($shown) . ' shown / ' . count($rows) . ' locations';
+        }
+        $lines[] = '';
+    }
+
+    /**
+     * @param list<string> $lines
+     * @param list<array{declaration: array<string, mixed>, method: array<string, mixed>, reason: string}> $operations
+     */
+    private function appendSourceSection(array &$lines, array $operations): void
+    {
+        if ($lines !== [] && end($lines) !== '') {
+            $lines[] = '';
+        }
+        $lines[] = 'SOURCE';
+        $remaining = 6000;
+        foreach ($operations as $operation) {
+            $snippet = $this->renderExactDeclaration($operation['declaration'], $operation['method']);
+            if (strlen($snippet) > $remaining) {
+                $lines[] =
+                    $operation['declaration']['name']
+                    . '::'
+                    . $operation['method']['name']
+                    . ' omitted — exceeds the shared 6000-byte source budget';
+                continue;
+            }
+            $remaining -= strlen($snippet);
+            $lines[] = $snippet;
+        }
+    }
+
+    /**
+     * @param string|false $contents
+     * @param list<string> $evidenceNames
+     */
+    private function strongArtifactEvidence(string $path, string|false $contents, array $evidenceNames): ?string
+    {
+        foreach ($evidenceNames as $name) {
+            if ($this->containsIdentifier($name, $path) || $contents !== false && $this->containsIdentifier($name, $contents)) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array{kind: string, path: string, name: string, words: string} $artifact
+     * @param array{kind: string, evidenceNames: list<string>, domainQuery: string, capability: string, all: bool} $context
+     * @param string|false $contents
+     * @return array{rank: int, evidence: string}|null
+     */
+    private function scopedArtifactEvidence(array $artifact, string|false $contents, array $context): ?array
+    {
+        $strongEvidence = $this->strongArtifactEvidence($artifact['path'], $contents, $context['evidenceNames']);
+        if ($strongEvidence !== null) {
+            return ['rank' => 0, 'evidence' => $strongEvidence];
+        }
+
+        $pathDomain = $this->matches($context['domainQuery'], $artifact['path']);
+        $pathCapability = $this->matches($context['capability'], $artifact['path']);
+        $isDocumentation = $context['kind'] === 'documentation';
+        $textDomain = $isDocumentation && $contents !== false && $this->matches($context['domainQuery'], $contents);
+        $textCapability = $isDocumentation && $contents !== false && $this->matches($context['capability'], $contents);
+        if ($pathDomain && $pathCapability) {
+            return ['rank' => 1, 'evidence' => 'domain + capability in path'];
+        }
+        if ($pathCapability) {
+            return ['rank' => 1, 'evidence' => 'capability path'];
+        }
+        if ($pathDomain && $textCapability || $textDomain && $pathCapability || $textDomain && $textCapability) {
+            return ['rank' => 2, 'evidence' => 'domain + capability in text'];
+        }
+        if ($isDocumentation && $context['all'] && $textCapability) {
+            return ['rank' => 3, 'evidence' => 'capability keyword'];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param list<string> $evidenceNames
+     * @param array{all?: bool, limit?: int} $options
+     * @return list<array<string, mixed>>
+     */
+    private function rankScopedArtifacts(string $kind, array $evidenceNames, string $domainQuery, string $capability, array $options): array
+    {
+        $context = [
+            'kind' => $kind,
+            'evidenceNames' => $evidenceNames,
+            'domainQuery' => $domainQuery,
+            'capability' => $capability,
+            'all' => $options['all'] ?? false,
+        ];
+        $rows = [];
+        foreach ($this->artifacts as $artifact) {
+            if ($artifact['kind'] !== $kind) {
+                continue;
+            }
+            $evidence = $this->scopedArtifactEvidence($artifact, $this->readArtifactPrefix($artifact['path']), $context);
+            if ($evidence === null) {
+                continue;
+            }
+            $artifact['rank'] = $evidence['rank'];
+            $artifact['evidence'] = $evidence['evidence'];
+            $rows[] = $artifact;
+        }
+        usort($rows, static fn(array $left, array $right): int => [$left['rank'], $left['path']] <=> [$right['rank'], $right['path']]);
+
+        return $rows;
+    }
+
+    /**
+     * @param list<string> $lines
+     * @param list<array<string, mixed>> $rows
+     * @param array{all?: bool, limit?: int, source?: bool} $options
+     * @param array{capability: string, evidenceNames: list<string>} $testContext
+     */
+    private function appendScopedArtifactSection(array &$lines, string $heading, array $rows, array $options, array $testContext): void
+    {
+        if ($rows === []) {
+            return;
+        }
+        $limit = $options['all'] ?? false ? PHP_INT_MAX : max(1, (int) ($options['limit'] ?? 8));
+        $total = count($rows);
+        $rows = array_slice($rows, 0, $limit);
+        if ($lines !== [] && end($lines) !== '') {
+            $lines[] = '';
+        }
+        $lines[] = $heading;
+        foreach ($rows as $row) {
+            $lines[] = $row['path'] . '  [' . $row['evidence'] . ']';
+            if ($heading === 'TESTS' && ($options['source'] ?? false)) {
+                foreach ($this->testMethodRows($row['path'], $testContext['capability'], $testContext['evidenceNames']) as $methodRow) {
+                    $lines[] = '    ' . $methodRow;
+                }
+            }
+        }
+        if ($total > count($rows)) {
+            $lines[] = count($rows) . ' shown / ' . $total . ' found; use --all to expand';
+        }
+        $lines[] = '';
+    }
+
+    /**
+     * @param list<string> $evidenceNames
+     * @return list<string>
+     */
+    private function testMethodRows(string $relative, string $capability, array $evidenceNames): array
+    {
+        $this->indexSourceFile($this->root . '/' . $relative, $relative);
+        $rows = [];
+        foreach ($this->declarations as $declaration) {
+            if ($declaration['file'] !== $relative) {
+                continue;
+            }
+            foreach ($declaration['methods'] ?? [] as $method) {
+                if (!$this->isRecognizedTestMethod($method)) {
+                    continue;
+                }
+                $score = 2;
+                if ($this->matches($capability, $method['name'])) {
+                    $score = 0;
+                } else {
+                    foreach ($evidenceNames as $name) {
+                        if ($this->containsIdentifier($name, $method['name'])) {
+                            $score = 1;
+                            break;
+                        }
+                    }
+                }
+                $rows[] = ['name' => $method['name'], 'line' => $method['line'], 'score' => $score];
+            }
+        }
+        if ($rows === []) {
+            return [];
+        }
+        $preferred = array_values(array_filter($rows, static fn(array $row): bool => $row['score'] < 2));
+        if ($preferred !== []) {
+            $rows = $preferred;
+        }
+        usort(
+            $rows,
+            static fn(array $left, array $right): int => (
+                [$left['score'], $left['line'], $left['name']] <=> [$right['score'], $right['line'], $right['name']]
+            ),
+        );
+
+        return array_map(static fn(array $row): string => $row['name'] . ':' . $row['line'], array_slice($rows, 0, 3));
+    }
+
+    /**
+     * @param array<string, mixed> $method
+     */
+    private function isRecognizedTestMethod(array $method): bool
+    {
+        if (str_starts_with(strtolower((string) $method['name']), 'test')) {
+            return true;
+        }
+        foreach ($method['attributes'] ?? [] as $attribute) {
+            if (strtolower(basename(str_replace('\\', '/', (string) $attribute['name']))) === 'test') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function containsIdentifier(string $needle, string $haystack): bool
+    {
+        if (!str_contains($haystack, $needle)) {
+            return false;
+        }
+
+        return preg_match('/(?<![A-Za-z0-9_])' . preg_quote($needle, '/') . '(?![A-Za-z0-9_])/', $haystack) === 1;
+    }
+
+    /**
      * @param list<array<string, mixed>> $artifacts
      * @param array{all?: bool, limit?: int} $options
      * @param list<string> $lines
@@ -1776,6 +2042,27 @@ final class ProjectExplorer
     }
 
     /**
+     * @return string|false
+     */
+    private function readArtifactPrefix(string $relative, int $limit = 16_384): string|false
+    {
+        $readStart = microtime(true);
+        ++$this->scanStats['artifactReads'];
+        $contents = false;
+        $path = $this->root . '/' . $relative;
+        if (is_file($path) && is_readable($path)) {
+            $handle = fopen($path, 'rb');
+            if ($handle !== false) {
+                $contents = fread($handle, $limit);
+                fclose($handle);
+            }
+        }
+        $this->scanStats['artifactReadTime'] += microtime(true) - $readStart;
+
+        return $contents;
+    }
+
+    /**
      * @param array{kind: string, path: string, name: string, words: string} $artifact
      */
     private function artifactMatches(string $query, array $artifact): bool
@@ -1791,12 +2078,12 @@ final class ProjectExplorer
         ) {
             return false;
         }
-        $source = file_get_contents($this->root . '/' . $artifact['path']);
+        $source = $this->readArtifactPrefix($artifact['path']);
         if ($source === false) {
             return false;
         }
 
-        return $this->matches($query, substr($source, 0, 16_384));
+        return $this->matches($query, $source);
     }
 
     /**

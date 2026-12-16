@@ -26,6 +26,7 @@ In a Composer development installation, use the vendor binary:
 vendor/bin/kaly-mago explore
 vendor/bin/kaly-mago explore booking
 vendor/bin/kaly-mago explore booking:confirm
+vendor/bin/kaly-mago explore booking:confirm --source
 vendor/bin/kaly-mago explore BookingService
 vendor/bin/kaly-mago explore 'App\Booking\BookingService'
 vendor/bin/kaly-mago explore BookingService::confirm
@@ -64,6 +65,20 @@ Inventories are deliberately bounded. Omitted rows are reported explicitly, for
 example `8 shown / 14 found`; they are never silently discarded. Related groups
 are ranked by their number of direct declaration links and capped at five, with
 additional groups reported as omitted.
+
+`--source` is meaningful for scoped capability queries. It reuses the same exact
+method renderer as `Class::method` and appends complete method source for the
+operations displayed in that scoped response. `--limit` therefore chooses how
+many operations can contribute source; `--all` expands the operation list but
+does not disable the excerpt budget. Excerpts share a fixed 6000-byte budget:
+a method is included completely or explicitly named as omitted, and later
+smaller methods can still be included. Exact `Class::method` and `file.php:line`
+retrieval remain independent of this budget and are never truncated by it.
+
+Scoped `LOCATION` rows are derived from all confirmed matching operations
+before display truncation. They count matching operations per declaration
+directory, not merely nearby files, and remain bounded with an explicit omission
+count for very broad results.
 
 ## Selective discovery
 
@@ -112,7 +127,9 @@ Nested `README.md` files outside `docs/` receive additional visibility. For
 those local README files only, the first 16 KiB of content are matched as well
 as the path, so a README explaining a cross-module responsibility can appear
 even when its filename is generic. Other Markdown documentation remains
-path-matched; large document content is not indexed semantically.
+primarily path evidence in broad inventories; scoped artifact ranking may
+inspect the same bounded prefix for domain-plus-capability evidence, but large
+document content is not indexed semantically.
 
 The implementation remains stateless: no persistent cache, mandatory dependency,
 native component, synonym engine, domain registry or project-specific adapter.
@@ -157,6 +174,21 @@ other magic methods remain hidden from inventories and are hidden from scoped
 queries unless explicitly associated with the capability. It is not an execution
 trace and does not imply that every displayed operation is part of the actual
 runtime path.
+
+Scoped tests and documentation are ranked before truncation. Exact mentions of
+operation-owning class names are the strongest artifact evidence and can
+surface a relevant test outside the expected module. Domain-plus-capability
+path or text evidence is weaker. Domain-only matches are not enough for scoped
+artifacts, generic method-name occurrences are not treated as strong evidence,
+and isolated documentation keywords are reserved for `--all`. Artifact rows
+display the reason in brackets. These are lexical associations, not verified
+behavioral coverage.
+
+With `--source`, Explore tokenizes only the displayed test candidates and
+lists up to three recognized test methods with line numbers. Conventional
+`test*` methods and PHPUnit `#[Test]` attributes are recognized; the command
+does not execute a test runner or reconstruct its semantics. Exact
+`file.php:line` retrieval also works inside discovered PHP test files.
 
 ## Domain inference and ownership
 
@@ -241,9 +273,10 @@ in PHP source, such as `render('booking/confirmation.html.twig')`, are marked
 as stronger evidence than simple path matches. Dynamic template names are not
 resolved.
 
-Tests and Markdown documentation use inexpensive path/name discovery. Frontend
-parsing and a generalized artifact plugin system are deliberately out of scope
-for this experimental command.
+Tests and Markdown documentation use bounded lexical candidate selection before
+any syntax extraction. With `--source`, only selected test files are tokenized.
+Frontend parsing, framework-specific test execution and a generalized artifact
+plugin system are deliberately out of scope for this experimental command.
 
 ## Exit codes
 

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Scoped exploration can include complete method excerpts with `--source`,
+  using a shared 6000-byte budget and explicit omissions. Scoped locations now
+  count confirmed matching operations before display truncation.
+- Ranked scoped test and documentation evidence, cross-module test discovery
+  through declaration names, navigable conventional and PHPUnit attribute-based
+  test methods, and exact file-line retrieval in discovered PHP test files.
+
 ### Changed
 
 - The kaly-mago agent skill now covers progressive code discovery and

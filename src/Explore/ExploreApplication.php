@@ -33,6 +33,7 @@ final class ExploreApplication
         $query = null;
         $kind = null;
         $all = false;
+        $source = false;
         $limit = 8;
         foreach ($argv as $argument) {
             if ($argument === '--help' || $argument === '-h') {
@@ -42,6 +43,10 @@ final class ExploreApplication
             }
             if ($argument === '--all') {
                 $all = true;
+                continue;
+            }
+            if ($argument === '--source') {
+                $source = true;
                 continue;
             }
             if (str_starts_with($argument, '--path=')) {
@@ -71,7 +76,7 @@ final class ExploreApplication
 
         try {
             $explorer = new ProjectExplorer($path);
-            $result = $explorer->explore($query, ['kind' => $kind, 'all' => $all, 'limit' => $limit]);
+            $result = $explorer->explore($query, ['kind' => $kind, 'all' => $all, 'limit' => $limit, 'source' => $source]);
         } catch (\InvalidArgumentException|\RuntimeException $exception) {
             fwrite(STDERR, self::terminalSafe('Error: ' . $exception->getMessage() . "\n"));
 
@@ -105,7 +110,7 @@ final class ExploreApplication
             Kaly Mago experimental explorer
 
             Usage:
-              kaly-mago explore [query] [--path=PROJECT] [--kind=KIND] [--limit=N] [--all]
+              kaly-mago explore [query] [--path=PROJECT] [--kind=KIND] [--limit=N] [--all] [--source]
 
             Queries:
               (none)                         Project overview
