@@ -1,6 +1,6 @@
 ---
 name: kaly-mago
-description: Use Mago and Kaly Mago to analyze PHP, enforce architecture, choose native PHPDoc and language contracts, configure Guard and lint rules, review exploratory readability diagnostics, or develop Mago extensions. Discover business concepts, locate implementation entry points and relevant tests, navigate PHP source progressively, and share reproducible discovery paths between agents. Apply when working with mago.toml, .mago/worker.php, Kaly Mago attributes, static-analysis diagnostics, deterministic PHP, dependency boundaries, readability reviews, proposals for new architectural contracts, or unfamiliar PHP code whose owning concept or behavior is unclear.
+description: Use Mago and Kaly Mago to analyze PHP, enforce architecture, choose native PHPDoc and language contracts, configure Guard and lint rules, review exploratory readability diagnostics, or develop Mago extensions. Discover business concepts, locate implementation entry points and relevant tests, navigate PHP source progressively, retrieve archived historical context, and share reproducible discovery paths between agents. Apply when working with mago.toml, .mago/worker.php, Kaly Mago attributes, static-analysis diagnostics, deterministic PHP, dependency boundaries, readability reviews, proposals for new architectural contracts, or unfamiliar PHP code whose owning concept or behavior is unclear.
 ---
 
 # Mago and Kaly Mago
@@ -63,6 +63,7 @@ vendor/bin/kaly-mago explore booking --limit=4
 vendor/bin/kaly-mago explore booking:confirm
 vendor/bin/kaly-mago explore booking:confirm --source
 vendor/bin/kaly-mago explore booking:confirm --links=MY,ADR
+vendor/bin/kaly-mago why GH-127 --archive=origin/archive/tracker:issues
 vendor/bin/kaly-mago explore BookingService
 vendor/bin/kaly-mago explore BookingService::confirm
 ```
@@ -74,6 +75,7 @@ Retrieve progressively:
 - Use `--source` when the displayed operation inventory identifies the right methods and complete excerpts would avoid repeated exact lookups.
 - Use displayed test method names and lines to choose the nearest behavioral test.
 - When project-configured historical references appear, treat them as pointers to context worth retrieving, not as decisions that still apply.
+- When original historical context is needed, retrieve the exact archived Markdown record with `why`; never treat that record as proof of current behavior without checking code and tests.
 - Inspect the declaration or exact method.
 - Read additional implementation and tests when needed to establish behavior.
 

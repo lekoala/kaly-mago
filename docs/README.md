@@ -6,6 +6,8 @@
   symbol navigation, exact source retrieval, metadata experiment and limitations.
 - [Exploration evaluation evidence](explore-evaluation.md) — real-repository
   comparisons, output-volume measurements, performance and negative results.
+- [Offline historical context lookup](why.md) — explicit Markdown archive
+  retrieval, project-owned Git archive recipes and progressive discovery limits.
 
 ## Contracts and rules
 

@@ -116,7 +116,9 @@ does not expand test tokenization.
 
 Historical references are navigation evidence only. They do not establish that
 the referenced decision still applies, do not resolve archives or trackers and
-do not affect relevance ranking.
+do not affect relevance ranking. When original context is needed, retrieve it
+explicitly with the independent offline [`why`](why.md) command, then verify it
+against current code and tests.
 
 ## Selective discovery
 

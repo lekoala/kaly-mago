@@ -17,6 +17,9 @@ $autoloads = array_unique($autoloads);
 foreach ($autoloads as $autoload) {
     if (is_file($autoload)) {
         require $autoload;
+        if (($argv[1] ?? null) === 'why') {
+            exit((new Kaly\Mago\Explore\WhyApplication())->run($argv));
+        }
         exit((new Kaly\Mago\Explore\ExploreApplication())->run($argv));
     }
 }
