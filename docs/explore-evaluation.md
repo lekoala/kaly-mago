@@ -176,6 +176,95 @@ object tokens would be a broad representation change and is not justified by
 the current measurements. Native extraction, FFI and upstream Mago integration
 remain speculative future options rather than demonstrated necessities.
 
+## Selective discovery strategies
+
+The next experiment compared three concept-query strategies:
+
+1. `full`: tokenize every eligible source file;
+2. `lexical`: tokenize only files whose path or source contains the query words;
+3. `convention`: use the same global lexical pass, then expand through a lightweight namespace/class-name map, direct references, reverse references and conservative concept-directory locality.
+
+The measurements below use the best of three warm runs per case, except the two synthetic-corpus cases which use the best of two. Wall time is measured around `ProjectExplorer::explore()` in one PHP process; peak memory is `memory_get_peak_usage(true)`. Selection and extraction times are internal scan measurements and do not include rendering. The synthetic corpus is the duplicated first-party corpus described above; exact duplicate FQCNs are invalid in a real project, but expansion order was made deterministic before measuring so that the corpus remains a strict output-equivalence control.
+
+| Case | Strategy | Eligible | Candidate/tokenized | Selection ms | Extraction ms | Wall ms | Peak MB | Bytes | Exact full output |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| fixture narrow domain | full | 27 | 27/27 | 0.0 | 3.8 | 5.0 | 2 | 929 | yes |
+| fixture narrow domain | lexical | 27 | 4/4 | 0.4 | 1.1 | 2.3 | 2 | 698 | no |
+| fixture narrow domain | convention | 27 | 10/10 | 0.7 | 1.8 | 3.4 | 2 | 929 | yes |
+| fixture cross-domain inventory | full | 27 | 27/27 | 0.0 | 3.2 | 4.2 | 2 | 2649 | yes |
+| fixture cross-domain inventory | lexical | 27 | 18/18 | 0.4 | 2.5 | 3.8 | 2 | 2528 | no |
+| fixture cross-domain inventory | convention | 27 | 19/19 | 0.7 | 2.6 | 4.3 | 2 | 2649 | yes |
+| fixture scoped association | full | 27 | 27/27 | 0.0 | 3.2 | 4.2 | 2 | 1040 | yes |
+| fixture scoped association | lexical | 27 | 5/5 | 0.4 | 1.3 | 2.4 | 2 | 677 | no |
+| fixture scoped association | convention | 27 | 14/14 | 0.4 | 2.0 | 3.4 | 2 | 1040 | yes |
+| fixture technical directory | full | 2 | 2/2 | 0.0 | 0.6 | 0.9 | 2 | 413 | yes |
+| fixture technical directory | lexical | 2 | 1/1 | 0.1 | 0.5 | 1.0 | 2 | 304 | no |
+| fixture technical directory | convention | 2 | 2/2 | 0.1 | 0.6 | 1.1 | 2 | 413 | yes |
+| fixture architectural locality | full | 9 | 9/9 | 0.0 | 1.1 | 1.7 | 2 | 1105 | yes |
+| fixture architectural locality | lexical | 9 | 7/7 | 0.2 | 0.9 | 1.7 | 2 | 1105 | yes |
+| fixture architectural locality | convention | 9 | 8/8 | 0.3 | 0.9 | 1.9 | 2 | 1227 | no (+nearby) |
+| kaly-db narrow concept | full | 39 | 39/39 | 0.0 | 35.2 | 38.3 | 4 | 1293 | yes |
+| kaly-db narrow concept | lexical | 39 | 11/11 | 1.3 | 12.5 | 16.1 | 4 | 937 | no |
+| kaly-db narrow concept | convention | 39 | 24/24 | 1.5 | 27.3 | 32.0 | 6 | 1293 | yes |
+| kaly broad concept | full | 204 | 204/204 | 0.0 | 139.7 | 152.4 | 10 | 2932 | yes |
+| kaly broad concept | lexical | 204 | 50/50 | 6.1 | 54.1 | 69.7 | 8 | 2237 | no |
+| kaly broad concept | convention | 204 | 135/135 | 8.8 | 106.5 | 128.0 | 8 | 2932 | yes |
+| kaly-tests narrow concept | full | 109 | 109/109 | 0.0 | 105.0 | 109.3 | 12 | 1323 | yes |
+| kaly-tests narrow concept | lexical | 109 | 35/35 | 4.1 | 56.3 | 63.7 | 10 | 1276 | no |
+| kaly-tests narrow concept | convention | 109 | 47/47 | 4.6 | 59.8 | 68.2 | 10 | 1323 | yes |
+| synthetic broad concept | full | 3164 | 3164/3164 | 0.0 | 2627.3 | 2751.7 | 70 | 1855 | yes |
+| synthetic broad concept | lexical | 3164 | 567/567 | 103.4 | 858.2 | 998.7 | 26 | 1516 | no |
+| synthetic broad concept | convention | 3164 | 798/798 | 140.9 | 1129.2 | 1328.3 | 30 | 1855 | yes |
+| synthetic unsuccessful | full | 3164 | 3164/3164 | 0.0 | 2495.4 | 2602.9 | 70 | 138 | yes |
+| synthetic unsuccessful | lexical | 3164 | 0/0 | 87.6 | 0.0 | 102.7 | 4 | 138 | yes |
+| synthetic unsuccessful | convention | 3164 | 0/0 | 87.8 | 0.0 | 102.3 | 4 | 138 | yes |
+### Correctness and output volume
+
+In all measured control cases, `convention` produced byte-identical output to `full`: direct matches, explicit associations, ordering before truncation, related rows, related groups, artifact rows and output volume were preserved. This includes narrow domains, broad concepts, cross-domain associations and a conventional project organized by technical kind. The only intentional difference is the locality fixture: `convention` adds one `[nearby]` row from a small concept directory, increasing output from 1,105 to 1,227 bytes. That row is new evidence, not a replacement for direct evidence.
+
+`lexical` also preserved every direct row and its relative ranking in these cases, including scoped operations, but it is not output-equivalent because structural expansion is absent. The difference is visible in related-row volume:
+
+| Case | full | lexical | convention |
+|---|---:|---:|---:|
+| fixture narrow domain | 3 | 1 | 3 |
+| fixture cross-domain inventory | 2 | 1 | 2 |
+| fixture scoped association | 0 | 0 | 0 |
+| fixture technical directory | 1 | 0 | 1 |
+| fixture architectural locality | 0 | 0 | 0 |
+| kaly-db narrow concept | 4 | 1 | 4 |
+| kaly broad concept | 6 | 0 | 6 |
+| kaly-tests narrow concept | 5 | 5 | 5 |
+| synthetic broad concept | 3 | 0 | 3 |
+| synthetic unsuccessful | 0 | 0 | 0 |
+
+Thus `lexical` is a useful direct-only mode, not a correctness-preserving replacement for exploration. It is fastest when the caller only wants direct lexical evidence, but it can hide exactly the cross-module participants that make exploration valuable.
+
+### Architectural locality experiment
+
+The locality fixture covers:
+
+- an entity and a persistence interface in the same concept directory;
+- the interface using the non-conventional `ReservationStore` name rather than a `Repository` suffix;
+- a billing declaration participating in the reservation concept outside its expected module;
+- a reserve capability implemented independently in fulfillment and notification;
+- a persistence implementation located outside the owning module;
+- a nested README explaining the cross-module responsibility;
+- a neighbor whose name and contents do not mention the query.
+
+The convention strategy tokenized 8 of 9 files instead of 7 of 9 for the lexical strategy. The additional file was the small-directory neighbor and appeared explicitly as `[nearby]`. Direct out-of-module matches and the multi-module operations remained present. The nested README was found by matching a bounded prefix of its content; ordinary documents under `docs/` remain primarily path evidence, avoiding a broad documentation-content scan becoming noise.
+
+This experiment supports treating location as evidence, but only as progressive evidence. A matching module or concept directory is a reason to inspect neighboring files, not proof of ownership or runtime participation. Repeated strong declaration-name evidence is safer than inferring a concept from one file, and very large directories are poor concept units. The current 24-file locality cap is therefore a pragmatic experimental bound, not a universal architectural rule.
+
+A location-first presentation was not adopted in this slice. Exact paths already make module and concept participation visible, while adding a second location inventory would increase output volume and change the established kind-oriented contract without evidence that agents use it better. Grouping by module or concept directory remains a consumer-experience question, separate from the selective-indexing optimization.
+
+### Decision and limits
+
+`convention` is now the default because it preserves the existing output contract in the measured control cases while avoiding most extraction when the concept is selective. The gains are substantial where selectivity is real: kaly-tests `runtime` fell from 109.3 ms to 68.2 ms, kaly `middleware` from 152.4 ms to 128.0 ms, synthetic `runtime` from 2,751.7 ms to 1,328.3 ms with peak memory from 70 MB to 30 MB, and an unsuccessful synthetic query from 2,602.9 ms to 102.3 ms because no file required extraction.
+
+The strategy is not free. Kaly's broad `middleware` concept still required 135 of 204 files to preserve relationships, so selection reduced extraction by only one third; nevertheless exact output was preserved and wall time fell from 152.4 ms to 128.0 ms. If a concept genuinely requires most of the project, the selection pass becomes overhead. Small fixture inventories also show only sub-millisecond to few-millisecond absolute gains. This is the expected boundary of search-first exploration rather than a hidden correctness trade-off.
+
+The broader conclusion is that explore benefits from naturally discoverable architecture: predictable source locations, consistent vocabulary and small cohesive concept directories reduce the amount of parsing needed. It should not require project-wide annotations, a mandatory registry, a synonym engine or a persistent cache. `full` remains available as an exhaustive control, `lexical` as a deliberately narrower direct-match mode, and `convention` as the default experimental balance.
+
 ## Positive findings
 
 ### 1. Exact navigation replaces arbitrary windows
@@ -300,6 +389,10 @@ The automated fixture corpus covers:
 - file-line lookup;
 - relevance ranking before deterministic truncation;
 - public invokable controllers and message handlers, including class-name ranking;
+- full, lexical and convention-aware discovery selection, including invalid strategies;
+- architectural locality with same-directory entity/persistence vocabulary, an
+  unconventional persistence-interface name, out-of-module participation,
+  multi-module capabilities, a nested cross-module README and a nearby declaration;
 - related groups ranked by direct links and explicitly capped;
 - reverse references bounded to direct matches without recursive related-row expansion;
 - terminal-safe escaping in exact source, paths and diagnostics;

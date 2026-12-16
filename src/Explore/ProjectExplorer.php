@@ -16,6 +16,7 @@ namespace Kaly\Mago\Explore;
  * @mago-expect lint:cyclomatic-complexity — each query form and output section is deliberately explicit in the experimental CLI contract.
  * @mago-expect lint:kan-defect — the score follows those output-form branches, not a runtime business workflow.
  * @mago-expect lint:too-many-methods — section, artifact and exact-source rendering remain separate review units.
+ * @mago-expect lint:too-many-properties — selective discovery keeps scan state, lightweight symbol evidence and rendering indexes together in the experimental explorer.
  */
 final class ProjectExplorer
 {
@@ -53,6 +54,28 @@ final class ProjectExplorer
     /** @var list<string> */
     private array $composerNamespacePrefixes = [];
 
+    /** @var array{selectionTime: float, extractionTime: float} */
+    private array $scanStats = [
+        'selectionTime' => 0.0,
+        'extractionTime' => 0.0,
+    ];
+
+    /** @var array{eligible: array<string, true>, candidates: array<string, true>, tokenized: array<string, true>} */
+    private array $scanFiles = [
+        'eligible' => [],
+        'candidates' => [],
+        'tokenized' => [],
+    ];
+
+    /** @var array<string, string> */
+    private array $discoveredSymbolFiles = [];
+
+    /** @var array<string, array<string, true>> */
+    private array $discoveredShortNames = [];
+
+    /** @var array<string, true> */
+    private array $localityFiles = [];
+
     public function __construct(string $root)
     {
         $realRoot = realpath($root);
@@ -65,7 +88,7 @@ final class ProjectExplorer
     }
 
     /**
-     * @param array{kind?: string|null, all?: bool, limit?: int} $options
+     * @param array{kind?: string|null, all?: bool, limit?: int, discovery?: string} $options
      * @return array{status: int, output: string}
      */
     public function explore(?string $query, array $options = []): array
@@ -107,11 +130,11 @@ final class ProjectExplorer
             if ($parts[0] === '' || $parts[1] === '') {
                 return $this->error('Invalid scoped query. Use domain:capability, for example booking:confirm.');
             }
-            $this->scan();
+            $this->scanConcept($parts[0], $parts[1], (string) ($options['discovery'] ?? 'convention'), $options);
 
             return $this->renderScopedCapability($parts[0], $parts[1], $options);
         }
-        $this->scan();
+        $this->scanConcept($query, null, (string) ($options['discovery'] ?? 'convention'), $options);
 
         return $this->renderDomain($query, $options);
     }
@@ -166,12 +189,17 @@ final class ProjectExplorer
                     continue;
                 }
                 if ($this->isSourcePath($relative)) {
-                    if ($sourceFilter !== null && !$sourceFilter($path, $relative)) {
-                        continue;
+                    $this->scanFiles['eligible'][$relative] = true;
+                    if ($sourceFilter !== null) {
+                        $selectionStart = microtime(true);
+                        $accepted = $sourceFilter($path, $relative);
+                        $this->scanStats['selectionTime'] += microtime(true) - $selectionStart;
+                        if (!$accepted) {
+                            continue;
+                        }
                     }
-                    foreach ($this->indexer->indexFile($path, $relative) as $declaration) {
-                        $this->addDeclaration($declaration);
-                    }
+                    $this->scanFiles['candidates'][$relative] = true;
+                    $this->indexSourceFile($path, $relative);
                 }
                 continue;
             }
@@ -180,6 +208,30 @@ final class ProjectExplorer
             }
         }
 
+        $this->sortScannedArtifacts();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function indexSourceFile(string $path, string $relative): array
+    {
+        if (array_key_exists($relative, $this->scanFiles['tokenized'])) {
+            return [];
+        }
+        $this->scanFiles['tokenized'][$relative] = true;
+        $extractionStart = microtime(true);
+        $fileDeclarations = $this->indexer->indexFile($path, $relative);
+        $this->scanStats['extractionTime'] += microtime(true) - $extractionStart;
+        foreach ($fileDeclarations as $declaration) {
+            $this->addDeclaration($declaration);
+        }
+
+        return $fileDeclarations;
+    }
+
+    private function sortScannedArtifacts(): void
+    {
         usort(
             $this->declarations,
             static fn(array $left, array $right): int => [$left['fqcn'], $left['file']] <=> [$right['fqcn'], $right['file']],
@@ -202,7 +254,10 @@ final class ProjectExplorer
         }
         $declaration['searchableText'] = implode(' ', array_filter($searchable));
         $this->declarations[] = $declaration;
-        $this->byFqcn[strtolower($declaration['fqcn'])] = $declaration;
+        $fqcnKey = strtolower($declaration['fqcn']);
+        if (!array_key_exists($fqcnKey, $this->byFqcn) || strcmp($declaration['file'], $this->byFqcn[$fqcnKey]['file']) > 0) {
+            $this->byFqcn[$fqcnKey] = $declaration;
+        }
         $this->byShortName[strtolower($declaration['name'])][] = $declaration;
     }
 
@@ -401,6 +456,8 @@ final class ProjectExplorer
                 $reason = 'explicit';
             } elseif ($this->matches($query, $declaration['searchableText'])) {
                 $reason = 'match';
+            } elseif (array_key_exists($declaration['file'], $this->localityFiles)) {
+                $reason = 'nearby';
             }
             if ($reason !== null) {
                 $selected[$declaration['fqcn']] = ['declaration' => $declaration, 'reason' => $reason];
@@ -419,7 +476,7 @@ final class ProjectExplorer
         ));
         $documents = array_values(array_filter(
             $this->artifacts,
-            fn(array $artifact): bool => $artifact['kind'] === 'documentation' && $this->matches($query, $artifact['path']),
+            fn(array $artifact): bool => $artifact['kind'] === 'documentation' && $this->artifactMatches($query, $artifact),
         ));
         $artifactResults = $kindFilter === '' && ($templates !== [] || $tests !== [] || $documents !== []);
         if ($selected === [] && !$artifactResults) {
@@ -435,14 +492,17 @@ final class ProjectExplorer
         foreach (array_values($selected) as $item) {
             foreach ($this->explorationReferences($item['declaration'], $query, $key) as $reference) {
                 $target = $this->byFqcn[strtolower($reference)] ?? null;
-                if ($target !== null && !array_key_exists($target['fqcn'], $selected)) {
+                if (
+                    $target !== null
+                    && (!array_key_exists($target['fqcn'], $selected) || $selected[$target['fqcn']]['reason'] === 'nearby')
+                ) {
                     $selected[$target['fqcn']] = ['declaration' => $target, 'reason' => 'related'];
                 }
             }
         }
 
         foreach ($this->declarations as $candidate) {
-            if (array_key_exists($candidate['fqcn'], $selected)) {
+            if (array_key_exists($candidate['fqcn'], $selected) && $selected[$candidate['fqcn']]['reason'] !== 'nearby') {
                 continue;
             }
             foreach ($candidate['methods'] ?? [] as $method) {
@@ -688,7 +748,7 @@ final class ProjectExplorer
             $this->artifacts,
             fn(array $artifact): bool => (
                 $artifact['kind'] === 'documentation'
-                && ($this->matches($capability, $artifact['path']) || $this->matches($domainQuery, $artifact['path']))
+                && ($this->artifactMatches($capability, $artifact) || $this->artifactMatches($domainQuery, $artifact))
             ),
         ));
         $this->appendArtifactSection($lines, 'DOCUMENTATION', $documents, $options);
@@ -916,6 +976,328 @@ final class ProjectExplorer
         return $normalized;
     }
 
+    /**
+     * @return array{eligible: int, candidates: int, tokenized: int, selectionTime: float, extractionTime: float}
+     */
+    public function scanStats(): array
+    {
+        return [
+            'eligible' => count($this->scanFiles['eligible']),
+            'candidates' => count($this->scanFiles['candidates']),
+            'tokenized' => count($this->scanFiles['tokenized']),
+            'selectionTime' => $this->scanStats['selectionTime'],
+            'extractionTime' => $this->scanStats['extractionTime'],
+        ];
+    }
+
+    private function scanConcept(
+        string $domainQuery,
+        ?string $capability = null,
+        string $strategy = 'convention',
+        array $options = [],
+    ): void {
+        if ($strategy === 'full') {
+            $this->scan();
+
+            return;
+        }
+
+        $this->localityFiles = [];
+        $this->scan($this->conceptScanFilter($domainQuery, $capability));
+        if ($strategy === 'lexical') {
+            return;
+        }
+
+        $this->indexConceptNeighborhoods(array_keys($this->scanFiles['candidates']), $domainQuery . ' ' . (string) $capability);
+        [$seedNames, $seedReferences] = $this->conceptSeedEvidence($domainQuery, $capability, $options);
+        $this->expandReferenceFiles($seedReferences);
+        if ($capability === null) {
+            $this->indexFilesContainingAny($seedNames);
+        }
+
+        $this->sortScannedArtifacts();
+    }
+
+    /**
+     * @param list<string> $initialCandidates
+     */
+    private function indexConceptNeighborhoods(array $initialCandidates, string $query): void
+    {
+        $words = $this->words($query);
+        if ($words === []) {
+            return;
+        }
+        $matches = [];
+        $directories = [];
+        foreach ($initialCandidates as $relative) {
+            $directory = dirname($relative);
+            $directoryText = str_replace(['/', '-', '_'], ' ', strtolower($directory));
+            $basename = strtolower(pathinfo($relative, PATHINFO_FILENAME));
+            foreach ($words as $word) {
+                if (str_contains($basename, $word)) {
+                    $matches[$directory][strtolower($relative)] = true;
+                }
+                if (str_contains($directoryText, $word)) {
+                    $directories[$directory] = true;
+                }
+            }
+        }
+        foreach ($matches as $directory => $files) {
+            if (count($files) > 1) {
+                $directories[$directory] = true;
+            }
+        }
+        if ($directories === []) {
+            return;
+        }
+
+        $directorySizes = [];
+        foreach (array_keys($this->scanFiles['eligible']) as $relative) {
+            $directory = dirname($relative);
+            $directorySizes[$directory] = ($directorySizes[$directory] ?? 0) + 1;
+        }
+
+        $files = [];
+        foreach (array_keys($this->scanFiles['eligible']) as $relative) {
+            $directory = dirname($relative);
+            if (array_key_exists($directory, $directories) && ($directorySizes[$directory] ?? 0) <= 24) {
+                $files[] = $relative;
+            }
+        }
+        foreach ($files as $relative) {
+            if (!array_key_exists($relative, $this->scanFiles['candidates'])) {
+                $this->localityFiles[$relative] = true;
+            }
+        }
+        $this->indexCandidateFiles($files);
+    }
+
+    /**
+     * @return array{list<string>, list<string>}
+     */
+    private function conceptSeedEvidence(string $domainQuery, ?string $capability, array $options): array
+    {
+        $names = [];
+        $references = [];
+        if ($capability !== null) {
+            $domainKey = $this->resolveGroup($domainQuery) ?? $this->slug($domainQuery);
+            $scopedAssociation = $domainQuery . ':' . $capability;
+            $operations = [];
+            foreach ($this->declarations as $declaration) {
+                $inDomain =
+                    $declaration['domain'] === $domainKey
+                    || $this->hasDiscoverAssociation($declaration, $domainQuery)
+                    || $this->matches($domainQuery, $declaration['searchableText']);
+                foreach ($declaration['methods'] ?? [] as $method) {
+                    $explicit = $this->methodHasDiscoverAssociation($method, $scopedAssociation);
+                    if ($this->isHiddenMagicMethod($method['name'], $explicit)) {
+                        continue;
+                    }
+                    $methodMatches = $this->matches($capability, $method['name'] . ' ' . $method['doc']);
+                    $publicCapabilityEntrypoint =
+                        ($method['visibility'] ?? 'public') === 'public'
+                        && $this->matches($capability, $declaration['name'] . ' ' . $declaration['doc']);
+                    if (!$explicit && (!$inDomain || !$methodMatches && !$publicCapabilityEntrypoint)) {
+                        continue;
+                    }
+                    $operations[] = [
+                        'declaration' => $declaration,
+                        'method' => $method,
+                        'reason' => $explicit ? 'explicit' : 'match',
+                    ];
+                }
+            }
+
+            $operations = $this->sortOperations($operations, $domainKey, $capability);
+            $operationLimit = $options['all'] ?? false ? PHP_INT_MAX : max(1, (int) ($options['limit'] ?? 8));
+            foreach (array_slice($operations, 0, $operationLimit) as $operation) {
+                $method = $operation['method'];
+                $names[] = $operation['declaration']['name'];
+                $methodReferences = $method['references'] ?? [];
+                foreach ($method['parameters'] ?? [] as $parameter) {
+                    array_push($methodReferences, ...$parameter['types']);
+                }
+                array_push($references, ...$methodReferences, ...$method['returnTypes'] ?? []);
+            }
+
+            return [array_values(array_unique($names)), array_values(array_unique($references))];
+        }
+
+        $domainKey = $this->resolveGroup($domainQuery);
+        foreach ($this->declarations as $declaration) {
+            $selected =
+                $domainKey !== null && $declaration['domain'] === $domainKey
+                || $this->hasDiscoverAssociation($declaration, $domainQuery)
+                || $this->matches($domainQuery, $declaration['searchableText']);
+            if (!$selected) {
+                continue;
+            }
+            $names[] = $declaration['name'];
+            array_push($references, ...$declaration['references'] ?? []);
+        }
+
+        return [array_values(array_unique($names)), array_values(array_unique($references))];
+    }
+
+    /**
+     * @param list<string> $references
+     * @return list<array<string, mixed>>
+     */
+    private function expandReferenceFiles(array $references): array
+    {
+        $files = [];
+        foreach ($references as $reference) {
+            $reference = ltrim($reference, '?');
+            $shortName = $this->shortSymbolName($reference);
+            if ($shortName === '' || $this->isBuiltinTypeName($shortName)) {
+                continue;
+            }
+            $mapped = $this->discoveredSymbolFiles[strtolower($reference)] ?? null;
+            if ($mapped !== null) {
+                $files[$mapped] = true;
+                continue;
+            }
+            foreach (array_keys($this->scanFiles['eligible']) as $relative) {
+                if (strcasecmp(basename($relative), $shortName . '.php') === 0) {
+                    $files[$relative] = true;
+                }
+            }
+        }
+
+        return $this->indexCandidateFiles(array_keys($files));
+    }
+
+    /**
+     * @param list<string> $names
+     * @return list<array<string, mixed>>
+     */
+    private function indexFilesContainingAny(array $names): array
+    {
+        $needles = [];
+        foreach ($names as $name) {
+            $name = strtolower($this->shortSymbolName($name));
+            if ($name !== '' && !$this->isBuiltinTypeName($name)) {
+                $needles[$name] = true;
+            }
+        }
+        $needles = array_keys($needles);
+        if ($needles === []) {
+            return [];
+        }
+
+        $files = [];
+        $selectionStart = microtime(true);
+        foreach (array_keys($this->scanFiles['eligible']) as $relative) {
+            if (array_key_exists($relative, $this->scanFiles['tokenized'])) {
+                continue;
+            }
+            $source = file_get_contents($this->root . '/' . $relative);
+            if ($source === false) {
+                continue;
+            }
+            $haystack = strtolower($source);
+            foreach ($needles as $needle) {
+                $pattern = '/(?<![a-z0-9_\x80-\xff])' . preg_quote($needle, '/') . '(?![a-z0-9_\x80-\xff])/';
+                if (preg_match($pattern, $haystack) === 1) {
+                    $files[$relative] = true;
+                    break;
+                }
+            }
+        }
+        $this->scanStats['selectionTime'] += microtime(true) - $selectionStart;
+
+        return $this->indexCandidateFiles(array_keys($files));
+    }
+
+    /**
+     * @param list<string> $files
+     * @return list<array<string, mixed>>
+     */
+    private function indexCandidateFiles(array $files): array
+    {
+        sort($files);
+        $declarations = [];
+        foreach ($files as $relative) {
+            if (!array_key_exists($relative, $this->scanFiles['eligible'])) {
+                continue;
+            }
+            $this->scanFiles['candidates'][$relative] = true;
+            array_push($declarations, ...$this->indexSourceFile($this->root . '/' . $relative, $relative));
+        }
+
+        return $declarations;
+    }
+
+    private function conceptScanFilter(string $domainQuery, ?string $capability): \Closure
+    {
+        $needles = $this->words($domainQuery . ' ' . (string) $capability);
+
+        return function (string $path, string $relative) use ($needles): bool {
+            $source = file_get_contents($path);
+            if ($source === false) {
+                return false;
+            }
+            $this->registerDiscoveredSymbols($source, $relative);
+            if ($needles === []) {
+                return true;
+            }
+            $haystack = strtolower($relative . '\n' . $source);
+            foreach ($needles as $needle) {
+                if (!str_contains($haystack, $needle)) {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+    }
+
+    private function registerDiscoveredSymbols(string $source, string $relative): void
+    {
+        // This lightweight map is discovery evidence only; PhpSourceIndexer remains
+        // the authority for parsed declarations.
+        if (preg_match('/^\s*namespace\s+([^;{]+)/m', $source, $namespaceMatch) !== 1) {
+            return;
+        }
+        $namespace = trim($namespaceMatch[1], " \\");
+        preg_match_all(
+            '/\b(?:final\s+|abstract\s+|readonly\s+)*(?:class|interface|trait|enum)\s+([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/i',
+            $source,
+            $declarations,
+        );
+        foreach ($declarations[1] as $name) {
+            $fqcn = ($namespace === '' ? '' : $namespace . '\\') . $name;
+            $this->discoveredSymbolFiles[strtolower($fqcn)] = $relative;
+            $this->discoveredShortNames[strtolower($name)][$relative] = true;
+        }
+    }
+
+    private function isBuiltinTypeName(string $name): bool
+    {
+        return in_array(
+            strtolower($name),
+            [
+                'array',
+                'bool',
+                'callable',
+                'false',
+                'float',
+                'int',
+                'iterable',
+                'mixed',
+                'never',
+                'null',
+                'object',
+                'self',
+                'static',
+                'string',
+                'true',
+                'void',
+            ],
+            true,
+        );
+    }
+
     private function scanSymbolSummary(string $query): void
     {
         $queryName = $this->shortSymbolName($query);
@@ -923,6 +1305,7 @@ final class ProjectExplorer
         [$declaration] = $this->resolveSymbol($query);
         if ($declaration === null) {
             $this->declarations = null;
+            $this->scanFiles = ['eligible' => [], 'candidates' => [], 'tokenized' => []];
             $this->scan($this->symbolScanFilter($query));
             [$declaration] = $this->resolveSymbol($query);
         }
@@ -935,6 +1318,7 @@ final class ProjectExplorer
             $names[] = $this->shortSymbolName($reference);
         }
         $this->declarations = null;
+        $this->scanFiles = ['eligible' => [], 'candidates' => [], 'tokenized' => []];
         $this->scan($this->symbolListScanFilter($names));
     }
 
@@ -1111,9 +1495,9 @@ final class ProjectExplorer
         $counts = [];
         foreach ($declarations as $declaration) {
             foreach ($declaration['references'] ?? [] as $reference) {
-                $target = $this->byFqcn[strtolower($reference)] ?? null;
-                if ($target !== null && $target['domain'] !== $selectedDomain) {
-                    $counts[$target['domain']] = ($counts[$target['domain']] ?? 0) + 1;
+                $domain = $this->referenceDomain($reference);
+                if ($domain !== null && $domain !== $selectedDomain) {
+                    $counts[$domain] = ($counts[$domain] ?? 0) + 1;
                 }
             }
         }
@@ -1128,6 +1512,30 @@ final class ProjectExplorer
         });
 
         return array_column($rows, 'count', 'domain');
+    }
+
+    private function referenceDomain(string $reference): ?string
+    {
+        $reference = ltrim($reference, '?');
+        $target = $this->byFqcn[strtolower($reference)] ?? null;
+        if ($target !== null) {
+            return $target['domain'];
+        }
+        $file = $this->discoveredSymbolFiles[strtolower($reference)] ?? null;
+        if ($file === null) {
+            return null;
+        }
+        $namespace = '';
+        $separator = strrpos($reference, '\\');
+        if ($separator !== false) {
+            $namespace = substr($reference, 0, $separator);
+        }
+
+        return $this->inferDomain([
+            'attributes' => [],
+            'file' => $file,
+            'namespace' => $namespace,
+        ]);
     }
 
     /**
@@ -1293,7 +1701,31 @@ final class ProjectExplorer
 
     private function reasonRank(string $reason): int
     {
-        return ['explicit' => 0, 'domain' => 1, 'match' => 2, 'related' => 3][$reason] ?? 4;
+        return ['explicit' => 0, 'domain' => 1, 'match' => 2, 'nearby' => 3, 'related' => 4][$reason] ?? 5;
+    }
+
+    /**
+     * @param array{kind: string, path: string, name: string, words: string} $artifact
+     */
+    private function artifactMatches(string $query, array $artifact): bool
+    {
+        if ($this->matches($query, $artifact['path'])) {
+            return true;
+        }
+        if (
+            $artifact['kind'] !== 'documentation'
+            || strcasecmp(basename($artifact['path']), 'README.md') !== 0
+            || !str_contains($artifact['path'], '/')
+            || str_starts_with($artifact['path'], 'docs/')
+        ) {
+            return false;
+        }
+        $source = file_get_contents($this->root . '/' . $artifact['path']);
+        if ($source === false) {
+            return false;
+        }
+
+        return $this->matches($query, substr($source, 0, 16_384));
     }
 
     /**
@@ -1472,7 +1904,8 @@ final class ProjectExplorer
      */
     private function displayDeclarationName(array $declaration): string
     {
-        if (count($this->byShortName[strtolower($declaration['name'])] ?? []) > 1) {
+        $shortName = strtolower($declaration['name']);
+        if (count($this->byShortName[$shortName] ?? []) > 1 || count($this->discoveredShortNames[$shortName] ?? []) > 1) {
             return $declaration['fqcn'];
         }
 

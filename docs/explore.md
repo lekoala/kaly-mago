@@ -58,12 +58,60 @@ vendor/bin/kaly-mago explore booking --kind=enum
 vendor/bin/kaly-mago explore booking --kind=entity
 vendor/bin/kaly-mago explore booking --limit=3
 vendor/bin/kaly-mago explore booking --all
+vendor/bin/kaly-mago explore booking --discovery=full
 ```
 
 Inventories are deliberately bounded. Omitted rows are reported explicitly, for
 example `8 shown / 14 found`; they are never silently discarded. Related groups
 are ranked by their number of direct declaration links and capped at five, with
 additional groups reported as omitted.
+
+## Discovery strategies
+
+Concept and scoped queries use `--discovery=convention` by default. Three
+experimental strategies are available:
+
+| Strategy | Behavior |
+|---|---|
+| `full` | Tokenizes every eligible source file, as the first prototype did |
+| `lexical` | Tokenizes only files whose path or source contains the query words |
+| `convention` | Starts with the same lexical evidence, then expands through lightweight symbol discovery, direct references, reverse references and small concept directories |
+
+The unfiltered project overview remains exhaustive. Exact symbol and file-line
+lookups keep their existing exact-match prefilter; these strategies apply to
+domain/concept inventories and scoped capability queries.
+
+`lexical` is the cheapest mode but deliberately narrows semantics: it preserves
+direct lexical matches and explicit associations, while related declarations,
+reverse participants and related groups can be absent. It is useful when only
+direct matches are needed.
+
+`convention` is the default because predictable file placement and consistent
+vocabulary are useful discovery evidence. It first performs one inexpensive
+content/path scan, recording a lightweight namespace/class-name map without
+tokenizing every file. It tokenizes direct candidates, then parses only files
+needed for direct structural references or direct reverse references. Recognizable
+concept directories may also contribute neighboring declarations. This expansion
+is intentionally conservative: repeated strong declaration-name evidence or a
+matching directory is required, directories larger than 24 source files are not
+expanded merely for locality, and unexpected lexical matches outside the expected
+module remain visible.
+
+A declaration included only because it neighbors a recognizable concept cluster
+is marked `[nearby]` rather than `[domain]`, `[match]` or `[explicit]`. This is a
+deliberate semantic addition of the convention strategy; `full` does not infer
+such neighborhood participation. Nearby rows are evidence for inspection, not
+proof of runtime participation. File placement is never treated as an absolute
+guarantee.
+
+Nested `README.md` files outside `docs/` receive additional visibility. For
+those local README files only, the first 16 KiB of content are matched as well
+as the path, so a README explaining a cross-module responsibility can appear
+even when its filename is generic. Other Markdown documentation remains
+path-matched; large document content is not indexed semantically.
+
+The implementation remains stateless: no persistent cache, mandatory dependency,
+native component, synonym engine, domain registry or project-specific adapter.
 
 ## What the command discovers
 
@@ -79,7 +127,7 @@ Depending on the query, output can include:
 - direct parameter, return, property, instantiation and class-reference types;
 - existing PHPDoc summaries;
 - templates, tests and related Markdown documentation;
-- the reason a row appears: `[domain]`, `[match]`, `[explicit]` or `[related]`.
+- the reason a row appears: `[domain]`, `[match]`, `[explicit]`, `[nearby]` or `[related]`.
 
 `Class::method` and `file.php:line` retrieval preserve the original source text
 of the declaration, including attributes and PHPDoc. They do not execute the

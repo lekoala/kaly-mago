@@ -569,6 +569,82 @@ checkExplore(
     $conventionalOverview['output'] . $conventionalSymbol['output'],
 );
 
+$fullBooking = explore(['booking', '--discovery=full'], $fixture);
+$conventionBooking = explore(['booking', '--discovery=convention'], $fixture);
+$fullScoped = explore(['booking:confirm', '--discovery=full'], $fixture);
+$conventionScoped = explore(['booking:confirm', '--discovery=convention'], $fixture);
+$fullConventional = explore(['controllers', '--discovery=full'], $conventional);
+$conventionConventional = explore(['controllers', '--discovery=convention'], $conventional);
+checkExplore(
+    'convention-aware selection preserves existing domain, scoped and technical-directory output',
+    $conventionBooking['status'] === 0
+    && $conventionScoped['status'] === 0
+    && $conventionConventional['status'] === 0
+    && $conventionBooking['output'] === $fullBooking['output']
+    && $conventionScoped['output'] === $fullScoped['output']
+    && $conventionConventional['output'] === $fullConventional['output'],
+    json_encode([
+        'booking' => [$fullBooking['status'], $conventionBooking['status']],
+        'scoped' => [$fullScoped['status'], $conventionScoped['status']],
+        'conventional' => [$fullConventional['status'], $conventionConventional['status']],
+    ]),
+);
+
+$locality = $package . '/tests/fixtures/explore/locality-app';
+$localityDomain = explore(['reservation', '--discovery=convention'], $locality);
+$localityLexical = explore(['reservation', '--discovery=lexical'], $locality);
+$localityScoped = explore(['reservation:reserve', '--discovery=convention'], $locality);
+checkExplore(
+    'architectural locality preserves cross-module matches and exposes nearby concept declarations',
+    $localityDomain['status'] === 0
+    && containsAll($localityDomain['output'], [
+        'ReservationStore',
+        'ReservationInvoice',
+        'PdoReservationStore',
+        'AllocationAudit',
+        '[nearby]',
+        'src/Booking/Operations/README.md',
+    ])
+    && !str_contains($localityLexical['output'], 'AllocationAudit')
+    && $localityScoped['status'] === 0
+    && containsAll($localityScoped['output'], [
+        'ReservationShipmentHandler::reserve',
+        'ReservationReminderHandler::reserve',
+        'src/Booking/Operations/README.md',
+    ]),
+    $localityDomain['output'] . $localityLexical['output'] . $localityScoped['output'],
+);
+
+$lexicalExplorer = new Kaly\Mago\Explore\ProjectExplorer($locality);
+$lexicalExplorer->explore('reservation', ['discovery' => 'lexical']);
+$conventionExplorer = new Kaly\Mago\Explore\ProjectExplorer($locality);
+$conventionExplorer->explore('reservation', ['discovery' => 'convention']);
+$lexicalStats = $lexicalExplorer->scanStats();
+$conventionStats = $conventionExplorer->scanStats();
+checkExplore(
+    'concept-directory evidence expands candidates without indexing the whole project',
+    $conventionStats['tokenized'] === ($lexicalStats['tokenized'] + 1) && $conventionStats['tokenized'] < $conventionStats['eligible'],
+    json_encode(['lexical' => $lexicalStats, 'convention' => $conventionStats]),
+);
+
+$invalidDiscovery = explore(['booking', '--discovery=semantic'], $fixture);
+checkExplore(
+    'invalid discovery strategies are actionable and use the documented exit code',
+    $invalidDiscovery['status'] === 2 && str_contains($invalidDiscovery['error'], 'Unknown discovery strategy'),
+    $invalidDiscovery['output'] . $invalidDiscovery['error'],
+);
+
+$overviewExplorer = new Kaly\Mago\Explore\ProjectExplorer($fixture);
+$overviewExplorer->explore(null, ['discovery' => 'lexical']);
+$overviewStats = $overviewExplorer->scanStats();
+checkExplore(
+    'unfiltered project overview remains exhaustive for every discovery strategy',
+    $overviewStats['eligible'] > 0
+    && $overviewStats['candidates'] === $overviewStats['eligible']
+    && $overviewStats['tokenized'] === $overviewStats['eligible'],
+    json_encode($overviewStats),
+);
+
 if ($failures > 0) {
     throw new RuntimeException($failures . ' explore corpus assertion(s) failed');
 }
