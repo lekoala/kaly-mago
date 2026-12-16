@@ -61,7 +61,9 @@ vendor/bin/kaly-mago explore booking --all
 ```
 
 Inventories are deliberately bounded. Omitted rows are reported explicitly, for
-example `8 shown / 14 found`; they are never silently discarded.
+example `8 shown / 14 found`; they are never silently discarded. Related groups
+are ranked by their number of direct declaration links and capped at five, with
+additional groups reported as omitted.
 
 ## What the command discovers
 
@@ -239,7 +241,9 @@ Current limitations to evaluate before stabilization:
 
 The prototype is stateless and scans the project on each invocation. Exact
 `Class::method` and `file.php:line` lookups prefilter candidate source files
-before tokenization; broad inventories still scan every configured source file.
+before tokenization. Symbol summaries use the same prefilter, then rescan only
+the target and its direct reference candidates so dependency and relationship
+rows remain available; broad inventories still scan every configured source file.
 Measured results and real-repository comparisons are recorded in
 [explore-evaluation.md](explore-evaluation.md). Those measurements are evidence
 for the experiment, not performance guarantees.
