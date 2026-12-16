@@ -265,6 +265,8 @@ The strategy is not free. Kaly's broad `middleware` concept still required 135 o
 
 The broader conclusion is that explore benefits from naturally discoverable architecture: predictable source locations, consistent vocabulary and small cohesive concept directories reduce the amount of parsing needed. It should not require project-wide annotations, a mandatory registry, a synonym engine or a persistent cache. `full` remains available as an exhaustive control, `lexical` as a deliberately narrower direct-match mode, and `convention` as the default experimental balance.
 
+The lightweight symbol map intentionally recognizes the common PHP project shape: class-like declarations in one namespace per file. Multiple-namespace files, declarations generated through unusual syntax and non-conventional file names can still reduce selectivity or require the exhaustive control. This heuristic is discovery evidence, not a second PHP parser; `PhpSourceIndexer` remains the authority for every file actually selected.
+
 ## Positive findings
 
 ### 1. Exact navigation replaces arbitrary windows

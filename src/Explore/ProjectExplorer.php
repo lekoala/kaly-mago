@@ -1256,12 +1256,12 @@ final class ProjectExplorer
     {
         // This lightweight map is discovery evidence only; PhpSourceIndexer remains
         // the authority for parsed declarations.
-        if (preg_match('/^\s*namespace\s+([^;{]+)/m', $source, $namespaceMatch) !== 1) {
-            return;
+        $namespace = '';
+        if (preg_match('/^\s*namespace\s+([^;{]+)/m', $source, $namespaceMatch) === 1) {
+            $namespace = trim($namespaceMatch[1], " \\");
         }
-        $namespace = trim($namespaceMatch[1], " \\");
         preg_match_all(
-            '/\b(?:final\s+|abstract\s+|readonly\s+)*(?:class|interface|trait|enum)\s+([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/i',
+            '/^\s*(?:final\s+|abstract\s+|readonly\s+)*(?:class|interface|trait|enum)\s+([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/mi',
             $source,
             $declarations,
         );
