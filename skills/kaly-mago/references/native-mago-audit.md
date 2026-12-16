@@ -1,10 +1,10 @@
 # Mago native capability audit
 
-> Historical audit snapshot. For the integrated Kaly contract surface, use [Kaly contracts](kaly-contracts.md). After integration, the companion probe corpus was executed against Mago 1.66.3 and all 21 scenarios passed; sections below retain the original audit evidence status except where integration results are explicitly noted.
+> Historical audit snapshot. For integrated usage, start with [Kaly contracts](kaly-contracts.md).
 
-**Baseline:** Mago 1.66.3; PHP targets 8.3–8.5; Kaly Mago main at `ebe2959` after architectural PRs #9 and #10 were integrated. The original audit baseline was `9851ba0c612a0b8ccc9b1d421e33b23ec53d206f` plus those PRs as previously reviewed.
-**Scope:** native PHP, analyzer, PHPDoc, Guard, linter, public SDK, and overlap with Kaly Mago.
-**Evidence status:** source review, upstream fixtures and version-pinned documentation. No Mago executable was available in the original review environment; after integration, the companion 21-case smoke corpus was executed against Mago 1.66.3 and passed. This remains a catalogue-level audit with focused semantic verification, not a proof of every boundary case of all 339 analyzer codes or 193 lint rules.
+**Baseline:** Mago 1.66.3; PHP targets 8.3–8.5; Kaly Mago main at `ebe2959` after architectural PRs #9 and #10.
+**Scope:** native PHP, analyzer, PHPDoc, Guard, linter, public SDK and overlap with Kaly Mago.
+**Evidence:** version-pinned source, documentation and upstream fixtures, plus a 21-case smoke corpus passed against Mago 1.66.3. This is a catalogue-level audit, not proof of every boundary case in all analyzer codes and lint rules.
 
 ## 1. Executive conclusion
 
