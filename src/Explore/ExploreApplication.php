@@ -22,7 +22,7 @@ final class ExploreApplication
         array_shift($argv);
         $command = array_shift($argv);
         if ($command !== 'explore') {
-            fwrite(STDERR, self::usage());
+            fwrite(STDERR, self::terminalSafe(self::usage()));
 
             return self::USAGE;
         }
@@ -35,7 +35,7 @@ final class ExploreApplication
         $limit = 8;
         foreach ($argv as $argument) {
             if ($argument === '--help' || $argument === '-h') {
-                fwrite(STDOUT, self::usage());
+                fwrite(STDOUT, self::terminalSafe(self::usage()));
 
                 return self::SUCCESS;
             }
@@ -56,12 +56,12 @@ final class ExploreApplication
                 continue;
             }
             if (str_starts_with($argument, '--')) {
-                fwrite(STDERR, "Unknown option `{$argument}`.\n\n" . self::usage());
+                fwrite(STDERR, self::terminalSafe("Unknown option `{$argument}`.\n\n" . self::usage()));
 
                 return self::USAGE;
             }
             if ($query !== null) {
-                fwrite(STDERR, "Only one exploration query may be supplied.\n\n" . self::usage());
+                fwrite(STDERR, self::terminalSafe("Only one exploration query may be supplied.\n\n" . self::usage()));
 
                 return self::USAGE;
             }
@@ -72,14 +72,30 @@ final class ExploreApplication
             $explorer = new ProjectExplorer($path);
             $result = $explorer->explore($query, ['kind' => $kind, 'all' => $all, 'limit' => $limit]);
         } catch (\InvalidArgumentException|\RuntimeException $exception) {
-            fwrite(STDERR, 'Error: ' . $exception->getMessage() . "\n");
+            fwrite(STDERR, self::terminalSafe('Error: ' . $exception->getMessage() . "\n"));
 
             return self::USAGE;
         }
 
-        fwrite(STDOUT, $result['output']);
+        fwrite(STDOUT, self::terminalSafe($result['output']));
 
         return $result['status'];
+    }
+
+    private static function terminalSafe(string $output): string
+    {
+        $asciiSafe = preg_replace_callback(
+            '/[\x00-\x08\x0B-\x1F\x7F]/',
+            static fn(array $matches): string => sprintf('\\x%02X', ord($matches[0])),
+            $output,
+        );
+        $safe = preg_replace_callback(
+            '/\xC2[\x80-\x9F]/',
+            static fn(array $matches): string => sprintf('\\u%04X', ord($matches[0][1])),
+            $asciiSafe ?? $output,
+        );
+
+        return $safe ?? $output;
     }
 
     private static function usage(): string

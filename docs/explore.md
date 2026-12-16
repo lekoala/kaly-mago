@@ -83,6 +83,15 @@ Depending on the query, output can include:
 of the declaration, including attributes and PHPDoc. They do not execute the
 method, boot the application, instantiate services or use reflection.
 
+This is complete source retrieval, not byte-identical extraction. Output is
+terminal-safe everywhere, including source text, paths, metadata and diagnostics:
+newline and tab are preserved, while other C0/C1 control characters and DEL are
+rendered visibly as `\xHH` or `\u00HH`. Ordinary whitespace, indentation,
+documentation, attributes and complete declaration bodies are unchanged. The
+behavior is deterministic regardless of whether stdout is a terminal. A byte-exact
+`--raw` mode can be considered later if a real consumer needs one; it is
+intentionally absent from this prototype.
+
 Scoped exploration such as `booking:confirm` combines lexical evidence. Method
 names and documentation are primary evidence. A class name can make its public
 methods candidate entry points, but does not make every private implementation

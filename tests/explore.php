@@ -256,6 +256,33 @@ checkExplore(
     $compactMethod['output'],
 );
 
+file_put_contents(
+    $compactWorkspace . "/src/Control\x1BProbe.php",
+    "<?php\nnamespace CompactFixture;\nfinal class ControlProbe\n{\n    public function render(): string\n    {\n        return 'unsafe"
+    . "\x1B"
+    . "\xc2\x85"
+    . "value';\n    }\n}\n",
+);
+$controlMethod = explore(['ControlProbe::render'], $compactWorkspace);
+checkExplore(
+    'terminal control characters are visibly escaped throughout output',
+    $controlMethod['status'] === 0
+    && str_contains($controlMethod['output'], 'src/Control\\x1BProbe.php')
+    && str_contains($controlMethod['output'], "return 'unsafe\\x1B\\u0085value';")
+    && !str_contains($controlMethod['output'], "\x1B")
+    && !str_contains($controlMethod['output'], "\xc2\x85"),
+    $controlMethod['output'],
+);
+
+$controlDiagnostic = explore(["--invalid\x1Boption"], $fixture);
+checkExplore(
+    'terminal control characters are visibly escaped in diagnostics',
+    $controlDiagnostic['status'] === 2
+    && str_contains($controlDiagnostic['error'], '--invalid\\x1Boption')
+    && !str_contains($controlDiagnostic['error'], "\x1B"),
+    $controlDiagnostic['error'],
+);
+
 $fileLine = explore(['src/Booking/BookingService.php:30'], $fixture);
 $docLine = explore(['src/Booking/BookingService.php:24'], $fixture);
 checkExplore(
