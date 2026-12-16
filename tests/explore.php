@@ -590,6 +590,17 @@ checkExplore(
     ]),
 );
 
+$domainAttributes = $package . '/tests/fixtures/explore/domain-attr-app';
+$fullDomainAttributes = explore(['booking', '--discovery=full'], $domainAttributes);
+$conventionDomainAttributes = explore(['booking', '--discovery=convention'], $domainAttributes);
+checkExplore(
+    'selective scans preserve explicit domain ownership in related groups',
+    $conventionDomainAttributes['status'] === 0
+    && $conventionDomainAttributes['output'] === $fullDomainAttributes['output']
+    && str_contains($conventionDomainAttributes['output'], 'Related groups: Ledger, Shared'),
+    $conventionDomainAttributes['output'] . $fullDomainAttributes['output'],
+);
+
 $locality = $package . '/tests/fixtures/explore/locality-app';
 $localityDomain = explore(['reservation', '--discovery=convention'], $locality);
 $localityLexical = explore(['reservation', '--discovery=lexical'], $locality);
