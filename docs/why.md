@@ -27,10 +27,13 @@ An archive can be:
 - a local directory, relative to `--path` unless absolute, containing files such
   as `GH-127.md`;
 - a Git archive ref and directory written as `REF:DIRECTORY`, containing
-  `DIRECTORY/GH-127.md` at that ref. A colon in `--archive` always selects this
-  Git syntax; local directories containing a colon are not supported. Git refs
-  and archive directories are limited to portable ASCII letters, digits, dots,
-  underscores, slashes and hyphens.
+  `DIRECTORY/GH-127.md` at that ref. Absolute Windows directory paths such as
+  `C:\archives\issues` or `C:/archives/issues` are recognized as local paths
+  before this syntax; other local directories containing a colon are not
+  supported. Git refs and archive directories are limited to portable ASCII
+  letters, digits, dots, underscores, slashes and hyphens. Git archive
+  directories are repository-root-relative, even when `--path` selects a project
+  subdirectory inside the repository.
 
 A project can configure its usual archive in the existing
 `kaly-mago-explore.json` file:
@@ -61,11 +64,11 @@ missing record.
 
 Git lookup is strictly local. The command passes `--no-lazy-fetch` to Git and
 never runs `git fetch`, so partial-clone lazy retrieval and network access are
-disabled. If the object is not already local, lookup fails explicitly. Git
-archive lookup therefore requires a Git version supporting `--no-lazy-fetch`
-(Git 2.45 or newer); older versions fail explicitly rather than risking network
-access. Archive creation, synchronization and retention remain entirely
-project-owned.
+disabled. If the object is not already local, lookup fails explicitly. Only Git
+archive lookup requires a Git version supporting `--no-lazy-fetch` (Git 2.45 or
+newer); older versions fail explicitly rather than risking network access.
+Explore and local directory archives do not require that Git version. Archive
+creation, synchronization and retention remain entirely project-owned.
 
 Output is the archived Markdown document, not a rewrite or summary. As with
 Explore, control characters are rendered visibly for terminal safety; ordinary

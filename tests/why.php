@@ -120,6 +120,23 @@ function createGitArchiveFixture(): array
         'Malformed record',
     ]);
     runCommand(['git', '-C', $root, 'update-ref', 'refs/remotes/origin/archive/malformed', 'HEAD']);
+    removeTree($root . '/issues');
+    file_put_contents($root . '/issues', "not a directory\n");
+    runCommand(['git', '-C', $root, 'add', '-A', 'issues']);
+    runCommand([
+        'git',
+        '-C',
+        $root,
+        '-c',
+        'user.name=Kaly Tests',
+        '-c',
+        'user.email=kaly-tests@example.com',
+        'commit',
+        '-qm',
+        'Malformed archive directory',
+    ]);
+    runCommand(['git', '-C', $root, 'update-ref', 'refs/remotes/origin/archive/file-directory', 'HEAD']);
+    mkdir($root . '/app');
 
     return ['root' => $root, 'record' => $record];
 }
@@ -168,6 +185,24 @@ checkWhy(
     $missingArchive['output'] . $missingArchive['error'],
 );
 
+$windowsArchive = why(['GH-127', '--archive=C:/definitely-missing-archive'], $fixture);
+checkWhy(
+    'absolute Windows directories are recognized before Git archive syntax',
+    $windowsArchive['status'] === 2
+    && str_contains($windowsArchive['error'], 'Archive directory was not found')
+    && !str_contains($windowsArchive['error'], 'Invalid archive'),
+    $windowsArchive['output'] . $windowsArchive['error'],
+);
+
+$windowsBackslashArchive = why(['GH-127', '--archive=C:\definitely-missing-archive'], $fixture);
+checkWhy(
+    'backslash Windows directories are recognized before Git archive syntax',
+    $windowsBackslashArchive['status'] === 2
+    && str_contains($windowsBackslashArchive['error'], 'Archive directory was not found')
+    && !str_contains($windowsBackslashArchive['error'], 'Invalid archive'),
+    $windowsBackslashArchive['output'] . $windowsBackslashArchive['error'],
+);
+
 mkdir($fixture . '/archive/issues/GH-129.md');
 try {
     $malformedLocal = why(['GH-129', '--archive=archive/issues'], $fixture);
@@ -187,6 +222,29 @@ try {
         'dedicated Git archive refs return the original Markdown record',
         $gitRecord['status'] === 0 && $gitRecord['output'] === $git['record'] && $gitRecord['error'] === '',
         $gitRecord['output'] . $gitRecord['error'],
+    );
+
+    $gitRecordFromSubdirectory = why(['GH-127', '--archive=origin/archive/tracker:issues'], $git['root'] . '/app');
+    checkWhy(
+        'Git archive paths are repository-root-relative from project subdirectories',
+        $gitRecordFromSubdirectory['status'] === 0
+        && $gitRecordFromSubdirectory['output'] === $git['record']
+        && $gitRecordFromSubdirectory['error'] === '',
+        $gitRecordFromSubdirectory['output'] . $gitRecordFromSubdirectory['error'],
+    );
+
+    $missingGitDirectory = why(['GH-127', '--archive=origin/archive/tracker:missing'], $git['root']);
+    checkWhy(
+        'missing Git archive directories are archive failures rather than missing records',
+        $missingGitDirectory['status'] === 2 && str_contains($missingGitDirectory['error'], 'Archive directory `missing` was not found'),
+        $missingGitDirectory['output'] . $missingGitDirectory['error'],
+    );
+
+    $malformedGitDirectory = why(['GH-127', '--archive=origin/archive/file-directory:issues'], $git['root']);
+    checkWhy(
+        'malformed Git archive directories are archive failures rather than missing records',
+        $malformedGitDirectory['status'] === 2 && str_contains($malformedGitDirectory['error'], 'is not a directory'),
+        $malformedGitDirectory['output'] . $malformedGitDirectory['error'],
     );
 
     $gitMissing = why(['GH-128', '--archive=origin/archive/tracker:issues'], $git['root']);

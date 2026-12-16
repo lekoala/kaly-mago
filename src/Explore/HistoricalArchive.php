@@ -26,11 +26,11 @@ final class HistoricalArchive
             return $this->errorResult(2, 'Invalid historical reference `' . $identifier . '`. Expected PREFIX-123.');
         }
 
-        if (str_contains($archive, ':')) {
+        if (!$this->isAbsoluteLocalPath($archive) && str_contains($archive, ':')) {
             if (!preg_match('~^([A-Za-z0-9_.][A-Za-z0-9_./-]*):([A-Za-z0-9_.][A-Za-z0-9_./-]*)$~D', $archive, $match)) {
                 return $this->errorResult(2, 'Invalid archive `' . $archive . '`. Expected DIRECTORY or REF:DIRECTORY.');
             }
-            if (!$this->validGitName($match[1]) || !$this->validGitPath($match[2])) {
+            if (!$this->validGitPath($match[1]) || !$this->validGitPath($match[2])) {
                 return $this->errorResult(2, 'Invalid archive `' . $archive . '`. Expected DIRECTORY or REF:DIRECTORY.');
             }
 
@@ -45,7 +45,7 @@ final class HistoricalArchive
      */
     private function readLocalRecord(string $identifier, string $archive): array
     {
-        $directory = str_starts_with($archive, '/') ? $archive : $this->root . '/' . $archive;
+        $directory = $this->isAbsoluteLocalPath($archive) ? $archive : $this->root . '/' . $archive;
         $realDirectory = realpath($directory);
         if ($realDirectory === false || !is_dir($realDirectory)) {
             return $this->errorResult(2, 'Archive directory was not found: ' . $archive);
@@ -76,21 +76,23 @@ final class HistoricalArchive
             return $this->errorResult(2, 'Archive ref `' . $ref . '` is unavailable: ' . $this->gitError($refCheck));
         }
 
-        $recordPath = $directory . '/' . $identifier . '.md';
-        $tree = $this->git(['ls-tree', '-z', $ref, '--', $recordPath]);
-        if ($tree['status'] !== 0) {
-            return $this->errorResult(2, 'Archive lookup failed: ' . $this->gitError($tree));
+        $archiveDirectory = $this->gitTreeEntry($ref, $directory, 'tree');
+        if ($archiveDirectory['failure'] !== null) {
+            return $this->errorResult(2, $archiveDirectory['failure']);
         }
-        if ($tree['output'] === '') {
+        $directoryEntry = $archiveDirectory['entry'];
+        if ($directoryEntry === null) {
+            return $this->errorResult(2, 'Archive directory `' . $directory . '` was not found at ' . $ref . '.');
+        }
+        $recordPath = $directory . '/' . $identifier . '.md';
+        $tree = $this->gitTreeEntry($ref, $recordPath, 'blob');
+        if ($tree['failure'] !== null) {
+            return $this->errorResult(2, $tree['failure']);
+        }
+        $entry = $tree['entry'];
+        if ($entry === null) {
             return $this->errorResult(1, 'No archived record for ' . $identifier . ' at ' . $ref . ':' . $recordPath . '.');
         }
-        if (!preg_match('/^([0-7]{6}) ([a-z]+) ([0-9a-f]{40,64})\t/', $tree['output'], $entry)) {
-            return $this->errorResult(2, 'Archive lookup failed: unexpected git ls-tree output.');
-        }
-        if ($entry[2] !== 'blob' || !in_array($entry[1], ['100644', '100755'], true)) {
-            return $this->errorResult(2, 'Archived record for ' . $identifier . ' at ' . $ref . ':' . $recordPath . ' is not a file.');
-        }
-
         $record = $this->git(['cat-file', 'blob', $entry[3]]);
         if ($record['status'] !== 0) {
             return $this->errorResult(2, 'Archive lookup failed: ' . $this->gitError($record));
@@ -128,6 +130,31 @@ final class HistoricalArchive
         ];
     }
 
+    /**
+     * @return array{failure: string|null, entry: list<string>|null}
+     */
+    private function gitTreeEntry(string $ref, string $path, string $type): array
+    {
+        $result = $this->git(['ls-tree', '--full-tree', '-z', $ref, '--', $path]);
+        if ($result['status'] !== 0) {
+            return ['failure' => 'Archive lookup failed: ' . $this->gitError($result), 'entry' => null];
+        }
+        if ($result['output'] === '') {
+            return ['failure' => null, 'entry' => null];
+        }
+        if (!preg_match('/^([0-7]{6}) ([a-z]+) ([0-9a-f]{40,64})\t/', $result['output'], $entry)) {
+            return ['failure' => 'Archive lookup failed: unexpected git ls-tree output.', 'entry' => null];
+        }
+        if ($type === 'tree' && $entry[2] !== 'tree') {
+            return ['failure' => 'Archive directory `' . $path . '` at ' . $ref . ' is not a directory.', 'entry' => null];
+        }
+        if ($type === 'blob' && ($entry[2] !== 'blob' || !in_array($entry[1], ['100644', '100755'], true))) {
+            return ['failure' => 'Archived record at ' . $ref . ':' . $path . ' is not a file.', 'entry' => null];
+        }
+
+        return ['failure' => null, 'entry' => $entry];
+    }
+
     /** @param array{status: int, output: string, error: string} $result */
     private function gitError(array $result): string
     {
@@ -140,14 +167,14 @@ final class HistoricalArchive
         return $line === false ? $error : $line;
     }
 
-    private function validGitName(string $name): bool
+    private function isAbsoluteLocalPath(string $path): bool
     {
-        return !str_contains($name, '..') && !str_starts_with($name, '/') && !str_ends_with($name, '/') && !str_contains($name, '//');
+        return str_starts_with($path, '/') || str_starts_with($path, '\\\\') || preg_match('/^[A-Za-z]:[\\\\\/]/', $path) === 1;
     }
 
     private function validGitPath(string $path): bool
     {
-        if (!$this->validGitName($path)) {
+        if (str_contains($path, '..') || str_starts_with($path, '/') || str_ends_with($path, '/') || str_contains($path, '//')) {
             return false;
         }
         foreach (explode('/', $path) as $segment) {
