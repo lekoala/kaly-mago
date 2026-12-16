@@ -20,7 +20,7 @@ architectural attributes add no runtime machinery.
 Require the package as a development dependency (PHP `^8.3`, Mago `^1.66.3`):
 
 ```sh
-composer require --dev lekoala/kaly-mago:^0.8
+composer require --dev lekoala/kaly-mago:^0.9
 ```
 
 Add a worker at `.mago/worker.php`:

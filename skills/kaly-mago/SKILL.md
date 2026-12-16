@@ -56,7 +56,7 @@ Read [Native Mago usage](references/native-mago.md) for native examples, options
 
 ## Discover before reading
 
-When the package is installed as a development dependency, use `vendor/bin/kaly-mago explore` when the owning concept, implementation entry point or nearest test is unclear. Start with the business vocabulary rather than guessing class names.
+When the package is installed as a development dependency, prefer `vendor/bin/kaly-mago explore` for business concept discovery, class API inspection and targeted method reading. Use ordinary text search for exact occurrence searches, consumers and structural patterns. Start with the business vocabulary when ownership is unclear.
 
 ```sh
 vendor/bin/kaly-mago explore booking --limit=4
@@ -79,7 +79,7 @@ Retrieve progressively:
 - Inspect the declaration or exact method.
 - Read additional implementation and tests when needed to establish behavior.
 
-Prefer `rg` for exact references, known identifiers and consumer searches. If the issue already identifies the relevant source, inspect it directly.
+If the issue already identifies the relevant source, inspect it directly.
 
 Missing exploration results do not establish absence. If terminology differs between the issue and the implementation, consult local documentation or ordinary text search rather than repeatedly guessing queries.
 
@@ -97,6 +97,7 @@ A compact discovery reference can include:
 - a successful Explore query;
 - a relevant declaration or method;
 - the nearest behavioral test;
+- relevant historical references;
 - alternate terminology when the code and issue use different names.
 
 Reuse evidence already obtained during the task. Do not perform additional investigation merely to populate a handoff.
