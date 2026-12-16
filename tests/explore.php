@@ -239,6 +239,15 @@ checkExplore(
     $anonymousMethod['output'],
 );
 
+$compactMethod = explore(['CompactProbe::compact'], $fixture);
+checkExplore(
+    'exact retrieval excludes neighboring declarations on the same line',
+    $compactMethod['status'] === 0
+    && str_contains($compactMethod['output'], 'public function compact(): string')
+    && !str_contains($compactMethod['output'], 'function before'),
+    $compactMethod['output'],
+);
+
 $fileLine = explore(['src/Booking/BookingService.php:30'], $fixture);
 $docLine = explore(['src/Booking/BookingService.php:24'], $fixture);
 checkExplore(

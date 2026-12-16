@@ -873,7 +873,7 @@ final class ProjectExplorer
                     . '–'
                     . $declaration['endLine']
                     . "\n\n";
-                $prefixStart = $this->lineStartOffset($source, $declaration['prefixStart']);
+                $prefixStart = $this->declarationStartOffset($source, $declaration['prefixStart']);
                 $output .= rtrim(substr($source, $prefixStart, $declaration['end'] - $prefixStart)) . "\n";
 
                 return ['status' => 0, 'output' => $output];
@@ -896,7 +896,7 @@ final class ProjectExplorer
         $owner = $declaration['kind'] === 'function' ? '' : $declaration['fqcn'] . '::';
         $output = $owner . $method['name'] . "\n";
         $output .= $declaration['file'] . ':' . $method['line'] . '–' . $method['endLine'] . "\n\n";
-        $prefixStart = $this->lineStartOffset($source, $method['prefixStart']);
+        $prefixStart = $this->declarationStartOffset($source, $method['prefixStart']);
         $output .= rtrim(substr($source, $prefixStart, $method['end'] - $prefixStart)) . "\n";
 
         return $output;
@@ -1457,6 +1457,14 @@ final class ProjectExplorer
         $newline = strrpos(substr($source, 0, $offset), "\n");
 
         return $newline === false ? 0 : $newline + 1;
+    }
+
+    private function declarationStartOffset(string $source, int $prefixStart): int
+    {
+        $lineStart = $this->lineStartOffset($source, $prefixStart);
+        $beforeDeclaration = substr($source, $lineStart, $prefixStart - $lineStart);
+
+        return preg_match('/^[ \t]*$/', $beforeDeclaration) === 1 ? $lineStart : $prefixStart;
     }
 
     private function relativePath(string $path): string
