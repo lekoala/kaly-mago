@@ -226,7 +226,7 @@ Current limitations to evaluate before stabilization:
 - attribute matching currently uses short names, so same-named attribute classes can collide;
 - grouped use imports and multiple namespace blocks are only partially supported;
 - relationships are direct and bounded, never a transitive dependency or call graph;
-  one-hop reverse references are included when a method body directly references a selected declaration;
+  one-hop reverse references are included when a method signature or body references a directly selected declaration, and outbound related rows do not reseed that reverse expansion;
 - matching is lexical word matching with a limited prefix concession, not synonym-aware semantic search;
 - dynamic template names, dynamic class names and string-only references are not resolved;
 - architectural classifications based on names are hints rather than verified facts;
@@ -237,8 +237,10 @@ Current limitations to evaluate before stabilization:
 
 ## Performance and evaluation
 
-The prototype is stateless and scans the project on each invocation. Measured
-results and real-repository comparisons are recorded in
+The prototype is stateless and scans the project on each invocation. Exact
+`Class::method` and `file.php:line` lookups prefilter candidate source files
+before tokenization; broad inventories still scan every configured source file.
+Measured results and real-repository comparisons are recorded in
 [explore-evaluation.md](explore-evaluation.md). Those measurements are evidence
 for the experiment, not performance guarantees.
 

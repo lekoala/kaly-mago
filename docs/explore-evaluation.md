@@ -32,6 +32,10 @@ volume and mechanical command time, not the full cost of orientation.
 
 ## Workflow measurements
 
+These baseline measurements were recorded before the large-application trial
+fixes described below. Output shape and broad-scan cost remain relevant; exact
+lookup timing may now be lower because candidate files are prefiltered.
+
 | Workflow | Mode | Commands | Output bytes | Median wall time |
 |---|---|---:|---:|---:|
 | kaly-db transaction | `rg`/`sed` | 3 | 59,505 | 0.010 s |
@@ -93,6 +97,47 @@ A substantial part of the smallest measurements is PHP process startup on this
 VM. There is no persistent cache or index server by design. These numbers are
 acceptable for a prototype but not evidence of good large-monorepo performance.
 
+## Independent large-application trial
+
+A separate consumer trial ran commit `44e6f4a` on a private modular PHP
+application of about 3,400 source files, 3,425 declarations and 14,009 methods,
+using PHP 8.6 on macOS. The trial compared the lexical indexer with
+`nikic/php-parser` over the whole source tree:
+
+| Check | Compared | Mismatches |
+|---|---:|---:|
+| Declarations found | 3,425 | 1 |
+| Declaration end lines | 3,424 | 0 |
+| Methods found | 14,009 | 0 |
+| Method end lines and visibility | 14,009 | 0 |
+| Enum cases | 1,990 | 3 enums incomplete |
+
+The single declaration mismatch was a file with several namespace blocks, a
+known limitation. The incomplete enums were caused by keyword-named cases such
+as `Empty`, `Protected` and `Include`; that parsing bug is fixed in the current
+prototype and covered by a fixture.
+
+The trial confirmed the main exact-navigation value: a 62-line method was
+returned verbatim with its PHPDoc in 3.7 KB, and a 2,400-line class summary was
+reduced to 7.3 KB. It also exposed four large-project problems:
+
+1. rows were sorted alphabetically before truncation, so exact method and direct
+   concept matches could be cut after eight rows;
+2. keyword-named enum cases were silently omitted;
+3. reverse expansion could re-enter through rows already marked `[related]`,
+   letting one widely used type pull much of the project into `--all` output;
+4. every query cost about 2.1–2.5 s median because even exact lookups scanned
+   and tokenized the whole project, with peak memory around 135–160 MB.
+
+The current prototype addresses the first problem by ranking explicit, direct
+and exact matches before truncation. It addresses the second by accepting
+identifier-like keyword tokens after `case`. It addresses the third by seeding
+reverse references only from direct matches, not recursively from related rows.
+It also prefilters exact `Class::method` and `file.php:line` scans before
+tokenization. The large-application latency improvement of that prefilter has
+not yet been independently remeasured; broad concept and overview queries still
+scan the whole project statelessly.
+
 ## Positive findings
 
 ### 1. Exact navigation replaces arbitrary windows
@@ -117,7 +162,7 @@ showed severe scoped noise.
 
 `explore resolution` in kaly-di initially found `Parameters` and resolution
 tests but missed `Injector`. A one-hop lexical reverse-reference pass now shows
-`Container` and `Injector` as `[related]` because their method bodies directly
+`Container` and `Injector` as `[related]` because their methods directly
 reference `Parameters::resolveParameters`. This is useful bounded participation,
 not a transitive call graph.
 
@@ -174,8 +219,10 @@ visible to users.
 
 In kaly-di, both `Container` and `Injector` appear for `resolution`. Both are
 technically true direct participants, but a user asking only about invoke-time
-resolution may consider `Container` noise. The current output cannot infer the
-user's intended layer.
+resolution may consider `Container` noise. Reverse expansion no longer recurses
+through `[related]` rows, but a directly selected type that is widely used can
+still attract many consumers. The current output cannot infer the user's
+intended layer.
 
 ### 6. Exact retrieval may increase bytes
 
@@ -199,7 +246,7 @@ The automated fixture corpus covers:
 
 - project overview and conventional non-domain projects;
 - domain inventory and scoped narrowing;
-- enum cases and kind filtering;
+- enum cases, including keyword-named cases, and kind filtering;
 - scalar and object property vocabulary on value objects;
 - explicit cross-domain metadata participation;
 - optional configured metadata names, template directories, source roots and excludes;
@@ -213,6 +260,9 @@ The automated fixture corpus covers:
 - interface methods without bodies;
 - top-level named functions without confusing `use function` imports for declarations;
 - file-line lookup;
+- relevance ranking before deterministic truncation;
+- reverse references bounded to direct matches without recursive related-row expansion;
+- terminal-safe escaping in exact source, paths and diagnostics;
 - deterministic deduplicated output and explicit omission counts;
 - documented exit codes for empty, invalid and ambiguous input;
 - a fixture with a top-level side effect proving exploration does not execute source files.
@@ -227,7 +277,8 @@ usefulness in a large application.
 3. Is scoped narrowing precise enough to choose implementation reads?
 4. Are enum cases, constructor dependencies and public operation lists the right
    low-token vocabulary?
-5. Is the roughly 0.1–0.4 s stateless scan cost acceptable in agent workflows?
+5. Is the stateless scan cost acceptable in agent workflows on large applications,
+   especially now that exact lookups prefilter files but broad inventories do not?
 6. Should templates/docs/tests be ranked differently or only path-matched?
 7. Is optional `Domain`/`Discover` metadata worth adopting for genuine gaps?
 8. Should reverse references remain enabled by default despite infrastructure noise?
