@@ -31,6 +31,14 @@ function explore(array $arguments, string $workspace): array
     return ['status' => $status, 'output' => $output, 'error' => $error];
 }
 
+/** @param array<string, mixed> $options */
+function exploreInternal(?string $query, string $workspace, array $options = []): array
+{
+    $explorer = new Kaly\Mago\Explore\ProjectExplorer($workspace);
+
+    return $explorer->explore($query, $options);
+}
+
 function checkExplore(string $name, bool $condition, string $detail = ''): void
 {
     global $failures;
@@ -567,6 +575,138 @@ checkExplore(
     && $conventionalSymbol['status'] === 0
     && str_contains($conventionalSymbol['output'], 'Conventional\\Controllers\\HomeController'),
     $conventionalOverview['output'] . $conventionalSymbol['output'],
+);
+
+$fullBooking = exploreInternal('booking', $fixture, ['discovery' => 'full']);
+$conventionBooking = exploreInternal('booking', $fixture, ['discovery' => 'convention']);
+$fullScoped = exploreInternal('booking:confirm', $fixture, ['discovery' => 'full']);
+$conventionScoped = exploreInternal('booking:confirm', $fixture, ['discovery' => 'convention']);
+$fullConventional = exploreInternal('controllers', $conventional, ['discovery' => 'full']);
+$conventionConventional = exploreInternal('controllers', $conventional, ['discovery' => 'convention']);
+checkExplore(
+    'convention-aware selection preserves existing domain, scoped and technical-directory output',
+    $conventionBooking['status'] === 0
+    && $conventionScoped['status'] === 0
+    && $conventionConventional['status'] === 0
+    && $conventionBooking['output'] === $fullBooking['output']
+    && $conventionScoped['output'] === $fullScoped['output']
+    && $conventionConventional['output'] === $fullConventional['output'],
+    json_encode([
+        'booking' => [$fullBooking['status'], $conventionBooking['status']],
+        'scoped' => [$fullScoped['status'], $conventionScoped['status']],
+        'conventional' => [$fullConventional['status'], $conventionConventional['status']],
+    ]),
+);
+
+$domainAttributes = $package . '/tests/fixtures/explore/domain-attr-app';
+$fullDomainAttributes = exploreInternal('booking', $domainAttributes, ['discovery' => 'full']);
+$conventionDomainAttributes = exploreInternal('booking', $domainAttributes, ['discovery' => 'convention']);
+checkExplore(
+    'selective scans preserve explicit domain ownership in related groups',
+    $conventionDomainAttributes['status'] === 0
+    && $conventionDomainAttributes['output'] === $fullDomainAttributes['output']
+    && str_contains($conventionDomainAttributes['output'], 'Related groups: Ledger, Shared'),
+    $conventionDomainAttributes['output'] . $fullDomainAttributes['output'],
+);
+
+$locality = $package . '/tests/fixtures/explore/locality-app';
+$localityDomain = explore(['reservation'], $locality);
+$localityLexical = exploreInternal('reservation', $locality, ['discovery' => 'lexical']);
+$localityScoped = explore(['reservation:reserve'], $locality);
+checkExplore(
+    'architectural locality preserves cross-module matches without inferring nearby relevance',
+    $localityDomain['status'] === 0
+    && containsAll($localityDomain['output'], [
+        'ReservationStore',
+        'ReservationInvoice',
+        'PdoReservationStore',
+        'LOCATION',
+        'src/Booking/Operations/ — 4 PHP files',
+        'src/Booking/Operations/README.md',
+    ])
+    && !str_contains($localityDomain['output'], 'AllocationAudit')
+    && !str_contains($localityDomain['output'], '[nearby]')
+    && !str_contains($localityLexical['output'], 'AllocationAudit')
+    && $localityScoped['status'] === 0
+    && containsAll($localityScoped['output'], [
+        'ReservationShipmentHandler::reserve',
+        'ReservationReminderHandler::reserve',
+        'src/Booking/Operations/README.md',
+    ]),
+    $localityDomain['output'] . $localityLexical['output'] . $localityScoped['output'],
+);
+
+$compoundCompact = explore(['emailverification'], $locality);
+$compoundHyphenated = explore(['email-verification'], $locality);
+$compoundSpaced = explore(['email verification'], $locality);
+$compoundSymbol = explore(['EmailVerification'], $locality);
+checkExplore(
+    'compound concept forms normalize strongly without changing exact symbol lookup',
+    $compoundCompact['status'] === 0
+    && $compoundHyphenated['status'] === 0
+    && $compoundSpaced['status'] === 0
+    && str_contains($compoundCompact['output'], 'EmailVerification')
+    && str_contains($compoundCompact['output'], 'VerificationToken')
+    && str_contains($compoundHyphenated['output'], 'EmailVerification')
+    && str_contains($compoundHyphenated['output'], 'VerificationToken')
+    && str_contains($compoundSpaced['output'], 'EmailVerification')
+    && str_contains($compoundSpaced['output'], 'VerificationToken')
+    && $compoundSymbol['status'] === 0
+    && str_contains($compoundSymbol['output'], 'Locality\Identity\EmailVerification'),
+    $compoundCompact['output'] . $compoundHyphenated['output'] . $compoundSpaced['output'] . $compoundSymbol['output'],
+);
+
+$technicalLocality = $package . '/tests/fixtures/explore/technical-locality-app';
+$robots = explore(['robots'], $technicalLocality);
+$crawler = explore(['crawler'], $technicalLocality);
+$crawlerExplorer = new Kaly\Mago\Explore\ProjectExplorer($technicalLocality);
+$crawlerExplorer->explore('crawler');
+$crawlerStats = $crawlerExplorer->scanStats();
+checkExplore(
+    'technical-directory neighbors remain inspectable candidates but are not relevance evidence',
+    $robots['status'] === 0
+    && containsAll($robots['output'], [
+        'RobotsTxtController',
+        'RobotsCache',
+        'LOCATION',
+        'src/Technical/Public/ — 4 PHP files',
+    ])
+    && !str_contains($robots['output'], 'HealthCheckController')
+    && !str_contains($robots['output'], '[nearby]')
+    && $crawler['status'] === 1
+    && str_contains($crawler['output'], 'No declarations or artifacts match')
+    && $crawlerStats['tokenized'] === 1,
+    $robots['output'] . $crawler['output'] . json_encode($crawlerStats),
+);
+
+$lexicalExplorer = new Kaly\Mago\Explore\ProjectExplorer($locality);
+$lexicalExplorer->explore('reservation', ['discovery' => 'lexical']);
+$conventionExplorer = new Kaly\Mago\Explore\ProjectExplorer($locality);
+$conventionExplorer->explore('reservation', ['discovery' => 'convention']);
+$lexicalStats = $lexicalExplorer->scanStats();
+$conventionStats = $conventionExplorer->scanStats();
+checkExplore(
+    'concept-directory evidence expands candidates without indexing the whole project',
+    $conventionStats['tokenized'] === ($lexicalStats['tokenized'] + 1) && $conventionStats['tokenized'] < $conventionStats['eligible'],
+    json_encode(['lexical' => $lexicalStats, 'convention' => $conventionStats]),
+);
+
+$publicStrategy = explore(['booking', '--discovery=full'], $fixture);
+checkExplore(
+    'discovery strategy selection remains internal rather than a public CLI concern',
+    $publicStrategy['status'] === 2 && str_contains($publicStrategy['error'], 'Unknown option `--discovery=full`'),
+    $publicStrategy['output'] . $publicStrategy['error'],
+);
+
+$overviewExplorer = new Kaly\Mago\Explore\ProjectExplorer($fixture);
+$overviewExplorer->explore(null, ['discovery' => 'lexical']);
+$overviewStats = $overviewExplorer->scanStats();
+checkExplore(
+    'unfiltered project overview remains exhaustive for every discovery strategy',
+    $overviewStats['eligible'] > 0
+    && $overviewStats['candidates'] === $overviewStats['eligible']
+    && $overviewStats['tokenized'] === $overviewStats['eligible'],
+    json_encode($overviewStats),
 );
 
 if ($failures > 0) {

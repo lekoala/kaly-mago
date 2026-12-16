@@ -7,6 +7,7 @@ namespace Kaly\Mago\Explore;
 /**
  * @internal
  * @experimental
+ *
  */
 final class ExploreApplication
 {

@@ -65,6 +65,57 @@ example `8 shown / 14 found`; they are never silently discarded. Related groups
 are ranked by their number of direct declaration links and capped at five, with
 additional groups reported as omitted.
 
+## Selective discovery
+
+Concept and scoped queries automatically use selective discovery. The public CLI
+does not expose an indexing-strategy option: users express what they want to
+discover, not which algorithm should be used. The unfiltered project overview
+remains exhaustive.
+
+Internally, the exhaustive scan remains available to tests and benchmarks as a
+differential reference. A narrower lexical mode also remains internal. They are
+implementation controls, not user-facing exploration modes.
+
+Selective discovery starts with one inexpensive path/content scan and records a
+lightweight map of namespaces, class names and simple domain metadata without tokenizing every file. It tokenizes
+direct candidates, then parses only files needed for direct structural references
+or direct reverse references. Recognizable concept directories may add neighboring
+files as inspection candidates. This expansion is intentionally conservative:
+repeated strong declaration-name evidence or a matching directory is required,
+and directories larger than 24 source files are not expanded merely for locality.
+
+Location is candidate-selection evidence, not relevance evidence. A neighboring
+declaration is not shown merely because it is physically close, cannot make an
+unsuccessful query successful, and does not seed relationship or template
+expansion. Instead, a compact `LOCATION` section can identify a recognizable
+concept directory and its PHP file count, so the reader knows where to continue
+inspection. File placement is never treated as an absolute guarantee.
+
+The row reasons distinguish evidence strength:
+
+| Reason | Meaning |
+|---|---|
+| `[domain]` | Declaration belongs to the selected module/domain |
+| `[match]` | Direct lexical evidence in the declaration, file or documentation vocabulary |
+| `[explicit]` | Project-owned `Domain`/`Discover` metadata explicitly associates the declaration |
+| `[related]` | Direct structural relationship to a stronger match; it does not recursively seed further expansion |
+
+Concept queries normalize separators and camel-case word boundaries for strong
+concept names. For example, `emailverification`, `email-verification`,
+`email verification` and `EmailVerification` can denote the same concept. This
+is normalized exact matching only: no fuzzy matching, Levenshtein distance or
+synonym engine. Capitalized or fully qualified symbol lookups keep their exact
+symbol semantics.
+
+Nested `README.md` files outside `docs/` receive additional visibility. For
+those local README files only, the first 16 KiB of content are matched as well
+as the path, so a README explaining a cross-module responsibility can appear
+even when its filename is generic. Other Markdown documentation remains
+path-matched; large document content is not indexed semantically.
+
+The implementation remains stateless: no persistent cache, mandatory dependency,
+native component, synonym engine, domain registry or project-specific adapter.
+
 ## What the command discovers
 
 The scanner indexes PHP classes, interfaces, traits, enums and named functions.
@@ -79,6 +130,7 @@ Depending on the query, output can include:
 - direct parameter, return, property, instantiation and class-reference types;
 - existing PHPDoc summaries;
 - templates, tests and related Markdown documentation;
+- compact concept-directory locations when they are useful navigation evidence;
 - the reason a row appears: `[domain]`, `[match]`, `[explicit]` or `[related]`.
 
 `Class::method` and `file.php:line` retrieval preserve the original source text
