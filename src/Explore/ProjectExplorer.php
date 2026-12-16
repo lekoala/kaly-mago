@@ -70,12 +70,22 @@ final class ProjectExplorer
      */
     public function explore(?string $query, array $options = []): array
     {
-        $this->scan();
         $query = trim((string) $query);
         if ($query === '') {
+            $this->scan();
+
             return ['status' => 0, 'output' => $this->renderOverview($options)];
         }
         if (preg_match('/^(.+\.php):(\d+)$/i', $query, $fileMatch) === 1) {
+            $normalizedFile = $this->normalizeFileQuery($fileMatch[1]);
+            $this->scan(
+                static fn(string $path, string $relative): bool => (
+                    $relative === $normalizedFile
+                    || $normalizedFile !== ''
+                    && str_ends_with($relative, '/' . $normalizedFile)
+                ),
+            );
+
             return $this->renderFileLine($fileMatch[1], (int) $fileMatch[2]);
         }
         if (str_contains($query, '::')) {
@@ -83,9 +93,11 @@ final class ProjectExplorer
             if ($class === '' || $member === '') {
                 return $this->error('Invalid symbol syntax. Use ClassName::method or a fully qualified PHP name.');
             }
+            $this->scan($this->symbolScanFilter($class));
 
             return $this->renderMethod($class, $member);
         }
+        $this->scan();
         if ($this->looksLikeSymbol($query)) {
             return $this->renderSymbol($query);
         }
@@ -101,7 +113,7 @@ final class ProjectExplorer
         return $this->renderDomain($query, $options);
     }
 
-    private function scan(): void
+    private function scan(?\Closure $sourceFilter = null): void
     {
         if ($this->declarations !== null) {
             return;
@@ -151,6 +163,9 @@ final class ProjectExplorer
                     continue;
                 }
                 if ($this->isSourcePath($relative)) {
+                    if ($sourceFilter !== null && !$sourceFilter($path, $relative)) {
+                        continue;
+                    }
                     foreach ($this->indexer->indexFile($path, $relative) as $declaration) {
                         $this->addDeclaration($declaration);
                     }
@@ -835,14 +850,7 @@ final class ProjectExplorer
 
     private function renderFileLine(string $file, int $line): array
     {
-        $isAbsolute = str_starts_with($file, '/') || preg_match('/^[A-Za-z]:[\\\\\/]/', $file) === 1;
-        $realFile = $isAbsolute ? realpath($file) : false;
-        $normalized = trim(str_replace('\\', '/', $realFile === false ? $file : $realFile), '/');
-        $rootPath = trim(str_replace('\\', '/', $this->root), '/');
-        if ($normalized !== '' && str_starts_with($normalized, $rootPath . '/')) {
-            $normalized = substr($normalized, strlen($rootPath) + 1);
-        }
-
+        $normalized = $this->normalizeFileQuery($file);
         $exactMatches = [];
         $suffixMatches = [];
         foreach ($this->declarations as $declaration) {
@@ -881,6 +889,31 @@ final class ProjectExplorer
         }
 
         return ['status' => 1, 'output' => 'No enclosing PHP declaration found at ' . $file . ':' . $line . ".\n"];
+    }
+
+    private function normalizeFileQuery(string $file): string
+    {
+        $isAbsolute = str_starts_with($file, '/') || preg_match('/^[A-Za-z]:[\\\\\/]/', $file) === 1;
+        $realFile = $isAbsolute ? realpath($file) : false;
+        $normalized = trim(str_replace('\\', '/', $realFile === false ? $file : $realFile), '/');
+        $rootPath = trim(str_replace('\\', '/', $this->root), '/');
+        if ($normalized !== '' && str_starts_with($normalized, $rootPath . '/')) {
+            return substr($normalized, strlen($rootPath) + 1);
+        }
+
+        return $normalized;
+    }
+
+    private function symbolScanFilter(string $classQuery): \Closure
+    {
+        $separatorPosition = strrpos($classQuery, '\\');
+        $shortName = $separatorPosition === false ? $classQuery : substr($classQuery, $separatorPosition + 1);
+
+        return static function (string $path, string $relative) use ($shortName): bool {
+            $source = file_get_contents($path);
+
+            return $source !== false && stripos($source, $shortName) !== false;
+        };
     }
 
     /**
