@@ -374,7 +374,7 @@ final class PhpSourceIndexer
 
             if ($tokens[$cursor]['id'] === T_CASE) {
                 $caseIndex = $this->nextMeaningful($tokens, $cursor);
-                if ($caseIndex !== null && $tokens[$caseIndex]['id'] === T_STRING) {
+                if ($caseIndex !== null && preg_match('/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/', $tokens[$caseIndex]['text']) === 1) {
                     $enumCases[] = $tokens[$caseIndex]['text'];
                 }
                 continue;

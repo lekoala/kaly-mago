@@ -156,6 +156,13 @@ checkExplore(
     $enums['output'],
 );
 
+$keywordEnum = explore(['KeywordStatus'], $fixture);
+checkExplore(
+    'keyword-named enum cases remain visible',
+    $keywordEnum['status'] === 0 && str_contains($keywordEnum['output'], 'Cases: Ready | Empty | Protected | Include | Done'),
+    $keywordEnum['output'],
+);
+
 $limited = explore(['booking', '--kind=enum', '--limit=1'], $fixture);
 checkExplore(
     'limited output explicitly reports omitted results',
