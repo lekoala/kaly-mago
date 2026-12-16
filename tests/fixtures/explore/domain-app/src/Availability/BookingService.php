@@ -1,0 +1,10 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Fixture\Availability;
+
+final class BookingService
+{
+    public function rebuildCache(): void {}
+}

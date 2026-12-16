@@ -1,0 +1,6 @@
+{
+    "templateDirectories": ["views"],
+    "testDirectories": ["tests"],
+    "domainAttributes": ["Fixture\\Metadata\\Module"],
+    "discoverAttributes": ["Fixture\\Metadata\\Exposes"]
+}

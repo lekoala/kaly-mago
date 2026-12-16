@@ -47,6 +47,27 @@ try {
         if ($install === false || proc_close($install) !== 0) {
             throw new RuntimeException('Composer could not install kaly-mago in the consumer project');
         }
+        $explore = proc_open(
+            [
+                PHP_BINARY,
+                $workspace . '/vendor/bin/kaly-mago',
+                'explore',
+                'booking',
+                '--path=' . $package . '/tests/fixtures/explore/domain-app',
+            ],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $explorePipes,
+        );
+        if ($explore === false) {
+            throw new RuntimeException('Unable to start the consumer explore executable');
+        }
+        $exploreOutput = (string) stream_get_contents($explorePipes[1]);
+        $exploreError = (string) stream_get_contents($explorePipes[2]);
+        fclose($explorePipes[1]);
+        fclose($explorePipes[2]);
+        if (proc_close($explore) !== 0 || !str_contains($exploreOutput, 'BookingService')) {
+            throw new RuntimeException("The consumer explore executable failed:\n{$exploreOutput}\n{$exploreError}");
+        }
         $di = $workspace . '/vendor/lekoala/kaly-di/src';
     } else {
         symlink($package . '/vendor', $workspace . '/vendor');

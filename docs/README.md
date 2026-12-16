@@ -1,5 +1,12 @@
 # Kaly Mago documentation
 
+## Experimental exploration
+
+- [Code exploration CLI](explore.md) — read-only domain/capability discovery,
+  symbol navigation, exact source retrieval, metadata experiment and limitations.
+- [Exploration evaluation evidence](explore-evaluation.md) — real-repository
+  comparisons, output-volume measurements, performance and negative results.
+
 ## Contracts and rules
 
 - [Architectural contracts](architectural-contracts.md) — complete semantics,

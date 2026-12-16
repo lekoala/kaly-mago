@@ -10,6 +10,9 @@
         "php"
     ],
     "license": "MIT",
+    "bin": [
+        "bin/kaly-mago"
+    ],
     "require": {
         "php": "^8.3",
         "carthage-software/mago": "^1.66.3"

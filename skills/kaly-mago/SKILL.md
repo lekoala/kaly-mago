@@ -52,6 +52,12 @@ This skill uses Mago 1.66.3 as its evidence baseline and the Kaly architecture s
 
 Read [Native Mago usage](references/native-mago.md) for native examples, options and caveats. Use [the versioned audit](references/native-mago-audit.md) for full catalogues and evidence links. The audit is a historical source review, not a fully executed native conformance suite.
 
+## Experimental exploration CLI
+
+When the package is installed as a development dependency, `vendor/bin/kaly-mago explore` can provide read-only lexical navigation before implementation reading: project overview, concept or domain inventory, scoped capabilities, symbol summaries, exact `Class::method` source and file-line lookup. Use it to choose what to read; do not treat its rows as runtime participation, type correctness or architectural compliance. Prefer ordinary `rg` and source reading when they are the direct tool for the question, and use Mago analysis/tests for verification.
+
+The explorer deliberately uses a narrow PHP token-stream index because Mago 1.66.3 exposes no stable batch declaration-navigation API. That exception is scoped to the experimental CLI and is not a precedent for analyzer or architectural rules: those must still prefer native Mago semantics and must not reconstruct PHP semantics. See `docs/explore.md` and `docs/explore-evaluation.md` for output contracts, measurements and negative results.
+
 ## Kaly Mago contracts
 
 The package is a dev dependency. Attributes express static metadata; they are not runtime interceptors. `KalyExtension::create()` enables the DI plugin by default, not architectural contracts, assertion analysis or custom lint rules. Pass `architecture: true` or an `ArchitecturePolicy` to enable architectural analysis; configure custom lint rules separately. `ArchitecturePolicy` also owns consumer-configured `BuildTimeOnlyRule` method boundaries. `analyzerPlugins: []` disables the default DI integration if unwanted. `PhpUnitRedundantAssertionPlugin` and `KalyTestsRedundantAssertionPlugin` are separate optional analyzer plugins with framework-specific diagnostic identifiers; do not treat them as one framework-neutral assertion engine.

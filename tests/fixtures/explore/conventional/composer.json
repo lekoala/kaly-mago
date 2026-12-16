@@ -1,0 +1,8 @@
+{
+    "name": "fixture/conventional",
+    "autoload": {
+        "psr-4": {
+            "Conventional\\": "src/"
+        }
+    }
+}

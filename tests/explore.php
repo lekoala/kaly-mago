@@ -1,0 +1,504 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Behaviour corpus for the experimental exploration CLI.
+ */
+
+$package = dirname(__DIR__);
+$fixture = $package . '/tests/fixtures/explore/domain-app';
+$conventional = $package . '/tests/fixtures/explore/conventional';
+$configured = $package . '/tests/fixtures/explore/configured';
+$failures = 0;
+
+/** @return array{status: int, output: string, error: string} */
+function explore(array $arguments, string $workspace): array
+{
+    global $package;
+
+    $command = array_merge([PHP_BINARY, $package . '/bin/kaly-mago', 'explore'], $arguments, ['--path=' . $workspace]);
+    $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if ($process === false) {
+        throw new RuntimeException('Unable to start the explore command');
+    }
+    $output = (string) stream_get_contents($pipes[1]);
+    $error = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $status = proc_close($process);
+
+    return ['status' => $status, 'output' => $output, 'error' => $error];
+}
+
+function checkExplore(string $name, bool $condition, string $detail = ''): void
+{
+    global $failures;
+
+    if ($condition) {
+        echo "PASSED  {$name}\n";
+
+        return;
+    }
+    ++$failures;
+    echo "FAILED  {$name}\n{$detail}\n";
+}
+
+/** @param list<string> $needles */
+function containsAll(string $output, array $needles): bool
+{
+    foreach ($needles as $needle) {
+        if (!str_contains($output, $needle)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function appearsBefore(string $output, string $first, string $second): bool
+{
+    $firstPosition = strpos($output, $first);
+    $secondPosition = strpos($output, $second);
+
+    return $firstPosition !== false && $secondPosition !== false && $firstPosition < $secondPosition;
+}
+
+$overview = explore([], $fixture);
+checkExplore(
+    'project overview groups domains and artifacts',
+    $overview['status'] === 0
+    && containsAll($overview['output'], [
+        'PROJECT OVERVIEW',
+        'Booking',
+        'Availability',
+        'Notification',
+        'Templates',
+        'inferred namespace/module groups',
+    ]),
+    $overview['output'] . $overview['error'],
+);
+
+$domain = explore(['booking'], $fixture);
+checkExplore(
+    'domain exploration exposes categorized vocabulary and artifacts',
+    $domain['status'] === 0
+    && containsAll($domain['output'], [
+        'ENTITIES',
+        'Appointment',
+        'ENUMS',
+        'BookingStatus',
+        'Pending | Confirmed | Cancelled',
+        'VALUE OBJECTS',
+        'TimeWindow',
+        'ReminderPlanner',
+        '[explicit]',
+        'SERVICES',
+        'INTERFACES',
+        'ENTRY POINTS',
+        'TEMPLATES',
+        'templates/booking/confirmation.html.twig',
+        'TESTS',
+        'tests/Booking/BookingConfirmationTest.php',
+        'DOCUMENTATION',
+        'docs/use-cases/booking-confirmation.md',
+    ]),
+    $domain['output'],
+);
+
+checkExplore(
+    'inventory ranking prioritizes explicit and direct matches over related rows',
+    appearsBefore($domain['output'], 'ReminderPlanner', 'Fixture\\Booking\\BookingService')
+    && appearsBefore($domain['output'], 'Fixture\\Availability\\BookingService', 'AvailabilityService'),
+    $domain['output'],
+);
+
+$scoped = explore(['booking:confirm'], $fixture);
+checkExplore(
+    'scoped capability exploration narrows operations and keeps explicit participation distinct',
+    $scoped['status'] === 0
+    && containsAll($scoped['output'], [
+        'BOOKING / CONFIRM',
+        'BookingController::confirm',
+        'BookingService::confirm',
+        'ReminderPlanner::planFor',
+        '[explicit]',
+        'templates/booking/confirmation.html.twig  literal reference',
+    ])
+    && !str_contains($scoped['output'], 'templates/booking/start.php'),
+    $scoped['output'],
+);
+
+checkExplore(
+    'scoped ranking keeps explicit operations before lexical matches',
+    appearsBefore($scoped['output'], 'ReminderPlanner::planFor', 'BookingController::confirm'),
+    $scoped['output'],
+);
+
+$limitedOperations = explore(['booking:confirm', '--limit=1'], $fixture);
+checkExplore(
+    'scoped operation output explicitly reports omitted results',
+    $limitedOperations['status'] === 0 && str_contains($limitedOperations['output'], '1 shown / 4 found'),
+    $limitedOperations['output'],
+);
+
+$enums = explore(['booking', '--kind=enum'], $fixture);
+checkExplore(
+    'enum filtering is compact and keeps cases visible',
+    $enums['status'] === 0
+    && containsAll($enums['output'], [
+        'ENUMS',
+        'BookingChannel',
+        'Online | Staff | Import',
+    ])
+    && !str_contains($enums['output'], 'SERVICES')
+    && !str_contains($enums['output'], 'TEMPLATES'),
+    $enums['output'],
+);
+
+$keywordEnum = explore(['KeywordStatus'], $fixture);
+checkExplore(
+    'keyword-named enum cases remain visible',
+    $keywordEnum['status'] === 0 && str_contains($keywordEnum['output'], 'Cases: Ready | Empty | Protected | Include | Done'),
+    $keywordEnum['output'],
+);
+
+$limited = explore(['booking', '--kind=enum', '--limit=1'], $fixture);
+checkExplore(
+    'limited output explicitly reports omitted results',
+    $limited['status'] === 0 && str_contains($limited['output'], '1 shown / 3 found'),
+    $limited['output'],
+);
+
+$symbol = explore(['Fixture\\Booking\\BookingService'], $fixture);
+checkExplore(
+    'qualified symbol exploration exposes signatures, ranges, dependencies and relationships',
+    $symbol['status'] === 0
+    && containsAll($symbol['output'], [
+        'Fixture\\Booking\\BookingService',
+        'src/Booking/BookingService.php:',
+        'final class BookingService',
+        'confirm(BookingHold $hold, BookingChannel $channel = BookingChannel::Online): Appointment|BookingRefusal',
+        'validateRequest(...)',
+        'Dependencies:',
+        'ReminderPlanner',
+        'Related declarations:',
+    ]),
+    $symbol['output'],
+);
+
+$valueObject = explore(['BookingRequest'], $fixture);
+checkExplore(
+    'value-object exploration exposes low-token property vocabulary',
+    $valueObject['status'] === 0
+    && containsAll($valueObject['output'], [
+        'Properties:',
+        'customerId: string',
+        'window: TimeWindow',
+        'channel: BookingChannel',
+    ]),
+    $valueObject['output'],
+);
+
+$ambiguous = explore(['BookingService'], $fixture);
+checkExplore(
+    'ambiguous short class names return actionable candidates',
+    $ambiguous['status'] === 2
+    && containsAll($ambiguous['output'], [
+        'Ambiguous symbol `BookingService`',
+        'Fixture\\Availability\\BookingService',
+        'Fixture\\Booking\\BookingService',
+        'fully qualified PHP name',
+    ]),
+    $ambiguous['output'],
+);
+
+$method = explore(['Fixture\\Booking\\BookingService::confirm'], $fixture);
+checkExplore(
+    'method exploration retrieves exact multiline implementation source',
+    $method['status'] === 0
+    && containsAll($method['output'], [
+        'Fixture\\Booking\\BookingService::confirm',
+        'Confirms a booking hold and schedules its reminder.',
+        'public function confirm(',
+        'BookingChannel $channel = BookingChannel::Online',
+        'return BookingRefusal::SlotUnavailable;',
+        '$this->reminders->planFor($appointment);',
+    ]),
+    $method['output'],
+);
+
+$metadataMethod = explore(['ReminderPlanner::planFor'], $fixture);
+checkExplore(
+    'method retrieval preserves attributes',
+    $metadataMethod['status'] === 0 && str_contains($metadataMethod['output'], "#[Discover('booking:confirm', 'booking:import')]"),
+    $metadataMethod['output'],
+);
+
+$interpolated = explore(['InterpolationProbe::render'], $fixture);
+$afterInterpolation = explore(['InterpolationProbe::after'], $fixture);
+checkExplore(
+    'interpolated strings do not truncate method ranges or hide following methods',
+    $interpolated['status'] === 0
+    && str_contains($interpolated['output'], '"value {${$variable}} {$name}";')
+    && str_contains($interpolated['output'], "\n    }\n")
+    && $afterInterpolation['status'] === 0,
+    $interpolated['output'] . $afterInterpolation['output'],
+);
+
+$referenceMethod = explore(['InterpolationProbe::borrowed'], $fixture);
+$keywordMethod = explore(['InterpolationProbe::empty'], $fixture);
+$referenceFunction = explore(['Fixture\\Shared\\top_reference'], $fixture);
+checkExplore(
+    'reference-returning and contextual-keyword declarations remain navigable',
+    $referenceMethod['status'] === 0
+    && str_contains($referenceMethod['output'], 'function &borrowed()')
+    && $keywordMethod['status'] === 0
+    && str_contains($keywordMethod['output'], 'function empty()')
+    && $referenceFunction['status'] === 0
+    && str_contains($referenceFunction['output'], 'function &top_reference('),
+    $referenceMethod['output'] . $keywordMethod['output'] . $referenceFunction['output'],
+);
+
+$anonymousMethod = explore(['Fixture\\Shared\\hiddenInsideAnonymousClass'], $fixture);
+checkExplore(
+    'anonymous class methods are not exposed as top-level functions',
+    $anonymousMethod['status'] === 1,
+    $anonymousMethod['output'],
+);
+
+$compactWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-compact-' . bin2hex(random_bytes(8));
+if (!mkdir($compactWorkspace . '/src', 0700, true)) {
+    throw new RuntimeException('Unable to create the compact exploration fixture');
+}
+file_put_contents(
+    $compactWorkspace . '/src/CompactProbe.php',
+    "<?php\nnamespace CompactFixture;\nfinal class CompactProbe\n{\n    public function before(): string { return 'before'; } public function compact(): string { return 'compact'; }\n}\n",
+);
+$compactMethod = explore(['CompactProbe::compact'], $compactWorkspace);
+checkExplore(
+    'exact retrieval excludes neighboring declarations on the same line',
+    $compactMethod['status'] === 0
+    && str_contains($compactMethod['output'], 'public function compact(): string')
+    && !str_contains($compactMethod['output'], 'function before'),
+    $compactMethod['output'],
+);
+
+file_put_contents(
+    $compactWorkspace . "/src/Control\x1BProbe.php",
+    "<?php\nnamespace CompactFixture;\nfinal class ControlProbe\n{\n    public function render(): string\n    {\n        return 'unsafe"
+    . "\x1B"
+    . "\xc2\x85"
+    . "value';\n    }\n}\n",
+);
+$controlMethod = explore(['ControlProbe::render'], $compactWorkspace);
+checkExplore(
+    'terminal control characters are visibly escaped throughout output',
+    $controlMethod['status'] === 0
+    && str_contains($controlMethod['output'], 'src/Control\\x1BProbe.php')
+    && str_contains($controlMethod['output'], "return 'unsafe\\x1B\\u0085value';")
+    && !str_contains($controlMethod['output'], "\x1B")
+    && !str_contains($controlMethod['output'], "\xc2\x85"),
+    $controlMethod['output'],
+);
+
+$controlDiagnostic = explore(["--invalid\x1Boption"], $fixture);
+checkExplore(
+    'terminal control characters are visibly escaped in diagnostics',
+    $controlDiagnostic['status'] === 2
+    && str_contains($controlDiagnostic['error'], '--invalid\\x1Boption')
+    && !str_contains($controlDiagnostic['error'], "\x1B"),
+    $controlDiagnostic['error'],
+);
+
+$rankingWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-ranking-' . bin2hex(random_bytes(8));
+if (!mkdir($rankingWorkspace . '/src/Ranking', 0700, true)) {
+    throw new RuntimeException('Unable to create the ranking exploration fixture');
+}
+for ($index = 0; $index < 8; ++$index) {
+    file_put_contents(
+        $rankingWorkspace . '/src/Ranking/Alpha' . $index . 'Service.php',
+        "<?php\nnamespace RankingFixture;\nfinal class Alpha{$index}Service\n{\n    public function confirmNoise{$index}(): bool\n    {\n        return true;\n    }\n}\n",
+    );
+}
+file_put_contents(
+    $rankingWorkspace . '/src/Ranking/ZedService.php',
+    "<?php\nnamespace RankingFixture;\nfinal class ZedService\n{\n    public function confirm(): bool\n    {\n        return true;\n    }\n}\n",
+);
+$rankedOperations = explore(['ranking:confirm'], $rankingWorkspace);
+checkExplore(
+    'the exact operation ranks before alphabetical truncation',
+    $rankedOperations['status'] === 0
+    && preg_match('/MATCHING OPERATIONS\n([^\n]+)/', $rankedOperations['output'], $operationMatch) === 1
+    && str_starts_with($operationMatch[1], 'ZedService::confirm')
+    && str_contains($rankedOperations['output'], '8 shown / 9 found'),
+    $rankedOperations['output'],
+);
+
+$reverseWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-reverse-' . bin2hex(random_bytes(8));
+if (!mkdir($reverseWorkspace . '/src/Target', 0700, true) || !mkdir($reverseWorkspace . '/src/Consumers', 0700, true)) {
+    throw new RuntimeException('Unable to create the reverse-reference exploration fixture');
+}
+file_put_contents(
+    $reverseWorkspace . '/src/Target/Target.php',
+    "<?php\nnamespace ReverseFixture\\Target;\nuse ReverseFixture\\Shared\\Intermediate;\nfinal class Target\n{\n    public function useIntermediate(Intermediate \$intermediate): bool\n    {\n        return true;\n    }\n}\n",
+);
+if (!mkdir($reverseWorkspace . '/src/Shared', 0700, true)) {
+    throw new RuntimeException('Unable to create the reverse-reference exploration fixture');
+}
+file_put_contents(
+    $reverseWorkspace . '/src/Shared/Intermediate.php',
+    "<?php\nnamespace ReverseFixture\\Shared;\nfinal class Intermediate\n{\n}\n",
+);
+file_put_contents(
+    $reverseWorkspace . '/src/Consumers/ChainedConsumer.php',
+    "<?php\nnamespace ReverseFixture\\Consumers;\nuse ReverseFixture\\Shared\\Intermediate;\nfinal class ChainedConsumer\n{\n    public function consume(Intermediate \$intermediate): bool\n    {\n        return true;\n    }\n}\n",
+);
+file_put_contents(
+    $reverseWorkspace . '/src/Consumers/DirectConsumer.php',
+    "<?php\nnamespace ReverseFixture\\Consumers;\nuse ReverseFixture\\Target\\Target;\nfinal class DirectConsumer\n{\n    public function consume(Target \$target): bool\n    {\n        return true;\n    }\n}\n",
+);
+$reverseReferences = explore(['target'], $reverseWorkspace);
+checkExplore(
+    'reverse references do not recursively expand through related rows',
+    $reverseReferences['status'] === 0
+    && str_contains($reverseReferences['output'], 'DirectConsumer')
+    && !str_contains($reverseReferences['output'], 'ChainedConsumer'),
+    $reverseReferences['output'],
+);
+
+$groupWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-groups-' . bin2hex(random_bytes(8));
+$groupTypes = ['zed' => 2, 'alpha' => 1, 'bravo' => 1, 'charlie' => 1, 'delta' => 1, 'echo' => 1];
+$uses = [];
+$parameters = [];
+foreach ($groupTypes as $group => $typeCount) {
+    if (!mkdir($groupWorkspace . '/src/' . $group, 0700, true)) {
+        throw new RuntimeException('Unable to create the related-group exploration fixture');
+    }
+    for ($index = 1; $index <= $typeCount; ++$index) {
+        $type = ucfirst($group) . 'Type' . $index;
+        $uses[] = 'use GroupFixture\\' . ucfirst($group) . '\\' . $type . ';';
+        $parameters[] = $type . ' $value' . count($parameters);
+        file_put_contents(
+            $groupWorkspace . '/src/' . $group . '/' . $type . '.php',
+            "<?php\nnamespace GroupFixture\\" . ucfirst($group) . ";\nfinal class {$type}\n{\n}\n",
+        );
+    }
+}
+if (!mkdir($groupWorkspace . '/src/target', 0700, true)) {
+    throw new RuntimeException('Unable to create the related-group exploration fixture');
+}
+file_put_contents(
+    $groupWorkspace . '/src/target/GroupTarget.php',
+    "<?php\nnamespace GroupFixture\\Target;\n"
+    . implode("\n", $uses)
+    . "\nfinal class GroupTarget\n{\n    public function useTypes("
+    . implode(', ', $parameters)
+    . "): bool\n    {\n        return true;\n    }\n}\n",
+);
+$relatedGroups = explore(['target'], $groupWorkspace);
+checkExplore(
+    'related groups are ranked by direct links and explicitly bounded',
+    $relatedGroups['status'] === 0
+    && str_contains($relatedGroups['output'], 'Related groups: Zed, Alpha, Bravo, Charlie, Delta; 1 more omitted'),
+    $relatedGroups['output'],
+);
+
+$fileLine = explore(['src/Booking/BookingService.php:30'], $fixture);
+$docLine = explore(['src/Booking/BookingService.php:24'], $fixture);
+checkExplore(
+    'file-and-line lookup retrieves the enclosing method',
+    $fileLine['status'] === 0
+    && str_contains($fileLine['output'], 'BookingService::confirm')
+    && $docLine['status'] === 0
+    && str_contains($docLine['output'], 'BookingService::confirm'),
+    $fileLine['output'] . $docLine['output'],
+);
+
+$artifactOnly = explore(['orphan'], $fixture);
+checkExplore(
+    'artifact-only concept matches are returned',
+    $artifactOnly['status'] === 0 && str_contains($artifactOnly['output'], 'templates/orphan/panel.twig'),
+    $artifactOnly['output'],
+);
+
+$empty = explore(['does-not-exist'], $fixture);
+checkExplore(
+    'empty results are explicit and use the documented exit code',
+    $empty['status'] === 1 && str_contains($empty['output'], 'No declarations or artifacts match'),
+    $empty['output'],
+);
+
+$invalid = explore(['booking:'], $fixture);
+checkExplore(
+    'invalid input is actionable and uses the documented exit code',
+    $invalid['status'] === 2 && str_contains($invalid['output'], 'Invalid scoped query'),
+    $invalid['output'],
+);
+
+$invalidKind = explore(['booking', '--kind=aggregate'], $fixture);
+checkExplore(
+    'invalid kind filters are actionable and use the documented exit code',
+    $invalidKind['status'] === 2 && str_contains($invalidKind['output'], 'Unknown kind filter'),
+    $invalidKind['output'],
+);
+
+$repeat = explore(['booking:confirm'], $fixture);
+checkExplore(
+    'scoped output is deterministic and deduplicated',
+    $repeat['output'] === $scoped['output'] && preg_match_all('/^ReminderPlanner::planFor\\s+src\\//m', $repeat['output']) === 1,
+    $repeat['output'],
+);
+
+$function = explore(['Fixture\\Shared\\booking_window'], $fixture);
+checkExplore(
+    'top-level functions remain navigable by qualified name',
+    $function['status'] === 0
+    && containsAll($function['output'], [
+        'function booking_window(',
+        'src/Shared/functions.php:',
+        'TimeWindow',
+    ])
+    && !str_contains($function['output'], 'Fixture\\Shared\\strlen'),
+    $function['output'],
+);
+
+$marker = $fixture . '/executed-marker';
+if (is_file($marker)) {
+    unlink($marker);
+}
+explore(['booking'], $fixture);
+checkExplore('exploration reads source without executing project files', !is_file($marker), 'The fixture side-effect marker was created');
+
+$configuredDomain = explore(['inventory'], $configured);
+$configuredScoped = explore(['inventory:check'], $configured);
+$ignoredSymbol = explore(['IgnoredService'], $configured);
+$excludedSymbol = explore(['ExcludedService'], $configured);
+checkExplore(
+    'optional configuration customizes metadata, artifacts, source roots and excludes',
+    $configuredDomain['status'] === 0
+    && str_contains($configuredDomain['output'], 'TrackedService')
+    && str_contains($configuredDomain['output'], 'views/inventory/check.twig')
+    && $configuredScoped['status'] === 0
+    && str_contains($configuredScoped['output'], '[explicit]')
+    && $ignoredSymbol['status'] === 1
+    && $excludedSymbol['status'] === 1,
+    $configuredDomain['output'] . $configuredScoped['output'] . $ignoredSymbol['output'] . $excludedSymbol['output'],
+);
+
+$conventionalOverview = explore([], $conventional);
+$conventionalSymbol = explore(['HomeController'], $conventional);
+checkExplore(
+    'projects without domain organization remain explorable',
+    $conventionalOverview['status'] === 0
+    && str_contains($conventionalOverview['output'], 'PROJECT OVERVIEW')
+    && $conventionalSymbol['status'] === 0
+    && str_contains($conventionalSymbol['output'], 'Conventional\\Controllers\\HomeController'),
+    $conventionalOverview['output'] . $conventionalSymbol['output'],
+);
+
+if ($failures > 0) {
+    throw new RuntimeException($failures . ' explore corpus assertion(s) failed');
+}
+
+echo "Explore corpus passed\n";

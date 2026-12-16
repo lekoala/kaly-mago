@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Experimental read-only `kaly-mago explore` CLI for project overviews,
+  domain/capability inventories, enum vocabulary, direct bounded relationships,
+  template/test/documentation discovery, symbol summaries, exact method source
+  retrieval and file-line navigation. The command never executes project code.
+- Composer bin packaging for `vendor/bin/kaly-mago`, representative exploration
+  fixtures, a behavior corpus and consumer-install coverage.
+- Optional project-owned discovery metadata conventions and a small experimental
+  `kaly-mago-explore.json` configuration, documented as unstable.
+- Exploration usage documentation plus real-repository evaluation evidence,
+  including output-volume reductions, scan cost and known negative results.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

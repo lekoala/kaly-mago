@@ -1,0 +1,3 @@
+[source]
+paths = ["src/keepers"]
+excludes = ["src/keepers/ExcludedService.php"]
