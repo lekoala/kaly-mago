@@ -56,6 +56,14 @@ function containsAll(string $output, array $needles): bool
     return true;
 }
 
+function appearsBefore(string $output, string $first, string $second): bool
+{
+    $firstPosition = strpos($output, $first);
+    $secondPosition = strpos($output, $second);
+
+    return $firstPosition !== false && $secondPosition !== false && $firstPosition < $secondPosition;
+}
+
 $overview = explore([], $fixture);
 checkExplore(
     'project overview groups domains and artifacts',
@@ -98,6 +106,13 @@ checkExplore(
     $domain['output'],
 );
 
+checkExplore(
+    'inventory ranking prioritizes explicit and direct matches over related rows',
+    appearsBefore($domain['output'], 'ReminderPlanner', 'Fixture\\Booking\\BookingService')
+    && appearsBefore($domain['output'], 'Fixture\\Availability\\BookingService', 'AvailabilityService'),
+    $domain['output'],
+);
+
 $scoped = explore(['booking:confirm'], $fixture);
 checkExplore(
     'scoped capability exploration narrows operations and keeps explicit participation distinct',
@@ -111,6 +126,12 @@ checkExplore(
         'templates/booking/confirmation.html.twig  literal reference',
     ])
     && !str_contains($scoped['output'], 'templates/booking/start.php'),
+    $scoped['output'],
+);
+
+checkExplore(
+    'scoped ranking keeps explicit operations before lexical matches',
+    appearsBefore($scoped['output'], 'ReminderPlanner::planFor', 'BookingController::confirm'),
     $scoped['output'],
 );
 
@@ -283,6 +304,30 @@ checkExplore(
     $controlDiagnostic['error'],
 );
 
+$rankingWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-ranking-' . bin2hex(random_bytes(8));
+if (!mkdir($rankingWorkspace . '/src/Ranking', 0700, true)) {
+    throw new RuntimeException('Unable to create the ranking exploration fixture');
+}
+for ($index = 0; $index < 8; ++$index) {
+    file_put_contents(
+        $rankingWorkspace . '/src/Ranking/Alpha' . $index . 'Service.php',
+        "<?php\nnamespace RankingFixture;\nfinal class Alpha{$index}Service\n{\n    public function confirmNoise{$index}(): bool\n    {\n        return true;\n    }\n}\n",
+    );
+}
+file_put_contents(
+    $rankingWorkspace . '/src/Ranking/ZedService.php',
+    "<?php\nnamespace RankingFixture;\nfinal class ZedService\n{\n    public function confirm(): bool\n    {\n        return true;\n    }\n}\n",
+);
+$rankedOperations = explore(['ranking:confirm'], $rankingWorkspace);
+checkExplore(
+    'the exact operation ranks before alphabetical truncation',
+    $rankedOperations['status'] === 0
+    && preg_match('/MATCHING OPERATIONS\n([^\n]+)/', $rankedOperations['output'], $operationMatch) === 1
+    && str_starts_with($operationMatch[1], 'ZedService::confirm')
+    && str_contains($rankedOperations['output'], '8 shown / 9 found'),
+    $rankedOperations['output'],
+);
+
 $fileLine = explore(['src/Booking/BookingService.php:30'], $fixture);
 $docLine = explore(['src/Booking/BookingService.php:24'], $fixture);
 checkExplore(
@@ -325,7 +370,7 @@ checkExplore(
 $repeat = explore(['booking:confirm'], $fixture);
 checkExplore(
     'scoped output is deterministic and deduplicated',
-    $repeat['output'] === $scoped['output'] && substr_count($repeat['output'], 'ReminderPlanner::planFor') === 1,
+    $repeat['output'] === $scoped['output'] && preg_match_all('/^ReminderPlanner::planFor\\s+src\\//m', $repeat['output']) === 1,
     $repeat['output'],
 );
 

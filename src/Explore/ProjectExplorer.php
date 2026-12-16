@@ -551,12 +551,7 @@ final class ProjectExplorer
             ];
         }
 
-        usort(
-            $operations,
-            static fn(array $left, array $right): int => (
-                [$left['declaration']['fqcn'], $left['method']['name']] <=> [$right['declaration']['fqcn'], $right['method']['name']]
-            ),
-        );
+        $operations = $this->sortOperations($operations, $domainKey, $capability);
         $operationLimit = $options['all'] ?? false ? PHP_INT_MAX : max(1, (int) ($options['limit'] ?? 8));
         $totalOperations = count($operations);
         $operations = array_slice($operations, 0, $operationLimit);
@@ -1116,9 +1111,66 @@ final class ProjectExplorer
     private function sortItems(array $items): array
     {
         $items = array_values($items);
-        usort($items, static fn(array $left, array $right): int => $left['declaration']['name'] <=> $right['declaration']['name']);
+        usort(
+            $items,
+            fn(array $left, array $right): int => (
+                [
+                    $this->reasonRank($left['reason']),
+                    strtolower($left['declaration']['name']),
+                    strtolower($left['declaration']['fqcn']),
+                ] <=> [
+                    $this->reasonRank($right['reason']),
+                    strtolower($right['declaration']['name']),
+                    strtolower($right['declaration']['fqcn']),
+                ]
+            ),
+        );
 
         return $items;
+    }
+
+    /**
+     * @param list<array{declaration: array<string, mixed>, method: array<string, mixed>, reason: string}> $operations
+     * @return list<array{declaration: array<string, mixed>, method: array<string, mixed>, reason: string}>
+     */
+    private function sortOperations(array $operations, string $domainKey, string $capability): array
+    {
+        usort(
+            $operations,
+            fn(array $left, array $right): int => (
+                $this->operationSortKey($left, $domainKey, $capability) <=> $this->operationSortKey($right, $domainKey, $capability)
+            ),
+        );
+
+        return $operations;
+    }
+
+    /**
+     * @param array{declaration: array<string, mixed>, method: array<string, mixed>, reason: string} $operation
+     * @return array{0: int, 1: int, 2: int, 3: string, 4: string}
+     */
+    private function operationSortKey(array $operation, string $domainKey, string $capability): array
+    {
+        $methodName = $operation['method']['name'];
+        $methodRank = 2;
+        if ($this->slug($methodName) === $this->slug($capability)) {
+            $methodRank = 0;
+        } elseif ($this->matches($capability, $methodName)) {
+            $methodRank = 1;
+        }
+
+        return [
+            $this->reasonRank($operation['reason']),
+            $operation['declaration']['domain'] === $domainKey ? 0 : 1,
+            $methodRank,
+            strtolower($operation['declaration']['fqcn']),
+            strtolower($methodName),
+        ];
+    }
+
+    private function reasonRank(string $reason): int
+    {
+        return ['explicit' => 0, 'domain' => 1, 'match' => 2, 'related' => 3][$reason] ?? 4;
     }
 
     /**
