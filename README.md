@@ -192,14 +192,16 @@ reading implementations:
 | `vendor/bin/kaly-mago explore` | Project overview using an exhaustive scan |
 | `vendor/bin/kaly-mago explore booking` | Selective concept/domain discovery |
 | `vendor/bin/kaly-mago explore booking:confirm` | Targeted functional discovery |
+| `vendor/bin/kaly-mago explore booking:confirm --source` | Targeted discovery plus complete method excerpts within a shared budget |
 | `vendor/bin/kaly-mago explore BookingService` | Symbol summary |
 | `vendor/bin/kaly-mago explore BookingService::confirm` | Exact method retrieval |
 | `vendor/bin/kaly-mago explore booking --all` | All matching rows instead of the bounded inventory |
 
 Concept and scoped queries use selective search-first indexing automatically;
-the unfiltered overview remains exhaustive. `LOCATION` rows identify recognizable
-concept directories as navigation evidence, not as proof of runtime
-participation or functional relevance.
+the unfiltered overview remains exhaustive. Concept `LOCATION` rows identify
+recognizable directories as navigation evidence, while scoped locations count
+confirmed matching operations by declaration directory. Neither is proof of
+runtime participation or functional relevance.
 
 The command does not execute project code, boot the application or replace Mago
 analysis. Its grouping rules, optional metadata experiment, output shape,

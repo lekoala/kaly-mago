@@ -159,6 +159,60 @@ checkExplore(
     $scoped['output'],
 );
 
+$testLookup = explore(['tests/Booking/BookingConfirmationTest.php:14'], $fixture);
+$scopedWithSource = explore(['booking:confirm', '--source'], $fixture);
+checkExplore(
+    'scoped output reports factual locations, ranked cross-module tests and navigable test methods',
+    containsAll($scoped['output'], [
+        'src/Booking/ — 3 matching operations',
+        'src/Notification/ — 1 matching operation',
+        'tests/Integration/AppointmentFlowTest.php  [BookingService]',
+    ])
+    && containsAll($scopedWithSource['output'], [
+        'test_the_service_confirms_a_hold:11',
+        'it_records_booking_confirmation:14',
+    ])
+    && appearsBefore($scoped['output'], 'tests/Integration/AppointmentFlowTest.php', 'tests/Booking/BookingConfirmationTest.php')
+    && appearsBefore($scoped['output'], 'tests/Booking/BookingConfirmationTest.php', 'tests/Confirm/ConfirmWorkflowTest.php')
+    && !str_contains($scoped['output'], 'tests/Booking/GenericMethodNameTest.php')
+    && !str_contains($scoped['output'], 'docs/misc/operations.md')
+    && !str_contains($scoped['output'], 'src/Unrelated/')
+    && $testLookup['status'] === 0
+    && str_contains($testLookup['output'], '#[Test]')
+    && str_contains($testLookup['output'], 'it_records_booking_confirmation'),
+    $scoped['output'] . $scopedWithSource['output'] . $testLookup['output'] . $testLookup['error'],
+);
+
+$allScoped = explore(['booking:confirm', '--all'], $fixture);
+checkExplore(
+    'isolated documentation keywords remain lower-confidence all-mode evidence',
+    str_contains($allScoped['output'], 'docs/misc/operations.md  [capability keyword]'),
+    $allScoped['output'],
+);
+
+$structured = $package . '/tests/fixtures/explore/structured-context-app';
+$structuredSource = explore(['inventory:reserve', '--source'], $structured);
+$structuredLimitedSource = explore(['inventory:reserve', '--source', '--limit=1'], $structured);
+$exactTiny = explore(['ZzzTinyInventoryService::reserve'], $structured);
+$exactLarge = explore(['AaaLargeInventoryService::reserve'], $structured);
+checkExplore(
+    'scoped source retrieval preserves complete methods within a shared budget',
+    $structuredSource['status'] === 0
+    && str_contains($structuredSource['output'], 'AaaLargeInventoryService::reserve omitted — exceeds the shared 6000-byte source budget')
+    && str_contains($structuredSource['output'], $exactTiny['output'])
+    && !str_contains($structuredSource['output'], 'inventory-reserve-decision-149')
+    && $exactLarge['status'] === 0
+    && str_contains($exactLarge['output'], 'inventory-reserve-decision-149')
+    && $structuredLimitedSource['status'] === 0
+    && str_contains($structuredLimitedSource['output'], 'src/Inventory/ — 2 matching operations')
+    && !str_contains($structuredLimitedSource['output'], 'ZzzTinyInventoryService::reserve' . "\nsrc/"),
+    json_encode([
+        'source' => $structuredSource['output'],
+        'limited' => $structuredLimitedSource['output'],
+        'exact' => $exactTiny['output'],
+    ]),
+);
+
 $invokableScoped = explore(['booking:cancel'], $fixture);
 checkExplore(
     'scoped queries list matching public invokable controllers',
@@ -581,6 +635,8 @@ $fullBooking = exploreInternal('booking', $fixture, ['discovery' => 'full']);
 $conventionBooking = exploreInternal('booking', $fixture, ['discovery' => 'convention']);
 $fullScoped = exploreInternal('booking:confirm', $fixture, ['discovery' => 'full']);
 $conventionScoped = exploreInternal('booking:confirm', $fixture, ['discovery' => 'convention']);
+$fullScopedSource = exploreInternal('booking:confirm', $fixture, ['discovery' => 'full', 'source' => true]);
+$conventionScopedSource = exploreInternal('booking:confirm', $fixture, ['discovery' => 'convention', 'source' => true]);
 $fullConventional = exploreInternal('controllers', $conventional, ['discovery' => 'full']);
 $conventionConventional = exploreInternal('controllers', $conventional, ['discovery' => 'convention']);
 checkExplore(
@@ -590,6 +646,7 @@ checkExplore(
     && $conventionConventional['status'] === 0
     && $conventionBooking['output'] === $fullBooking['output']
     && $conventionScoped['output'] === $fullScoped['output']
+    && $conventionScopedSource['output'] === $fullScopedSource['output']
     && $conventionConventional['output'] === $fullConventional['output'],
     json_encode([
         'booking' => [$fullBooking['status'], $conventionBooking['status']],
