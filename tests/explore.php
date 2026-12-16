@@ -239,9 +239,9 @@ checkExplore(
     $anonymousMethod['output'],
 );
 
-$compactWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-compact';
-if (!is_dir($compactWorkspace . '/src')) {
-    mkdir($compactWorkspace . '/src', 0700, true);
+$compactWorkspace = sys_get_temp_dir() . '/kaly-mago-explore-compact-' . bin2hex(random_bytes(8));
+if (!mkdir($compactWorkspace . '/src', 0700, true)) {
+    throw new RuntimeException('Unable to create the compact exploration fixture');
 }
 file_put_contents(
     $compactWorkspace . '/src/CompactProbe.php',
