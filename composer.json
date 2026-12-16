@@ -1,6 +1,6 @@
 {
     "name": "lekoala/kaly-mago",
-    "description": "Mago extension with architectural contracts, deterministic-code rules, exploratory readability diagnostics, native capability guidance and first-class Kaly integrations",
+    "description": "Mago extension with architectural contracts, deterministic-code rules, exploratory readability diagnostics, experimental code exploration, native capability guidance and Kaly integrations",
     "type": "library",
     "keywords": [
         "static analysis",

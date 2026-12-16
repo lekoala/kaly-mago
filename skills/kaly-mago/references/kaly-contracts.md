@@ -4,7 +4,7 @@ This reference describes the architecture surface integrated in Kaly Mago: `Rest
 
 ## Installation and activation
 
-Install `lekoala/kaly-mago:^0.4` as a development dependency, choosing a release compatible with the project's Mago/PHP versions. Reviewed baseline: PHP ^8.3, Mago ^1.66.3. Do not silently update a consumer's dependencies.
+Install `lekoala/kaly-mago:^0.8` as a development dependency, choosing a release compatible with the project's Mago/PHP versions. Reviewed baseline: PHP ^8.3, Mago ^1.66.3. Do not silently update a consumer's dependencies.
 
 ```php
 <?php

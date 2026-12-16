@@ -77,10 +77,11 @@ differential reference. A narrower lexical mode also remains internal. They are
 implementation controls, not user-facing exploration modes.
 
 Selective discovery starts with one inexpensive path/content scan and records a
-lightweight map of namespaces, class names and simple domain metadata without tokenizing every file. It tokenizes
-direct candidates, then parses only files needed for direct structural references
-or direct reverse references. Recognizable concept directories may add neighboring
-files as inspection candidates. This expansion is intentionally conservative:
+lightweight map of namespaces, class names and simple domain metadata without
+tokenizing every file. It tokenizes direct candidates, then parses only files
+needed for direct structural references or direct reverse references.
+Recognizable concept directories may add neighboring files as inspection
+candidates. This expansion is intentionally conservative:
 repeated strong declaration-name evidence or a matching directory is required,
 and directories larger than 24 source files are not expanded merely for locality.
 
@@ -144,7 +145,7 @@ rendered visibly as `\xHH` or `\u00HH`. Ordinary whitespace, indentation,
 documentation, attributes and complete declaration bodies are unchanged. The
 behavior is deterministic regardless of whether stdout is a terminal. A byte-exact
 `--raw` mode can be considered later if a real consumer needs one; it is
-intentionally absent from this prototype.
+intentionally absent from this experimental command.
 
 Scoped exploration such as `booking:confirm` combines lexical evidence. Method
 names and documentation are primary evidence. A class name can make its public
@@ -159,7 +160,7 @@ runtime path.
 
 ## Domain inference and ownership
 
-The prototype combines three distinct signals:
+The implementation combines three distinct signals:
 
 1. physical organization such as `src/Booking/` and `templates/booking/`;
 2. PHP namespace/module organization, using Composer PSR-4 prefixes when available;
@@ -224,7 +225,7 @@ be possible without it. The command also reads the simple `[source] paths` and
 
 Objective PHP kinds (`class`, `interface`, `trait`, `enum`, `function`) are
 kept distinct from architectural interpretations. `entity` and `value-object`
-require explicit attribute evidence in the prototype. `service` and
+require explicit attribute evidence in the current implementation. `service` and
 `entry-point` are conservative naming conventions, not verified architectural
 facts. `readonly` alone is not evidence of a value object. When evidence is
 insufficient, the generic declaration kind is used.
@@ -242,7 +243,7 @@ resolved.
 
 Tests and Markdown documentation use inexpensive path/name discovery. Frontend
 parsing and a generalized artifact plugin system are deliberately out of scope
-for this prototype.
+for this experimental command.
 
 ## Exit codes
 
@@ -274,7 +275,7 @@ Mago 1.66.3 exposes syntax snapshots to analyzer/linter extensions and a
 single-file `mago cst --json` debugging command, but no stable batch declaration
 navigation API. In a local probe, one 3.3 KB file produced about 616 KB of CST
 JSON and took about 0.22 s, making one process per source file unsuitable for
-interactive project-wide scanning. The prototype therefore uses PHP's native
+interactive project-wide scanning. The command therefore uses PHP's native
 token stream for a narrow lexical index. It does not type-check, infer runtime
 semantics or build a parallel Mago analyzer.
 
@@ -295,12 +296,14 @@ Current limitations to evaluate before stabilization:
 
 ## Performance and evaluation
 
-The prototype is stateless and scans the project on each invocation. Exact
+The command is stateless and performs discovery on each invocation. Exact
 `Class::method` and `file.php:line` lookups prefilter candidate source files
 before tokenization. Symbol summaries first try a conventional filename match,
 then tokenize only files whose text mentions the target or its direct reference
-names so dependency and relationship rows remain available; broad inventories
-still scan every configured source file.
+names so dependency and relationship rows remain available. Concept and scoped
+queries use selective discovery automatically; the unfiltered project overview
+remains exhaustive.
+
 Measured results and real-repository comparisons are recorded in
 [explore-evaluation.md](explore-evaluation.md). Those measurements are evidence
 for the experiment, not performance guarantees.

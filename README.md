@@ -20,7 +20,7 @@ architectural attributes add no runtime machinery.
 Require the package as a development dependency (PHP `^8.3`, Mago `^1.66.3`):
 
 ```sh
-composer require --dev lekoala/kaly-mago:^0.6
+composer require --dev lekoala/kaly-mago:^0.8
 ```
 
 Add a worker at `.mago/worker.php`:
@@ -182,23 +182,33 @@ available in consumer projects.
 
 ## Experimental code exploration
 
-The package also ships an experimental `kaly-mago explore` executable. It is a
-read-only lexical navigation prototype for discovering project vocabulary,
-functional scopes, exact method source, enum cases, templates, tests and related
-documentation before reading implementations:
+The package also ships `kaly-mago explore`, an experimental read-only lexical
+navigation command for discovering project vocabulary, functional scopes, exact
+method source, enum cases, templates, tests and related documentation before
+reading implementations:
 
-```sh
-vendor/bin/kaly-mago explore booking
-vendor/bin/kaly-mago explore booking:confirm
-vendor/bin/kaly-mago explore BookingService::confirm
-```
+| Command | Behavior |
+|---|---|
+| `vendor/bin/kaly-mago explore` | Project overview using an exhaustive scan |
+| `vendor/bin/kaly-mago explore booking` | Selective concept/domain discovery |
+| `vendor/bin/kaly-mago explore booking:confirm` | Targeted functional discovery |
+| `vendor/bin/kaly-mago explore BookingService` | Symbol summary |
+| `vendor/bin/kaly-mago explore BookingService::confirm` | Exact method retrieval |
+| `vendor/bin/kaly-mago explore booking --all` | All matching rows instead of the bounded inventory |
+
+Concept and scoped queries use selective search-first indexing automatically;
+the unfiltered overview remains exhaustive. `LOCATION` rows identify recognizable
+concept directories as navigation evidence, not as proof of runtime
+participation or functional relevance.
 
 The command does not execute project code, boot the application or replace Mago
 analysis. Its grouping rules, optional metadata experiment, output shape,
 measurements and known negative results are documented in
 [docs/explore.md](docs/explore.md) and
-[docs/explore-evaluation.md](docs/explore-evaluation.md). The API is explicitly
-experimental and no stable release commitment is part of the prototype.
+[docs/explore-evaluation.md](docs/explore-evaluation.md). Explore is included
+for day-to-day evaluation, but its query interpretation, output shape, optional
+metadata and configuration remain experimental until real-world usage justifies
+stabilization.
 
 ## Integrations
 
