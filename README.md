@@ -198,6 +198,11 @@ reading implementations:
 | `vendor/bin/kaly-mago explore BookingService::confirm` | Exact method retrieval |
 | `vendor/bin/kaly-mago explore booking --all` | All matching rows instead of the bounded inventory |
 
+`vendor/bin/kaly-mago why GH-127 --archive=origin/archive/tracker:issues`
+retrieves one original Markdown record from a project-owned local directory or
+Git archive ref. It performs no network access or tracker synchronization; see
+[docs/why.md](docs/why.md).
+
 Concept and scoped queries use selective search-first indexing automatically;
 the unfiltered overview remains exhaustive. Concept `LOCATION` rows identify
 recognizable directories as navigation evidence, while scoped locations count

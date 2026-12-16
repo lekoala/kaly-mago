@@ -7,8 +7,6 @@ namespace Kaly\Mago\Explore;
 /**
  * @internal
  * @experimental
- *
- * @mago-expect lint:cyclomatic-complexity — one branch per explicit CLI option keeps experimental argument parsing visible.
  */
 final class ExploreApplication
 {
@@ -24,7 +22,7 @@ final class ExploreApplication
         array_shift($argv);
         $command = array_shift($argv);
         if ($command !== 'explore') {
-            fwrite(STDERR, self::terminalSafe(self::usage()));
+            fwrite(STDERR, TerminalOutput::safe(self::usage()));
 
             return self::USAGE;
         }
@@ -39,7 +37,7 @@ final class ExploreApplication
         $limit = 8;
         foreach ($argv as $argument) {
             if ($argument === '--help' || $argument === '-h') {
-                fwrite(STDOUT, self::terminalSafe(self::usage()));
+                fwrite(STDOUT, TerminalOutput::safe(self::usage()));
 
                 return self::SUCCESS;
             }
@@ -54,7 +52,7 @@ final class ExploreApplication
             if (str_starts_with($argument, '--links=')) {
                 $value = substr($argument, 8);
                 if (!preg_match('/^[A-Z][A-Z0-9]*(?:,[A-Z][A-Z0-9]*)*$/D', $value)) {
-                    fwrite(STDERR, self::terminalSafe("Expected --links=MY,ADR with uppercase alphanumeric prefixes.\n"));
+                    fwrite(STDERR, TerminalOutput::safe("Expected --links=MY,ADR with uppercase alphanumeric prefixes.\n"));
 
                     return self::USAGE;
                 }
@@ -74,12 +72,12 @@ final class ExploreApplication
                 continue;
             }
             if (str_starts_with($argument, '--')) {
-                fwrite(STDERR, self::terminalSafe("Unknown option `{$argument}`.\n\n" . self::usage()));
+                fwrite(STDERR, TerminalOutput::safe("Unknown option `{$argument}`.\n\n" . self::usage()));
 
                 return self::USAGE;
             }
             if ($query !== null) {
-                fwrite(STDERR, self::terminalSafe("Only one exploration query may be supplied.\n\n" . self::usage()));
+                fwrite(STDERR, TerminalOutput::safe("Only one exploration query may be supplied.\n\n" . self::usage()));
 
                 return self::USAGE;
             }
@@ -90,30 +88,14 @@ final class ExploreApplication
             $explorer = new ProjectExplorer($path, $referencePrefixes);
             $result = $explorer->explore($query, ['kind' => $kind, 'all' => $all, 'limit' => $limit, 'source' => $source]);
         } catch (\InvalidArgumentException|\RuntimeException $exception) {
-            fwrite(STDERR, self::terminalSafe('Error: ' . $exception->getMessage() . "\n"));
+            fwrite(STDERR, TerminalOutput::safe('Error: ' . $exception->getMessage() . "\n"));
 
             return self::USAGE;
         }
 
-        fwrite(STDOUT, self::terminalSafe($result['output']));
+        fwrite(STDOUT, TerminalOutput::safe($result['output']));
 
         return $result['status'];
-    }
-
-    private static function terminalSafe(string $output): string
-    {
-        $asciiSafe = preg_replace_callback(
-            '/[\x00-\x08\x0B-\x1F\x7F]/',
-            static fn(array $matches): string => sprintf('\\x%02X', ord($matches[0])),
-            $output,
-        );
-        $safe = preg_replace_callback(
-            '/\xC2[\x80-\x9F]/',
-            static fn(array $matches): string => sprintf('\\u%04X', ord($matches[0][1])),
-            $asciiSafe ?? $output,
-        );
-
-        return $safe ?? $output;
     }
 
     private static function usage(): string
@@ -123,6 +105,7 @@ final class ExploreApplication
 
             Usage:
               kaly-mago explore [query] [--path=PROJECT] [--kind=KIND] [--limit=N] [--all] [--source] [--links=MY,ADR]
+              kaly-mago why ID [--path=PROJECT] [--archive=DIRECTORY|REF:DIRECTORY]
 
             Queries:
               (none)                         Project overview

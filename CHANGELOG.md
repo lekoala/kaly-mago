@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional configured historical reference display in exploration output through
   `referencePrefixes` or `--links`, with declaration/method scoping, compact
   omission counts and no tracker or archive resolution.
+- Experimental `kaly-mago why` offline lookup for explicit historical Markdown
+  records in project-owned local directories or Git archive refs, with lazy
+  fetching disabled and missing records distinguished from archive failures.
 
 ### Changed
 
