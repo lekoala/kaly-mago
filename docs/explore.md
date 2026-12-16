@@ -27,6 +27,7 @@ vendor/bin/kaly-mago explore
 vendor/bin/kaly-mago explore booking
 vendor/bin/kaly-mago explore booking:confirm
 vendor/bin/kaly-mago explore booking:confirm --source
+vendor/bin/kaly-mago explore booking:confirm --links=MY,ADR
 vendor/bin/kaly-mago explore BookingService
 vendor/bin/kaly-mago explore 'App\Booking\BookingService'
 vendor/bin/kaly-mago explore BookingService::confirm
@@ -79,6 +80,43 @@ Scoped `LOCATION` rows are derived from all confirmed matching operations
 before display truncation. They count matching operations per declaration
 directory, not merely nearby files, and remain bounded with an explicit omission
 count for very broad results.
+
+## Historical references
+
+Projects may opt into compact display of explicit historical references such as
+`MY-922` or `ADR-12`. Configure uppercase alphanumeric prefixes in the existing
+`kaly-mago-explore.json` file:
+
+```json
+{
+  "referencePrefixes": ["MY", "ADR"]
+}
+```
+
+`--links=MY,ADR` explicitly selects the prefixes for one invocation and
+overrides the configured list. Without configured or explicit prefixes, output
+is unchanged and no reference extraction is performed.
+
+References are collected only from PHP comments and PHPDoc while the existing
+token traversal already inspects a declaration. String literals are ignored.
+Declaration-level references are kept separate from method-level references;
+comments inside one method are not attributed to a sibling method. A comment
+preceding a method is treated as method-level evidence, while a standalone
+class-body comment is declaration-level evidence. Trailing comments outside a
+declaration body are not attributed. References explicitly written as
+`pr PREFIX-123` or `pull request PREFIX-123` are ignored because issue and
+pull request numbers can collide.
+
+References are deduplicated in first-seen order, capped at five displayed items
+per scope and explicitly report further omissions, for example `(+3 omitted)`.
+They appear as compact navigation evidence in concept inventories, scoped
+operations and class inspection. Selected test classes and methods can display
+references when `--source` already tokenizes those tests; reference extraction
+does not expand test tokenization.
+
+Historical references are navigation evidence only. They do not establish that
+the referenced decision still applies, do not resolve archives or trackers and
+do not affect relevance ranking.
 
 ## Selective discovery
 
@@ -149,6 +187,7 @@ Depending on the query, output can include:
 - existing PHPDoc summaries;
 - templates, tests and related Markdown documentation;
 - compact concept-directory locations when they are useful navigation evidence;
+- configured historical references in PHP comments and PHPDoc;
 - the reason a row appears: `[domain]`, `[match]`, `[explicit]` or `[related]`.
 
 `Class::method` and `file.php:line` retrieval preserve the original source text
@@ -246,7 +285,8 @@ plus artifact directories:
   "templateDirectories": ["templates"],
   "testDirectories": ["tests"],
   "domainAttributes": ["App\\Metadata\\Domain"],
-  "discoverAttributes": ["App\\Metadata\\Discover"]
+  "discoverAttributes": ["App\\Metadata\\Discover"],
+  "referencePrefixes": ["MY", "ADR"]
 }
 ```
 
@@ -326,6 +366,8 @@ Current limitations to evaluate before stabilization:
 - tests are artifact rows, not indexed symbols, to keep production inventories focused;
 - lowercase functions may need their fully qualified name to distinguish them from concepts;
 - documentation links are path/name evidence, not semantic use-case associations;
+- historical references are lexical comment evidence, not resolved tracker or archive facts;
+- trailing class-body comments and ambiguous comment ownership are treated conservatively;
 - no persistent index or cache exists yet.
 
 ## Performance and evaluation

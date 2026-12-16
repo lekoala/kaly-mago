@@ -20,6 +20,8 @@ namespace Kaly\Mago\Explore;
  */
 final class ProjectExplorer
 {
+    private const REFERENCE_DISPLAY_LIMIT = 5;
+
     private const EXCLUDED_DIRECTORIES = [
         '.git' => true,
         '.mago' => true,
@@ -81,15 +83,17 @@ final class ProjectExplorer
     /** @var array<string, array{score: int, files: int}> */
     private array $conceptDirectories = [];
 
-    public function __construct(string $root)
+    /** @param list<string>|null $referencePrefixes */
+    public function __construct(string $root, ?array $referencePrefixes = null)
     {
         $realRoot = realpath($root);
         if ($realRoot === false || !is_dir($realRoot)) {
             throw new \InvalidArgumentException("Project path does not exist or is not a directory: {$root}");
         }
         $this->root = $realRoot;
-        $this->indexer = new PhpSourceIndexer();
         $this->config = $this->readConfiguration();
+        $referencePrefixes ??= $this->config['referencePrefixes'];
+        $this->indexer = new PhpSourceIndexer($referencePrefixes);
     }
 
     /**
@@ -660,7 +664,9 @@ final class ProjectExplorer
         $operations = array_slice($operations, 0, $operationLimit);
 
         $lines = [strtoupper($this->displayName($domainKey) . ' / ' . $capability), '', 'MATCHING OPERATIONS'];
+        $linkedOwners = [];
         foreach ($operations as $operation) {
+            $reason = $this->reasonWithReferenceLinks($operation['reason'], $operation['method']['links'] ?? []);
             $lines[] = sprintf(
                 '%s::%s%s  %s:%d [%s]',
                 $operation['declaration']['name'],
@@ -668,8 +674,13 @@ final class ProjectExplorer
                 str_repeat(' ', max(1, 24 - strlen($operation['declaration']['name'] . '::' . $operation['method']['name']))),
                 $operation['declaration']['file'],
                 $operation['method']['line'],
-                $operation['reason'],
+                $reason,
             );
+            $owner = $operation['declaration'];
+            if (($owner['links'] ?? []) !== [] && !array_key_exists($owner['fqcn'], $linkedOwners)) {
+                $lines[] = '  ' . $owner['name'] . ' links: ' . $this->formatReferenceLinks($owner['links']);
+                $linkedOwners[$owner['fqcn']] = true;
+            }
         }
         if ($totalOperations > count($operations)) {
             $lines[] = count($operations) . ' shown / ' . $totalOperations . ' found; use --all to expand';
@@ -805,6 +816,9 @@ final class ProjectExplorer
         ];
         if ($declaration['kind'] === 'function') {
             $lines[] = $declaration['signature'];
+            if (($declaration['links'] ?? []) !== []) {
+                $lines[] = 'Historical references: ' . $this->formatReferenceLinks($declaration['links']);
+            }
             $lines[] = '';
             $lines[] = 'Exact implementation:';
             $lines[] = '  kaly-mago explore ' . $declaration['file'] . ':' . $declaration['line'];
@@ -819,6 +833,9 @@ final class ProjectExplorer
         $lines[] = trim(($modifiers === '' ? '' : $modifiers . ' ') . $declaration['kind'] . ' ' . $declaration['name']);
         if ($declaration['doc'] !== '') {
             $lines[] = $declaration['doc'];
+        }
+        if (($declaration['links'] ?? []) !== []) {
+            $lines[] = 'Historical references: ' . $this->formatReferenceLinks($declaration['links']);
         }
         if ($declaration['extends'] !== []) {
             $lines[] = 'Extends: ' . implode(', ', array_map($this->shortName(...), $declaration['extends']));
@@ -859,14 +876,22 @@ final class ProjectExplorer
             $lines[] = 'Public API:';
             foreach ($public as $method) {
                 $lines[] = '  ' . $method['signature'];
-                $lines[] = '    L' . $method['line'] . '–' . $method['endLine'];
+                $methodLocation = '    L' . $method['line'] . '–' . $method['endLine'];
+                if (($method['links'] ?? []) !== []) {
+                    $methodLocation .= ' [links: ' . $this->formatReferenceLinks($method['links']) . ']';
+                }
+                $lines[] = $methodLocation;
             }
         }
         if ($private !== []) {
             $lines[] = '';
             $lines[] = 'Non-public methods:';
             foreach ($private as $method) {
-                $lines[] = sprintf('  %-28s L%d–%d', $method['name'] . '(...)', $method['line'], $method['endLine']);
+                $methodRow = sprintf('  %-28s L%d–%d', $method['name'] . '(...)', $method['line'], $method['endLine']);
+                if (($method['links'] ?? []) !== []) {
+                    $methodRow .= ' [links: ' . $this->formatReferenceLinks($method['links']) . ']';
+                }
+                $lines[] = $methodRow;
             }
         }
 
@@ -1609,47 +1634,55 @@ final class ProjectExplorer
         $lines[] = $heading;
         foreach ($shown as $item) {
             $declaration = $item['declaration'];
-            $detail = '';
-            if ($declaration['kind'] === 'enum') {
-                $cases = $declaration['enumCases'];
-                $detail = count($cases) <= 4 ? implode(' | ', $cases) : count($cases) . ' cases';
-            } else {
-                $operations = [];
-                foreach ($declaration['methods'] ?? [] as $method) {
-                    if ($method['visibility'] === 'public' && !$this->isHiddenMagicMethod($method['name'])) {
-                        $operations[] = $method['name'];
-                    }
-                }
-                if ($priorityQuery !== null) {
-                    $matchingOperations = [];
-                    $otherOperations = [];
-                    foreach ($operations as $operation) {
-                        if ($this->matches($priorityQuery, $operation)) {
-                            $matchingOperations[] = $operation;
-                        } else {
-                            $otherOperations[] = $operation;
-                        }
-                    }
-                    $operations = array_merge($matchingOperations, $otherOperations);
-                }
-                $detail = implode(', ', array_slice($operations, 0, 4));
-                if (count($operations) > 4) {
-                    $detail .= ' +' . (count($operations) - 4) . ' more';
-                }
-            }
+            $detail = $this->declarationRowDetail($declaration, $priorityQuery);
+            $reason = $this->reasonWithReferenceLinks($item['reason'], $declaration['links'] ?? []);
             $lines[] = trim(sprintf(
                 '%-24s %-42s %s:%d [%s]',
                 $this->displayDeclarationName($declaration),
                 $detail,
                 $declaration['file'],
                 $declaration['line'],
-                $item['reason'],
+                $reason,
             ));
         }
         if (count($rows) > count($shown)) {
             $lines[] = count($shown) . ' shown / ' . count($rows) . ' found; use --all or --kind to expand';
         }
         $lines[] = '';
+    }
+
+    /** @param array<string, mixed> $declaration */
+    private function declarationRowDetail(array $declaration, ?string $priorityQuery): string
+    {
+        if ($declaration['kind'] === 'enum') {
+            $cases = $declaration['enumCases'];
+
+            return count($cases) <= 4 ? implode(' | ', $cases) : count($cases) . ' cases';
+        }
+        $operations = [];
+        foreach ($declaration['methods'] ?? [] as $method) {
+            if ($method['visibility'] === 'public' && !$this->isHiddenMagicMethod($method['name'])) {
+                $operations[] = $method['name'];
+            }
+        }
+        if ($priorityQuery !== null) {
+            $matchingOperations = [];
+            $otherOperations = [];
+            foreach ($operations as $operation) {
+                if ($this->matches($priorityQuery, $operation)) {
+                    $matchingOperations[] = $operation;
+                } else {
+                    $otherOperations[] = $operation;
+                }
+            }
+            $operations = array_merge($matchingOperations, $otherOperations);
+        }
+        $detail = implode(', ', array_slice($operations, 0, 4));
+        if (count($operations) > 4) {
+            $detail .= ' +' . (count($operations) - 4) . ' more';
+        }
+
+        return $detail;
     }
 
     /**
@@ -1893,7 +1926,14 @@ final class ProjectExplorer
                         }
                     }
                 }
-                $rows[] = ['name' => $method['name'], 'line' => $method['line'], 'score' => $score];
+                $rows[] = [
+                    'name' => $method['name'],
+                    'line' => $method['line'],
+                    'score' => $score,
+                    'links' => $method['links'] ?? [],
+                    'owner' => $declaration['name'],
+                    'ownerLinks' => $declaration['links'] ?? [],
+                ];
             }
         }
         if ($rows === []) {
@@ -1910,7 +1950,30 @@ final class ProjectExplorer
             ),
         );
 
-        return array_map(static fn(array $row): string => $row['name'] . ':' . $row['line'], array_slice($rows, 0, 3));
+        return $this->formatTestMethodRows(array_slice($rows, 0, 3));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @return list<string>
+     */
+    private function formatTestMethodRows(array $rows): array
+    {
+        $result = [];
+        $linkedOwners = [];
+        foreach ($rows as $row) {
+            if ($row['ownerLinks'] !== [] && !array_key_exists($row['owner'], $linkedOwners)) {
+                $result[] = $row['owner'] . ' links: ' . $this->formatReferenceLinks($row['ownerLinks']);
+                $linkedOwners[$row['owner']] = true;
+            }
+            $methodRow = $row['name'] . ':' . $row['line'];
+            if ($row['links'] !== []) {
+                $methodRow .= ' [links: ' . $this->formatReferenceLinks($row['links']) . ']';
+            }
+            $result[] = $methodRow;
+        }
+
+        return $result;
     }
 
     /**
@@ -2039,6 +2102,29 @@ final class ProjectExplorer
     private function reasonRank(string $reason): int
     {
         return ['explicit' => 0, 'domain' => 1, 'match' => 2, 'related' => 3][$reason] ?? 4;
+    }
+
+    /** @param list<string> $links */
+    private function reasonWithReferenceLinks(string $reason, array $links): string
+    {
+        if ($links === []) {
+            return $reason;
+        }
+
+        return $reason . '; links: ' . $this->formatReferenceLinks($links);
+    }
+
+    /** @param list<string> $links */
+    private function formatReferenceLinks(array $links): string
+    {
+        $shown = array_slice($links, 0, self::REFERENCE_DISPLAY_LIMIT);
+        $formatted = implode(', ', $shown);
+        $omitted = count($links) - count($shown);
+        if ($omitted > 0) {
+            $formatted .= ' (+' . $omitted . ' omitted)';
+        }
+
+        return $formatted;
     }
 
     /**
@@ -2397,6 +2483,7 @@ final class ProjectExplorer
             'testDirectories' => ['tests'],
             'domainAttributes' => ['Domain'],
             'discoverAttributes' => ['Discover'],
+            'referencePrefixes' => [],
             'sourcePaths' => [],
             'excludes' => [],
         ];

@@ -62,6 +62,7 @@ When the package is installed as a development dependency, use `vendor/bin/kaly-
 vendor/bin/kaly-mago explore booking --limit=4
 vendor/bin/kaly-mago explore booking:confirm
 vendor/bin/kaly-mago explore booking:confirm --source
+vendor/bin/kaly-mago explore booking:confirm --links=MY,ADR
 vendor/bin/kaly-mago explore BookingService
 vendor/bin/kaly-mago explore BookingService::confirm
 ```
@@ -72,6 +73,7 @@ Retrieve progressively:
 - Narrow to the relevant capability.
 - Use `--source` when the displayed operation inventory identifies the right methods and complete excerpts would avoid repeated exact lookups.
 - Use displayed test method names and lines to choose the nearest behavioral test.
+- When project-configured historical references appear, treat them as pointers to context worth retrieving, not as decisions that still apply.
 - Inspect the declaration or exact method.
 - Read additional implementation and tests when needed to establish behavior.
 

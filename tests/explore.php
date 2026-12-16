@@ -213,6 +213,83 @@ checkExplore(
     ]),
 );
 
+$historical = $package . '/tests/fixtures/explore/historical-references-app';
+$historicalDeclaration = (new Kaly\Mago\Explore\PhpSourceIndexer(['MY', 'ADR']))->indexFile(
+    $historical . '/src/Historical/HistoricalService.php',
+    'src/Historical/HistoricalService.php',
+)[0] ?? [];
+$historicalMethods = array_column($historicalDeclaration['methods'] ?? [], null, 'name');
+$unprefixedDeclaration = (new Kaly\Mago\Explore\PhpSourceIndexer())->indexFile(
+    $historical . '/src/Historical/HistoricalService.php',
+    'src/Historical/HistoricalService.php',
+)[0] ?? [];
+checkExplore(
+    'historical references are scoped, deduplicated and limited to configured comment prefixes',
+    ($historicalDeclaration['links'] ?? []) === ['MY-100', 'ADR-7']
+    && ($historicalMethods['confirm']['links'] ?? []) === [
+        'MY-199',
+        'MY-200',
+        'MY-201',
+        'MY-601',
+        'MY-602',
+        'MY-603',
+        'MY-604',
+        'MY-605',
+        'MY-606',
+    ]
+    && ($historicalMethods['cancel']['links'] ?? []) === ['MY-999']
+    && ($unprefixedDeclaration['links'] ?? []) === []
+    && ($unprefixedDeclaration['methods'][0]['links'] ?? null) === [],
+    json_encode([
+        'declaration' => $historicalDeclaration['links'] ?? [],
+        'confirm' => $historicalMethods['confirm']['links'] ?? [],
+        'cancel' => $historicalMethods['cancel']['links'] ?? [],
+    ]),
+);
+
+$historicalConcept = explore(['historical'], $historical);
+$historicalScoped = explore(['historical:confirm'], $historical);
+$historicalSource = explore(['historical:confirm', '--source'], $historical);
+$historicalClass = explore(['HistoricalService'], $historical);
+$historicalOverride = explore(['historical:confirm', '--links=ADR'], $historical);
+checkExplore(
+    'configured references appear compactly in concept, scoped, source and class inspection output',
+    containsAll($historicalConcept['output'], ['HistoricalService', 'links: MY-100, ADR-7'])
+    && containsAll($historicalScoped['output'], [
+        'links: MY-199, MY-200, MY-201, MY-601, MY-602 (+4 omitted)',
+        'HistoricalService links: MY-100, ADR-7',
+    ])
+    && substr_count($historicalScoped['output'], 'HistoricalService links:') === 1
+    && containsAll($historicalSource['output'], [
+        'HistoricalServiceTest links: MY-500',
+        'test_confirmation_history_is_visible:12 [links: MY-501]',
+    ])
+    && containsAll($historicalClass['output'], [
+        'Historical references: MY-100, ADR-7',
+        'L19–25 [links: MY-199, MY-200, MY-201, MY-601, MY-602 (+4 omitted)]',
+        'L27–30 [links: MY-999]',
+    ])
+    && str_contains($historicalOverride['output'], 'HistoricalService links: ADR-7')
+    && !str_contains($historicalOverride['output'], 'MY-100')
+    && !str_contains($historicalOverride['output'], 'MY-200')
+    && !str_contains($domain['output'], 'links:')
+    && !str_contains($scoped['output'], 'links:'),
+    json_encode([
+        'concept' => $historicalConcept['output'],
+        'scoped' => $historicalScoped['output'],
+        'source' => $historicalSource['output'],
+        'class' => $historicalClass['output'],
+        'override' => $historicalOverride['output'],
+    ]),
+);
+
+$invalidLinks = explore(['historical:confirm', '--links=my'], $historical);
+checkExplore(
+    'explicit reference prefixes are validated',
+    $invalidLinks['status'] === 2 && str_contains($invalidLinks['error'], 'Expected --links=MY,ADR'),
+    $invalidLinks['error'],
+);
+
 $invokableScoped = explore(['booking:cancel'], $fixture);
 checkExplore(
     'scoped queries list matching public invokable controllers',
