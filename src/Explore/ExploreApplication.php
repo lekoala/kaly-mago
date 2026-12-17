@@ -7,6 +7,8 @@ namespace Kaly\Mago\Explore;
 /**
  * @internal
  * @experimental
+ *
+ * @mago-expect lint:cyclomatic-complexity — one branch per explicit CLI option keeps experimental argument parsing visible.
  */
 final class ExploreApplication
 {
@@ -33,6 +35,7 @@ final class ExploreApplication
         $kind = null;
         $all = false;
         $source = false;
+        $calls = false;
         $referencePrefixes = null;
         $limit = 8;
         foreach ($argv as $argument) {
@@ -47,6 +50,10 @@ final class ExploreApplication
             }
             if ($argument === '--source') {
                 $source = true;
+                continue;
+            }
+            if ($argument === '--calls') {
+                $calls = true;
                 continue;
             }
             if (str_starts_with($argument, '--links=')) {
@@ -86,7 +93,13 @@ final class ExploreApplication
 
         try {
             $explorer = new ProjectExplorer($path, $referencePrefixes);
-            $result = $explorer->explore($query, ['kind' => $kind, 'all' => $all, 'limit' => $limit, 'source' => $source]);
+            $result = $explorer->explore($query, [
+                'kind' => $kind,
+                'all' => $all,
+                'limit' => $limit,
+                'source' => $source,
+                'calls' => $calls,
+            ]);
         } catch (\InvalidArgumentException|\RuntimeException $exception) {
             fwrite(STDERR, TerminalOutput::safe('Error: ' . $exception->getMessage() . "\n"));
 
@@ -104,7 +117,7 @@ final class ExploreApplication
             Kaly Mago experimental explorer
 
             Usage:
-              kaly-mago explore [query] [--path=PROJECT] [--kind=KIND] [--limit=N] [--all] [--source] [--links=MY,ADR]
+              kaly-mago explore [query] [--path=PROJECT] [--kind=KIND] [--limit=N] [--all] [--source] [--calls] [--links=MY,ADR]
               kaly-mago why ID [--path=PROJECT] [--archive=DIRECTORY|REF:DIRECTORY]
 
             Queries:

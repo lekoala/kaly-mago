@@ -422,6 +422,64 @@ checkExplore(
     $metadataMethod['output'],
 );
 
+$methodCalls = ['status' => 2, 'output' => '', 'error' => 'unsupported platform'];
+$scopedCalls = $methodCalls;
+$callgraphCounter = sys_get_temp_dir() . '/kaly-mago-fake-callgraph-' . md5($fixture);
+$exactCallgraphProcesses = 0;
+$scopedCallgraphProcesses = 0;
+if (PHP_OS_FAMILY !== 'Windows') {
+    putenv('KALY_MAGO_CALLGRAPH=' . $package . '/tests/fixtures/explore/fake-callgraph.php');
+    @unlink($callgraphCounter);
+    $methodCalls = explore(['Fixture\\Booking\\BookingService::confirm', '--calls'], $fixture);
+    $exactCallgraphProcesses = is_file($callgraphCounter) ? (int) file_get_contents($callgraphCounter) : 0;
+    @unlink($callgraphCounter);
+    $scopedCalls = explore(['booking:confirm', '--calls', '--limit=4'], $fixture);
+    $scopedCallgraphProcesses = is_file($callgraphCounter) ? (int) file_get_contents($callgraphCounter) : 0;
+    @unlink($callgraphCounter);
+}
+checkExplore(
+    'exact method exploration is enriched through one structured Callgraph process',
+    PHP_OS_FAMILY === 'Windows'
+    || $methodCalls['status'] === 0
+    && $exactCallgraphProcesses === 1
+    && containsAll($methodCalls['output'], [
+        'CALLGRAPH (experimental)',
+        '1 process · 3 files',
+        'BookingController::confirm L20',
+        'GenericMethodNameTest::test_a_generic_helper_name_is_not_strong_evidence L11?',
+        'AvailabilityService::isAvailable L28',
+        'BookingRepository::save L33',
+        'ReminderPlanner::planFor L34',
+        '? marks name-only matches whose receiver type is unresolved.',
+    ]),
+    $methodCalls['output'] . $methodCalls['error'],
+);
+checkExplore(
+    'scoped exploration reuses the same Callgraph graph for all displayed operations',
+    PHP_OS_FAMILY === 'Windows'
+    || $scopedCalls['status'] === 0
+    && $scopedCallgraphProcesses === 1
+    && containsAll($scopedCalls['output'], [
+        'CALLGRAPH (experimental)',
+        '1 process · 3 files',
+        'ReminderPlanner::planFor',
+        'BookingService::confirm L34',
+        'AvailabilityService::isAvailable L28',
+    ]),
+    $scopedCalls['output'] . $scopedCalls['error'],
+);
+
+putenv('KALY_MAGO_CALLGRAPH=' . $package . '/tests/fixtures/explore/missing-callgraph');
+$withoutCallgraph = explore(['Fixture\\Booking\\BookingService::confirm', '--calls'], $fixture);
+putenv('KALY_MAGO_CALLGRAPH');
+checkExplore(
+    'exploration remains available without Callgraph',
+    $withoutCallgraph['status'] === 0
+    && str_contains($withoutCallgraph['output'], 'Unavailable: Callgraph executable was not found in PATH')
+    && str_contains($withoutCallgraph['output'], 'Exploration results above remain valid'),
+    $withoutCallgraph['output'] . $withoutCallgraph['error'],
+);
+
 $interpolated = explore(['InterpolationProbe::render'], $fixture);
 $afterInterpolation = explore(['InterpolationProbe::after'], $fixture);
 checkExplore(

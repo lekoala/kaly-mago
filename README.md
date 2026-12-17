@@ -194,6 +194,7 @@ reading implementations:
 | `vendor/bin/kaly-mago explore booking:confirm` | Targeted functional discovery |
 | `vendor/bin/kaly-mago explore booking:confirm --source` | Targeted discovery plus complete method excerpts within a shared budget |
 | `vendor/bin/kaly-mago explore booking:confirm --links=MY,ADR` | Targeted discovery plus configured historical reference evidence |
+| `vendor/bin/kaly-mago explore booking:confirm --calls` | Targeted discovery plus optional Callgraph caller/callee enrichment |
 | `vendor/bin/kaly-mago explore BookingService` | Symbol summary |
 | `vendor/bin/kaly-mago explore BookingService::confirm` | Exact method retrieval |
 | `vendor/bin/kaly-mago explore booking --all` | All matching rows instead of the bounded inventory |

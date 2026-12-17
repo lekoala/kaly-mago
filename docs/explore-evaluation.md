@@ -447,6 +447,102 @@ first evaluate whether entry points, services, enums and artifacts already
 provide enough structure, or whether explicit project-owned metadata is a
 better mechanism.
 
+## Callgraph enrichment proof of concept
+
+Date: 2026-12-17
+Prototype: `--calls` bridge in the repository working tree, using the native
+Callgraph 1.7.0 Linux x86_64 binary. The measured project was the synthetic
+`tests/fixtures/explore/domain-app` corpus because it contains the booking
+operations used by the integration proposal.
+
+The compared commands were:
+
+```sh
+php bin/kaly-mago explore 'Fixture\Booking\BookingService::confirm' --calls --path=tests/fixtures/explore/domain-app
+php bin/kaly-mago explore booking:confirm --calls --limit=4 --path=tests/fixtures/explore/domain-app
+```
+
+The separate workflow used ordinary Explore output plus `callgraph trace
+<file>::<method> --budget`: once for the exact-method comparison, and once for
+each of the four displayed scoped operations. The comparison is not perfectly
+equivalent because `trace` has its own budgeted answer shape; it is the closest
+existing single-callgraph-command workflow that supplies implementation,
+callers, callees and tests. `trace` used its normal incremental project cache
+because it exposes no `--no-cache` mode, while the unified bridge always scanned
+with `--no-cache`; the workflows therefore do not have identical filesystem
+behavior. Timings are medians of fifteen warmed runs on this VM and include
+roughly 170–200 ms of PHP startup for every Explore invocation, so small
+wall-time differences are not meaningful on this fixture.
+
+| Workflow | Output bytes | Median wall time | Callgraph processes |
+|---|---:|---:|---:|
+| Exact method, unified `--calls` | 867 | 237 ms | 1 |
+| Exact method, Explore + one `trace` | 1,655 | 171 ms | 1 |
+| Scoped four operations, unified `--calls` | 1,951 | 191 ms | 1 |
+| Scoped four operations, Explore + four `trace` calls | 3,903 | 190 ms | 4 |
+
+The unified output was about 48% smaller for the exact-method workflow and 50%
+smaller for the scoped four-operation workflow. This is not pure compression:
+`trace` intentionally provides richer per-operation reading context, so the
+comparison measures orientation context volume rather than identical
+information content. Wall time did not improve on this fixture: the unified
+exact-method median was higher and the scoped medians were effectively equal,
+within the noise described above. The measured batching win is therefore
+reduced process count and context volume, not speed on a small warm project.
+The unified output preserved the expected relevant structure:
+`BookingController::confirm` as the resolved caller and
+`AvailabilityService::isAvailable`, `BookingRepository::save` and
+`ReminderPlanner::planFor` as resolved callees. The scoped run reused the same
+structured graph for all four displayed operations instead of starting one
+Callgraph process per method.
+
+The direct raw scan of the 32-file fixture took about 8 ms, while the bridge
+reported about 28 ms for its supervised subprocess. PHP startup and Explore's
+own indexing dominated total wall time. On the kaly-mago repository itself
+(156 analyzed files), the direct raw scan produced about 2.64 MiB of JSONL in
+about 63 ms; the supervised bridge reported a 104 ms median across seven runs.
+This is acceptable on small and medium repositories, but it also demonstrates
+the main scaling constraint: the raw structured graph carries implementation
+bodies and unrelated file data, so a fixed output budget is reached long before
+a very large monorepo can be scanned safely through this representation.
+
+Positive findings:
+
+1. A façade can enrich several Explore rows with one Callgraph invocation.
+2. The resulting context is substantially smaller than independent `trace`
+   output because method bodies, callee signatures and repeated test context are
+   not duplicated for every operation.
+3. Name-only matches can remain explicitly marked with `?`; interpreting
+   structured same-class `$this` calls removed a false-positive-looking generic
+   fixture match without parsing Callgraph's text output.
+4. The `--no-cache` raw scan preserves Explore's read-only project contract by
+   not creating `.callgraph/` in the inspected project.
+
+Negative findings:
+
+1. Callgraph 1.7.0 has no structured batch caller operation. `callers` and
+   `--grep` expose the higher-level caller search, including interface, parent
+   and trait expansion, but as textual per-operation output. Parsing that text
+   would violate the proof-of-concept constraint.
+2. The raw JSONL graph is structured and batchable, but lower-level: it does
+   not reproduce every higher-level resolution performed by `trace`/`callers`.
+   The bridge only interprets explicitly declared same-class `$this` calls in
+   addition to Callgraph's own `resolved` field; that lexical projection does
+   not model inheritance, traits or dynamic dispatch.
+3. `--no-cache` avoids project writes but makes every `--calls` query pay a
+   full project scan. Using Callgraph's incremental cache would improve repeat
+   queries but would change Explore's currently strict read-only filesystem
+   contract.
+4. The verbose raw graph makes the 8 MiB output budget a real scalability
+   boundary rather than a theoretical safeguard.
+
+POC verdict: the façade direction is technically feasible and already useful on
+small/medium projects, especially for several operations in one scoped answer.
+It should remain opt-in and experimental. Production adoption on large
+applications should wait for a compact structured batch callers/callees API in
+Callgraph, or an explicit decision to accept either full verbose scans without
+cache or cache writes under `.callgraph/`.
+
 ## Fixture coverage
 
 The automated fixture corpus covers:
@@ -481,6 +577,8 @@ The automated fixture corpus covers:
 - mixed-purpose technical-directory locality and unsuccessful lexical-candidate queries;
 - normalized compound concept names without fuzzy matching;
 - documented exit codes for empty, invalid and ambiguous input;
+- optional exact and scoped Callgraph enrichment, structured-process reuse across
+  displayed operations and graceful fallback when the executable is unavailable;
 - a fixture with a top-level side effect proving exploration does not execute source files.
 
 The fixture is intentionally small and synthetic. It validates behavior, not

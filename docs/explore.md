@@ -81,6 +81,49 @@ before display truncation. They count matching operations per declaration
 directory, not merely nearby files, and remain bounded with an explicit omission
 count for very broad results.
 
+## Optional Callgraph enrichment
+
+`--calls` is an experimental proof of concept for exact method and scoped
+capability queries:
+
+```sh
+vendor/bin/kaly-mago explore BookingService::confirm --calls
+vendor/bin/kaly-mago explore booking:confirm --calls --limit=4
+```
+
+When the native `callgraph` executable is available in `PATH`, one subprocess
+runs `callgraph --json --lang php --no-cache .` and its structured JSONL rows
+enrich displayed operations with compact `CALLERS` and `CALLS` sections.
+Set `KALY_MAGO_CALLGRAPH` to an executable path when the binary is installed
+outside `PATH`. Callgraph is never installed automatically, its MCP server is
+not used, project code is not executed, and update checks plus usage statistics
+are disabled in the child process. `--no-cache` preserves Explore's read-only
+project contract by preventing `.callgraph/` creation.
+
+Rows without a resolved receiver remain visible but end with `?`; other rows are
+statically resolved. At most six callers and six callees are shown per operation,
+and at most twelve displayed operations are enriched, with explicit omission
+counts. The bridge has a ten-second subprocess budget and an 8 MiB
+structured-output budget. If Callgraph is unavailable, exceeds a budget
+or returns invalid output, ordinary exploration output is still returned with an
+explicit `Unavailable` note.
+
+This is deliberately a façade over Callgraph, not a lint dependency and not a
+reimplementation of its graph. The current proof of concept has two important
+limits. First, Callgraph 1.7.0 does not expose a structured batch caller query:
+`callers` and `--grep` remain textual per-operation queries, so the bridge uses
+the documented raw JSONL graph instead. That raw graph does not reproduce every
+higher-level caller expansion performed by `callers`/`trace` through interfaces,
+parents or traits; the bridge only additionally interprets explicitly declared
+same-class `$this` calls from structured fields. That projection is lexical and
+does not model inheritance, traits or dynamic dispatch. Second, the raw JSONL
+graph is verbose because it contains implementation bodies and unrelated file
+data. The fixed output budget makes the current bridge suitable for small and
+medium PHP projects, while large monorepos need a compact structured batch API
+upstream or a different integration contract. See
+[explore-evaluation.md](explore-evaluation.md#callgraph-enrichment-proof-of-concept)
+for the measured proof-of-concept results.
+
 ## Historical references
 
 Projects may opt into compact display of explicit historical references such as

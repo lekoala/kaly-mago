@@ -21,6 +21,7 @@ namespace Kaly\Mago\Explore;
 final class ProjectExplorer
 {
     private const REFERENCE_DISPLAY_LIMIT = 5;
+    private const CALLGRAPH_OPERATION_LIMIT = 12;
 
     private const EXCLUDED_DIRECTORIES = [
         '.git' => true,
@@ -97,7 +98,7 @@ final class ProjectExplorer
     }
 
     /**
-     * @param array{kind?: string|null, all?: bool, limit?: int, source?: bool, discovery?: string} $options
+     * @param array{kind?: string|null, all?: bool, limit?: int, source?: bool, calls?: bool, discovery?: string} $options
      * @return array{status: int, output: string}
      */
     public function explore(?string $query, array $options = []): array
@@ -140,7 +141,7 @@ final class ProjectExplorer
             }
             $this->scan($this->symbolScanFilter($class));
 
-            return $this->renderMethod($class, $member);
+            return $this->renderMethod($class, $member, $options);
         }
         if ($this->looksLikeSymbol($query)) {
             $this->scanSymbolSummary($query);
@@ -593,7 +594,7 @@ final class ProjectExplorer
     }
 
     /**
-     * @param array{kind?: string|null, all?: bool, limit?: int, source?: bool} $options
+     * @param array{kind?: string|null, all?: bool, limit?: int, source?: bool, calls?: bool} $options
      */
     private function renderScopedCapability(string $domainQuery, string $capability, array $options): array
     {
@@ -779,6 +780,9 @@ final class ProjectExplorer
         if ($options['source'] ?? false) {
             $this->appendSourceSection($lines, $operations);
         }
+        if ($options['calls'] ?? false) {
+            $this->appendCallgraphSection($lines, $operations);
+        }
 
         $first = $operations[0];
         $lines[] = '';
@@ -931,7 +935,10 @@ final class ProjectExplorer
         return ['status' => 0, 'output' => implode("\n", $lines) . "\n"];
     }
 
-    private function renderMethod(string $classQuery, string $methodName): array
+    /**
+     * @param array{calls?: bool} $options
+     */
+    private function renderMethod(string $classQuery, string $methodName, array $options = []): array
     {
         [$declaration, $candidates] = $this->resolveSymbol($classQuery);
         if ($declaration === null) {
@@ -958,7 +965,14 @@ final class ProjectExplorer
             return ['status' => 1, 'output' => 'Method `' . $methodName . '` was not found on ' . $declaration['fqcn'] . ".\n"];
         }
 
-        return ['status' => 0, 'output' => $this->renderExactDeclaration($declaration, $method)];
+        $output = $this->renderExactDeclaration($declaration, $method);
+        if ($options['calls'] ?? false) {
+            $lines = [];
+            $this->appendCallgraphSection($lines, [['declaration' => $declaration, 'method' => $method, 'reason' => 'exact']]);
+            $output .= "\n" . implode("\n", $lines) . "\n";
+        }
+
+        return ['status' => 0, 'output' => $output];
     }
 
     private function renderFileLine(string $file, int $line): array
@@ -1720,6 +1734,229 @@ final class ProjectExplorer
             $lines[] = count($shown) . ' shown / ' . count($rows) . ' locations';
         }
         $lines[] = '';
+    }
+
+    /**
+     * @param list<string> $lines
+     * @param list<array{declaration: array<string, mixed>, method: array<string, mixed>, reason: string}> $operations
+     */
+    private function appendCallgraphSection(array &$lines, array $operations): void
+    {
+        $analysis = (new CallgraphAnalyzer($this->root))->analyzeProject();
+        if ($lines !== [] && end($lines) !== '') {
+            $lines[] = '';
+        }
+        $lines[] = 'CALLGRAPH (experimental)';
+        if (!$analysis['available']) {
+            $lines[] = 'Unavailable: ' . $analysis['error'];
+            $lines[] = 'Exploration results above remain valid without structural enrichment.';
+
+            return;
+        }
+
+        $displayedOperations = array_slice($operations, 0, self::CALLGRAPH_OPERATION_LIMIT);
+        $enrichment = $this->callgraphEnrichment($displayedOperations, $analysis['rows']);
+        $lines[] = sprintf('1 process · %d files · %.0f ms', $analysis['files'], $analysis['elapsed'] * 1000);
+        $hasUncertainty = false;
+        foreach ($displayedOperations as $index => $operation) {
+            $entry = $enrichment[$index];
+            $hasUncertainty = $hasUncertainty || $entry['uncertainCallers'] !== [] || $entry['uncertainCalls'] !== [];
+            $lines[] = '';
+            $lines[] = $operation['declaration']['name'] . '::' . $operation['method']['name'];
+            $lines[] = '  CALLERS';
+            $this->appendCallgraphEntries(
+                $lines,
+                array_merge($entry['callers'], $entry['uncertainCallers']),
+                '    (none statically resolved)',
+            );
+            $lines[] = '  CALLS';
+            $this->appendCallgraphEntries($lines, array_merge($entry['calls'], $entry['uncertainCalls']), '    (none statically resolved)');
+        }
+        if (count($operations) > count($displayedOperations)) {
+            $lines[] = '';
+            $lines[] = count($displayedOperations) . ' enriched / ' . count($operations) . ' displayed operations';
+        }
+        if ($hasUncertainty) {
+            $lines[] = '';
+            $lines[] = '? marks name-only matches whose receiver type is unresolved.';
+        }
+    }
+
+    /**
+     * @param list<string> $lines
+     * @param list<array{label: string, line: int, uncertain: bool}> $entries
+     */
+    private function appendCallgraphEntries(array &$lines, array $entries, string $emptyLine): void
+    {
+        if ($entries === []) {
+            $lines[] = $emptyLine;
+
+            return;
+        }
+        foreach (array_slice($entries, 0, 6) as $entry) {
+            $line = '    ' . $entry['label'];
+            if ($entry['line'] > 0) {
+                $line .= ' L' . $entry['line'];
+            }
+            if ($entry['uncertain']) {
+                $line .= '?';
+            }
+            $lines[] = $line;
+        }
+        if (count($entries) > 6) {
+            $lines[] = '    6 shown / ' . count($entries) . ' found';
+        }
+    }
+
+    /**
+     * @param list<array{declaration: array<string, mixed>, method: array<string, mixed>, reason: string}> $operations
+     * @param list<array<string, mixed>> $rows
+     * @return array<int, array{
+     *     callers: list<array{label: string, line: int, uncertain: bool}>,
+     *     uncertainCallers: list<array{label: string, line: int, uncertain: bool}>,
+     *     calls: list<array{label: string, line: int, uncertain: bool}>,
+     *     uncertainCalls: list<array{label: string, line: int, uncertain: bool}>
+     * }>
+     */
+    private function callgraphEnrichment(array $operations, array $rows): array
+    {
+        $results = [];
+        $targetIndexes = [];
+        $ownerIndexes = [];
+        foreach ($operations as $index => $operation) {
+            $results[$index] = [
+                'callers' => [],
+                'uncertainCallers' => [],
+                'calls' => [],
+                'uncertainCalls' => [],
+            ];
+            $targetIndexes[strtolower($operation['declaration']['fqcn'] . '::' . $operation['method']['name'])][] = $index;
+            $ownerKey = strtolower(
+                $operation['declaration']['file'] . "\0" . $operation['declaration']['name'] . "\0" . $operation['method']['name'],
+            );
+            $ownerIndexes[$ownerKey] = $index;
+        }
+
+        $declaredMethods = [];
+        $containerTypes = [];
+        foreach ($rows as $row) {
+            $file = $this->relativePath((string) ($row['file'] ?? ''));
+            foreach ($row['methods'] ?? [] as $method) {
+                if (!is_array($method)) {
+                    continue;
+                }
+                $container = (string) ($method['container'] ?? '');
+                $methodName = (string) ($method['name'] ?? '');
+                if ($container === '' || $methodName === '') {
+                    continue;
+                }
+                $containerKey = strtolower($file . "\0" . $container);
+                $namespace = trim((string) ($row['namespace'] ?? ''), '\\');
+                $containerTypes[$containerKey] = ($namespace === '' ? '' : $namespace . '\\') . $container;
+                $declaredMethods[strtolower($file . "\0" . $container . "\0" . $methodName)] = true;
+            }
+        }
+
+        $callTypes = ['method_call' => true, 'nullsafe_method_call' => true, 'static_call' => true];
+        foreach ($rows as $row) {
+            $file = $this->relativePath((string) ($row['file'] ?? ''));
+            foreach ($row['calls'] ?? [] as $call) {
+                if (!is_array($call)) {
+                    continue;
+                }
+                $type = (string) ($call['type'] ?? '');
+                if (!array_key_exists($type, $callTypes)) {
+                    continue;
+                }
+                $line = max(0, (int) ($call['line'] ?? 0));
+                $callerName = $this->callgraphCallerLabel($call);
+                $container = (string) ($call['container'] ?? '');
+                $target = (string) ($call['target'] ?? '');
+                $selfResolved = null;
+                if (($call['on'] ?? '') === 'this' && $container !== '' && $target !== '') {
+                    $declarationKey = strtolower($file . "\0" . $container . "\0" . $target);
+                    if (array_key_exists($declarationKey, $declaredMethods)) {
+                        $containerKey = strtolower($file . "\0" . $container);
+                        $selfResolved = ($containerTypes[$containerKey] ?? $container) . '::' . $target;
+                    }
+                }
+                $resolved = (string) ($call['resolved'] ?? '');
+                if ($resolved === '' && $selfResolved !== null) {
+                    $resolved = $selfResolved;
+                }
+
+                $callerKey = strtolower($file . "\0" . $container . "\0" . (string) ($call['caller'] ?? ''));
+                if (array_key_exists($callerKey, $ownerIndexes)) {
+                    $operationIndex = $ownerIndexes[$callerKey];
+                    [$label, $uncertain] = $this->callgraphCalleeLabel($call, $resolved);
+                    $this->addCallgraphEntry($results[$operationIndex][$uncertain ? 'uncertainCalls' : 'calls'], $label, $line, $uncertain);
+                }
+
+                if ($resolved !== '') {
+                    foreach ($targetIndexes[strtolower($resolved)] ?? [] as $operationIndex) {
+                        $this->addCallgraphEntry($results[$operationIndex]['callers'], $callerName, $line, false);
+                    }
+                    continue;
+                }
+                foreach ($operations as $operationIndex => $operation) {
+                    if ($this->callgraphTargetMatchesMethod($target, $operation['method']['name'])) {
+                        $this->addCallgraphEntry($results[$operationIndex]['uncertainCallers'], $callerName, $line, true);
+                    }
+                }
+            }
+        }
+
+        return $results;
+    }
+
+    /**
+     * @param array<string, mixed> $call
+     */
+    private function callgraphCallerLabel(array $call): string
+    {
+        $caller = (string) ($call['caller'] ?? '');
+        $container = (string) ($call['container'] ?? '');
+        if ($caller === '__top__') {
+            return 'top-level code';
+        }
+
+        return $container !== '' ? $container . '::' . $caller : $caller;
+    }
+
+    /**
+     * @param array<string, mixed> $call
+     * @return array{string, bool}
+     */
+    private function callgraphCalleeLabel(array $call, ?string $resolvedOverride = null): array
+    {
+        $resolved = $resolvedOverride ?? (string) ($call['resolved'] ?? '');
+        if ($resolved !== '') {
+            return [$this->shortName($resolved), false];
+        }
+        $target = (string) ($call['target'] ?? 'unknown');
+
+        return [$target, true];
+    }
+
+    /**
+     * @param list<array{label: string, line: int, uncertain: bool}> $entries
+     */
+    private function addCallgraphEntry(array &$entries, string $label, int $line, bool $uncertain): void
+    {
+        foreach ($entries as $entry) {
+            if (strcasecmp($entry['label'], $label) === 0 && $entry['line'] === $line) {
+                return;
+            }
+        }
+        $entries[] = ['label' => $label, 'line' => $line, 'uncertain' => $uncertain];
+    }
+
+    private function callgraphTargetMatchesMethod(string $target, string $method): bool
+    {
+        $target = strtolower($target);
+        $method = strtolower($method);
+
+        return $target === $method || str_ends_with($target, '::' . $method);
     }
 
     /**
@@ -2536,7 +2773,13 @@ final class ProjectExplorer
 
     private function relativePath(string $path): string
     {
-        return str_replace('\\', '/', ltrim(substr($path, strlen($this->root)), '/\\'));
+        $normalizedPath = str_replace('\\', '/', $path);
+        $normalizedRoot = rtrim(str_replace('\\', '/', $this->root), '/');
+        if (str_starts_with($normalizedPath, $normalizedRoot . '/')) {
+            return substr($normalizedPath, strlen($normalizedRoot) + 1);
+        }
+
+        return ltrim($normalizedPath, '/');
     }
 
     private function shortName(string $name): string

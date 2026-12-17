@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Experimental opt-in `--calls` exploration enrichment through a native
+  Callgraph executable, using one structured no-cache JSONL subprocess for all
+  displayed operations, compact caller/callee sections, explicit uncertainty
+  markers, time/output budgets and graceful fallback when Callgraph is absent.
+  The proof-of-concept measurements and scalability limits are documented in
+  `docs/explore-evaluation.md`.
+
 ## [0.9.0] - 2026-12-16
 
 ### Added

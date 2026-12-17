@@ -62,6 +62,7 @@ When the package is installed as a development dependency, prefer `vendor/bin/ka
 vendor/bin/kaly-mago explore booking --limit=4
 vendor/bin/kaly-mago explore booking:confirm
 vendor/bin/kaly-mago explore booking:confirm --source
+vendor/bin/kaly-mago explore booking:confirm --calls --limit=4
 vendor/bin/kaly-mago explore booking:confirm --links=MY,ADR
 vendor/bin/kaly-mago why GH-127 --archive=origin/archive/tracker:issues
 vendor/bin/kaly-mago explore BookingService
@@ -73,6 +74,7 @@ Retrieve progressively:
 - Discover the concept and its likely owner.
 - Narrow to the relevant capability.
 - Use `--source` when the displayed operation inventory identifies the right methods and complete excerpts would avoid repeated exact lookups.
+- Use `--calls` only when caller/callee structure is specifically needed. It is an optional experimental Callgraph bridge, requires a native `callgraph` executable, and remains bounded; ordinary exploration works without it.
 - Use displayed test method names and lines to choose the nearest behavioral test.
 - When project-configured historical references appear, treat them as pointers to context worth retrieving, not as decisions that still apply.
 - When original historical context is needed, retrieve the exact archived Markdown record with `why`; never treat that record as proof of current behavior without checking code and tests.
