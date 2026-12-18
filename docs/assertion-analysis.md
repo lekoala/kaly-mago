@@ -63,9 +63,13 @@ comparison through native codes such as `redundant-type-comparison`.
 That is a different guarantee: native Mago does not diagnose the assertion
 invocation itself when its input is already known to satisfy the assertion.
 Native PHPUnit lint rules cover test style and usage patterns, not this
-semantic redundancy relation. kaly-tests expectations have no native Mago
-assertion integration. The two plugins therefore cover a demonstrated gap
-rather than duplicating an existing diagnostic.
+semantic redundancy relation. kaly-tests can also publish
+`@this-out` postconditions understood natively by Mago, so the expectation
+object and continuing chain can narrow without extension code. Native Mago
+still does not diagnose the redundant expectation invocation itself, and those
+postconditions do not narrow the original variable passed to `expect()`. The
+two plugins therefore cover a demonstrated gap rather than duplicating an
+existing diagnostic.
 
 ## PHPUnit perimeter
 
@@ -107,25 +111,49 @@ Invokable object shapes are not yet proved. Dynamic class names are not guessed.
 - `toBeInstanceOf` for literal class-string targets.
 
 The preferred source of truth is the generic receiver contract
-`Expectation<TActual>`. With that metadata, assigning the expectation to a
-variable remains analyzable:
+`Expectation<TActual>`. Versions publishing chain-narrowing metadata make that
+template covariant, declare that every assertion method returns the same
+instance and publish `@this-out` postconditions for successful
+type assertions. Mago uses those native facts when the
+expectation is assigned to a variable:
 
 ```php
 $expectation = expect($name);
 $expectation->toBeString();
 ```
 
-Current kaly-tests releases do not yet publish that generic metadata. For
-those releases the plugin supports the explicit public chain form:
+Older kaly-tests releases do not publish that metadata. For those releases
+the plugin supports the explicit public chain form:
 
 ```php
 expect($name)->toContain('x')->toBeString();
 ```
 
 It follows only methods documented as returning the same expectation and asks
-Mago for the type of the original `expect()` argument. It does not infer that
-argument type itself. A custom local `expect()` function or another class with
-a `toBeString()` method is outside the target perimeter.
+Mago for the type of the original `expect()` argument. That original input is
+still used to decide whether an earlier link modeled by the compatibility
+analysis makes the current link unreachable; the receiver type narrowed
+natively through `@this-out` is then used as a fact when available. This
+avoids false redundancy reports in those impossible chains without losing
+facts published by methods the plugin does not model itself. The plugin does
+not infer the original argument type itself. A custom local `expect()`
+function or another class with a `toBeString()` method is outside the target
+perimeter.
+
+### Native narrowing and plugin compatibility analysis
+
+The PHPDoc postconditions published by kaly-tests are authoritative for
+narrowing. The plugin must not reconstruct a narrower type when native Mago
+already exposes one. In particular, `@return $this` preserves the current
+refinement through assertion methods that do not publish a new postcondition.
+
+The local chain model keeps two responsibilities: redundancy of the targeted
+assertion and reachability of links executed after an impossible assertion.
+Those relations depend on kaly-tests failure ordering and are not reported by
+native Mago. For non-generic releases it also approximates positive links as a
+compatibility fallback. That fallback remains intentional, but it should be
+re-evaluated and simplified once versions publishing the metadata are
+widespread; it must not grow into a second type checker.
 
 Chains are not treated like PHPUnit assertion sequences. kaly-tests methods
 operate on the same immutable expectation value and execute in order. A
@@ -145,9 +173,12 @@ contributes only reachability, non-null and object-required chain facts, so
 some valid narrowing combinations remain intentionally unreported.
 
 Value, emptiness, containment, count, key, string-content, filesystem,
-comparison and exception expectations are outside the current perimeter. Other
-chain methods may have runtime type preconditions, but those preconditions are
-not yet used as narrowing facts.
+comparison and exception expectations are outside the plugin's own diagnostic
+target perimeter: the plugin does not report those methods as redundant. When
+those methods publish `@this-out` metadata, their successful type preconditions
+can still narrow the receiver consumed by a later targeted assertion through
+native facts. Without that metadata, those preconditions are not reconstructed
+locally.
 
 ## Runtime contracts and type provenance
 
@@ -219,7 +250,8 @@ named and unnamed `@var`/`@phpstan-var`/`@psalm-var` variables, references,
 properties and array elements in both framework integrations, direct and
 variable-held kaly-tests expectations in trusted-values mode, chain narrowing,
 negation, impossible chain links, impossible instance intersections, generic
-kaly-tests receivers, non-generic current API compatibility, warm-cache
+kaly-tests receivers, native `@this-out` narrowing of variable-held and
+positive type chains, non-generic current API compatibility, warm-cache
 invalidation after a cross-file type change, independent activation and
 explicit suppression.
 
