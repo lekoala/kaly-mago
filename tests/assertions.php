@@ -517,12 +517,17 @@ $kalyCases = <<<'PHP'
             expect($mixed)->notToBeNull()->notToBeNull();
             expect($string)->toBeInt()->toBeString();
             expect($string)->toBeString()->toBeInt();
+            expect($mixed)->toBe('x')->toBeString();
         }
 
-        public function variables(string $string): void
+        public function variables(string $string, mixed $mixed): void
         {
             $expectation = expect($string);
             $expectation->toBeString();
+
+            $narrowed = expect($mixed);
+            $narrowed->toBeString();
+            $narrowed->toBeString();
         }
 
         public function externalContract(ExternalContract $contract): void
@@ -628,7 +633,7 @@ $kalyGenericStub = <<<'PHP'
 
     namespace Kaly\Tests\Assertion;
 
-    /** @template TActual */
+    /** @template-covariant TActual */
     final class Expectation
     {
         /**
@@ -636,43 +641,74 @@ $kalyGenericStub = <<<'PHP'
          */
         public function __construct(private readonly mixed $actual, private readonly string $context = '') {}
 
-        /** @return self<TActual> */
+        /**
+         * @template TExpected
+         * @param TExpected $expected
+         * @return $this
+         * @phpstan-this-out static<TExpected>
+         */
+        public function toBe(mixed $expected): self
+        {
+            return $this;
+        }
+
+        /**
+         * @return $this
+         * @phpstan-this-out static<string>
+         */
         public function toBeString(): self
         {
             return $this;
         }
 
-        /** @return self<TActual> */
+        /**
+         * @return $this
+         * @phpstan-this-out static<int>
+         */
         public function toBeInt(): self
         {
             return $this;
         }
 
-        /** @return self<TActual> */
+        /**
+         * @return $this
+         * @phpstan-this-out static<bool>
+         */
         public function toBeBool(): self
         {
             return $this;
         }
 
-        /** @return self<TActual> */
+        /**
+         * @return $this
+         * @phpstan-this-out static<null>
+         */
         public function toBeNull(): self
         {
             return $this;
         }
 
-        /** @return self<TActual> */
+        /** @return $this */
         public function notToBeNull(): self
         {
             return $this;
         }
 
-        /** @return self<TActual> */
+        /**
+         * @template TInstance of object
+         * @param class-string<TInstance> $class
+         * @return $this
+         * @phpstan-this-out static<TActual&TInstance>
+         */
         public function toBeInstanceOf(string $class): self
         {
             return $this;
         }
 
-        /** @return self<TActual> */
+        /**
+         * @return $this
+         * @phpstan-this-out static<string|array<mixed, mixed>>
+         */
         public function toContain(mixed $needle): self
         {
             return $this;
@@ -732,7 +768,9 @@ checkAssertions(
         'kaly-cases.php:53 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
         'kaly-cases.php:54 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
         'kaly-cases.php:56 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
-        'kaly-cases.php:62 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:57 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:63 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:67 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
     ],
     analyzeAssertions(
         [

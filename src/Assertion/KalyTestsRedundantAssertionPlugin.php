@@ -24,10 +24,11 @@ use Mago\Sdk\Syntax\SourceFile;
 /**
  * Reports kaly-tests expectation methods that cannot fail according to Mago's semantic types.
  *
- * The preferred fact is the `TActual` parameter of `Expectation<TActual>`. For consumers of
- * kaly-tests versions that do not publish that generic metadata yet, the plugin only follows the
- * explicit public `expect()` chain and asks Mago for the type of the original actual expression.
- * Earlier chain links are evaluated with kaly-tests semantics: positive type expectations narrow
+ * The preferred fact is the `TActual` parameter of `Expectation<TActual>`. Current
+ * kaly-tests metadata can narrow that receiver natively through `@this-out`; the plugin uses
+ * the original explicit chain input only to preserve unreachable-chain semantics before consuming
+ * that receiver fact. For consumers of older versions, it follows the explicit public `expect()`
+ * chain and evaluates earlier links with kaly-tests semantics: positive type expectations narrow
  * the continuing chain, while an impossible link makes later links unreachable. `trustedValuesOnly`
  * applies the same conservative documented-runtime-boundary perimeter as the PHPUnit integration
  * when the original `expect()` argument is visible in the analyzed chain.
@@ -139,10 +140,9 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
         $method = $this->canonicalMethod($method);
 
         $chain = $this->chainFacts($context, $call->receiver);
-        $actualType = $this->genericActualType($context->receiverType);
-        if ($actualType === null || $this->isMixed($actualType)) {
-            $actualType = $chain['actualType'];
-        }
+        $receiverActualType = $this->genericActualType($context->receiverType);
+        $chainActualType = $chain['actualType'];
+        $actualType = $chainActualType ?? $receiverActualType;
         if ($actualType === null) {
             return;
         }
@@ -154,9 +154,23 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
             }
         }
 
-        [$actualType, $nullExcluded, $objectRequired, $reachable] = $this->applyEarlierChainLinks($context, $actualType, $chain['links']);
-        if (!$reachable) {
-            return;
+        $nullExcluded = false;
+        $objectRequired = false;
+        if ($chainActualType !== null) {
+            // Evaluate reachability from the original expect() input, then use
+            // the receiver already narrowed by newer @this-out metadata when
+            // available. This keeps impossible chains silent without losing
+            // facts published by assertion methods the plugin does not model.
+            [$chainNarrowedType, $nullExcluded, $objectRequired, $reachable] = $this->applyEarlierChainLinks(
+                $context,
+                $chainActualType,
+                $chain['links'],
+            );
+            if (!$reachable) {
+                return;
+            }
+
+            $actualType = $receiverActualType !== null && !$this->isMixed($receiverActualType) ? $receiverActualType : $chainNarrowedType;
         }
 
         if ($method === 'notToBeNull') {
