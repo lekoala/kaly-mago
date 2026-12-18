@@ -114,7 +114,7 @@ The preferred source of truth is the generic receiver contract
 `Expectation<TActual>`. Versions publishing chain-narrowing metadata make that
 template covariant, declare that every assertion method returns the same
 instance and publish `@this-out` postconditions for successful
-type-establishing assertions. Mago uses those native facts when the
+type assertions. Mago uses those native facts when the
 expectation is assigned to a variable:
 
 ```php

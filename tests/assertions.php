@@ -703,10 +703,7 @@ $kalyGenericStub = <<<'PHP'
             return $this;
         }
 
-        /**
-         * @return $this
-         * @phpstan-this-out static<TActual&(string|array<mixed, mixed>)>
-         */
+        /** @return $this */
         public function toContain(mixed $needle): self
         {
             return $this;
