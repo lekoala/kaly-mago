@@ -539,7 +539,7 @@ $kalyCases = <<<'PHP'
 
         public function remoteBoundary(string $payload): void
         {
-            /** @mago-expect analysis:kaly/kaly-tests/redundant-assertion — validates decoded remote input despite its documented contract. */
+            // Validates decoded remote input despite its documented contract.
             expect(fetchRemoteValue($payload))->toBeString();
         }
 
@@ -762,6 +762,7 @@ checkAssertions(
         'kaly-cases.php:53 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
         'kaly-cases.php:54 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
         'kaly-cases.php:56 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:80 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
     ],
     analyzeAssertions(
         [
@@ -790,6 +791,7 @@ checkAssertions(
         'kaly-cases.php:57 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeBool()` is redundant because the expected value is already a bool.',
         'kaly-cases.php:63 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
         'kaly-cases.php:68 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:80 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
     ],
     analyzeAssertions(
         [
