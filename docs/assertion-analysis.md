@@ -236,7 +236,7 @@ properties and array elements in both framework integrations, direct and
 variable-held kaly-tests expectations in trusted-values mode, chain narrowing,
 negation, impossible chain links, impossible instance intersections, generic
 kaly-tests receivers, native `@this-out` narrowing of variable-held and
-strict-identity chains, non-generic current API compatibility, warm-cache
+positive type chains, non-generic current API compatibility, warm-cache
 invalidation after a cross-file type change, independent activation and
 explicit suppression.
 

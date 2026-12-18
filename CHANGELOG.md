@@ -15,9 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The kaly-tests redundant-assertion analyzer consumes native `@this-out`
   expectation narrowing when available while preserving unreachable-chain
-  analysis from the original `expect()` input. Variable-held and strict-identity
-  chains narrowed by kaly-tests versions publishing that metadata can therefore expose redundant
-  follow-up assertions without false reports in impossible chains.
+  analysis from the original `expect()` input. Variable-held and positive type
+  chains narrowed by kaly-tests versions publishing that metadata can therefore
+  expose redundant follow-up assertions without false reports in impossible
+  chains.
 
 ## [0.9.0] - 2026-12-16
 

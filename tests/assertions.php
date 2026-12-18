@@ -517,7 +517,7 @@ $kalyCases = <<<'PHP'
             expect($mixed)->notToBeNull()->notToBeNull();
             expect($string)->toBeInt()->toBeString();
             expect($string)->toBeString()->toBeInt();
-            expect($mixed)->toBe('x')->toBeString();
+            expect($mixed)->toBeTrue()->toBeBool();
         }
 
         public function variables(string $string, mixed $mixed): void
@@ -642,12 +642,10 @@ $kalyGenericStub = <<<'PHP'
         public function __construct(private readonly mixed $actual, private readonly string $context = '') {}
 
         /**
-         * @template TExpected
-         * @param TExpected $expected
          * @return $this
-         * @phpstan-this-out static<TActual&TExpected>
+         * @phpstan-this-out static<TActual&true>
          */
-        public function toBe(mixed $expected): self
+        public function toBeTrue(): self
         {
             return $this;
         }
@@ -768,7 +766,7 @@ checkAssertions(
         'kaly-cases.php:53 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
         'kaly-cases.php:54 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
         'kaly-cases.php:56 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
-        'kaly-cases.php:57 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:57 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeBool()` is redundant because the expected value is already a bool.',
         'kaly-cases.php:63 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
         'kaly-cases.php:67 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
     ],
