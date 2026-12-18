@@ -12,3 +12,4 @@ prefer-early-return = { level = "help" }
 cyclomatic-complexity = { level = "help" }
 excessive-parameter-list = { level = "help" }
 halstead = { level = "help" }
+excessive-method-length = { level = "help", count-only-code-lines = true }

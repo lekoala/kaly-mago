@@ -17,7 +17,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 ```
 
 ```toml
-version = "1.66"
+version = "1.67"
 php-version = "8.4"
 
 [source]

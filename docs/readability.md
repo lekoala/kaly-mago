@@ -88,13 +88,14 @@ prefer-early-return = { level = "help" }
 cyclomatic-complexity = { level = "help" }
 excessive-parameter-list = { level = "help" }
 halstead = { level = "help" }
+excessive-method-length = { level = "help", count-only-code-lines = true }
 ```
 
 Run the review explicitly:
 
 ```sh
 php vendor/bin/mago --config mago-readability.toml lint \
-  --only no-assign-in-condition,no-nested-ternary,no-multi-assignments,excessive-nesting,prefer-early-return,cyclomatic-complexity,excessive-parameter-list,halstead,kaly/complex-condition,kaly/hidden-mutation,kaly/civil-day-duration-comparison,kaly/artificial-day-end,kaly/ambiguous-midnight-boundary \
+  --only no-assign-in-condition,no-nested-ternary,no-multi-assignments,excessive-nesting,prefer-early-return,cyclomatic-complexity,excessive-parameter-list,halstead,excessive-method-length,kaly/complex-condition,kaly/hidden-mutation,kaly/civil-day-duration-comparison,kaly/artificial-day-end,kaly/ambiguous-midnight-boundary \
   --minimum-fail-level error \
   --minimum-report-level help \
   --reporting-format short \
@@ -155,13 +156,13 @@ applies through `extends`: already baselined findings can remain hidden. Use a
 smaller base configuration without a baseline when the review needs a complete
 inventory rather than a delta review.
 
-In Mago 1.66.3, `--pedantic` enables additional native rules but does not
+In Mago 1.67.0, `--pedantic` enables additional native rules but does not
 activate these default-disabled extension rules. Use `--only` or explicit rule
 configuration.
 
 ## Recommended native Mago configuration
 
-The local source of truth for this assessment is Mago 1.66.3:
+The local source of truth for this assessment is Mago 1.67.0:
 
 ```sh
 php vendor/bin/mago lint --list-rules --json
@@ -176,7 +177,7 @@ php vendor/bin/mago config
 | Assessment | Rules | Notes |
 |---|---|---|
 | Generally beneficial | `no-empty`, `explicit-octal`, `no-multi-assignments`, `no-nested-ternary`, `no-variable-variable`, `readable-literal`, `str-contains`, `str-starts-with`, `no-goto`, `no-short-bool-cast` | These mostly replace ambiguous or indirect syntax with explicit PHP. Several are already enabled as warnings; `no-short-bool-cast` exists but is disabled by default. |
-| Useful exploratory signals | `excessive-nesting`, `prefer-early-return`, `prefer-early-continue`, `cyclomatic-complexity`, `excessive-parameter-list`, `halstead`, `kan-defect`, `no-assign-in-condition` | Metrics are review triggers, not target scores. `kan-defect` is lower priority because it is less directly interpretable. `no-assign-in-condition` already covers ordinary assignments embedded in conditions. |
+| Useful exploratory signals | `excessive-nesting`, `prefer-early-return`, `prefer-early-continue`, `cyclomatic-complexity`, `excessive-parameter-list`, `excessive-method-length`, `halstead`, `kan-defect`, `no-assign-in-condition` | Metrics are review triggers, not target scores. `kan-defect` is lower priority because it is less directly interpretable. `no-assign-in-condition` already covers ordinary assignments embedded in conditions. |
 | Context-dependent | `no-isset`, `no-shorthand-ternary`, `literal-named-argument`, `no-boolean-flag-parameter`, `prefer-null-coalescing-assignment`, `instanceof-stringable` | Useful when the codebase accepts their trade-off, but none is a universal readability law. |
 | Potentially counterproductive if imposed mechanically | `inline-variable-return`, `no-else-clause`, `no-negated-ternary`, `prefer-arrow-function`, `missing-docs` | A meaningful intermediate variable, converging `else` or positive happy-path condition can be clearer than the preferred rewrite. |
 | Mostly unrelated | `tagged-fixme`, `tagged-todo`, `valid-docblock`, `no-hash-emoji`, `use-dedicated-expectation`, `use-simpler-expectation`, `use-specific-expectations` | Documentation workflow and test assertion style are separate concerns. |

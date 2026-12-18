@@ -11,7 +11,7 @@ namespace Kaly\Mago\Explore;
  * not a type checker, a call-graph builder or a replacement for Mago analysis.
  *
  * Each declaration, member, attribute and type form stays explicit because
- * Mago 1.66 exposes no batch read-only navigation API for this experiment.
+ * Mago 1.67 exposes no batch read-only navigation API for this experiment.
  *
  * @internal
  * @experimental

@@ -55,7 +55,7 @@ assertion DSL.
 
 ## Native capability assessment
 
-Mago 1.66.3 already understands PHPUnit-style assertion annotations such as
+Mago 1.67.0 already understands PHPUnit-style assertion annotations such as
 `@phpstan-assert string $actual` when the PHPUnit metadata is present. It uses
 those facts for downstream narrowing and can diagnose a redundant later type
 comparison through native codes such as `redundant-type-comparison`.
@@ -82,7 +82,7 @@ Mago:
   `Closure`.
 - `assertNotNull` is redundant when the argument type cannot be null.
 - `assertTrue` and `assertFalse` are redundant when the condition is the
-  corresponding literal boolean. Mago 1.66.3 widens literal boolean expression
+  corresponding literal boolean. Mago 1.67.0 widens literal boolean expression
   types to `bool` in SDK results, so exact `true` and `false` argument nodes
   are also recognized syntactically; composite boolean expressions are not
   evaluated locally.
@@ -151,7 +151,7 @@ not yet used as narrowing facts.
 
 ## Runtime contracts and type provenance
 
-Mago's SDK exposes semantic types and native type comparisons, but Mago 1.66.3
+Mago's SDK exposes semantic types and native type comparisons, but Mago 1.67.0
 does not expose provenance on an inferred expression type: the resulting type
 does not say whether it came from a native declaration, a PHPDoc contract or
 flow-sensitive inference. The plugins therefore cannot automatically

@@ -2,9 +2,9 @@
 
 > Historical audit snapshot. For integrated usage, start with [Kaly contracts](kaly-contracts.md).
 
-**Baseline:** Mago 1.66.3; PHP targets 8.3–8.5; Kaly Mago main at `ebe2959` after architectural PRs #9 and #10.
+**Baseline:** Mago 1.67.0; PHP targets 8.3–8.5.
 **Scope:** native PHP, analyzer, PHPDoc, Guard, linter, public SDK and overlap with Kaly Mago.
-**Evidence:** version-pinned source, documentation and upstream fixtures, plus a 21-case smoke corpus passed against Mago 1.66.3. This is a catalogue-level audit, not proof of every boundary case in all analyzer codes and lint rules.
+**Evidence:** version-pinned source, documentation and upstream fixtures, plus a 25-case smoke corpus passed against Mago 1.67.0. This is a catalogue-level audit, not proof of every boundary case in all analyzer codes and lint rules.
 
 ## 1. Executive conclusion
 
@@ -24,28 +24,34 @@ Most consequential findings:
 
 ## 2. Evidence and reproducible baseline
 
-All Mago links in this report are pinned to 1.66.3. Main sources:
+All Mago links in this report are pinned to 1.67.0. Main sources:
 
-- [PHPDoc dispatcher](https://github.com/carthage-software/mago/blob/1.66.3/crates/phpdoc-syntax/src/parser/internal/tag/mod.rs) and [metadata flags scanner](https://github.com/carthage-software/mago/blob/1.66.3/crates/codex/src/scanner/docblock.rs).
-- [Analyzer issue codes](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/src/code.rs), [configuration](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/tools/analyzer/configuration-reference.md), [fixtures](https://github.com/carthage-software/mago/tree/1.66.3/crates/analyzer/tests/cases).
-- [Guard configuration](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/tools/guard/configuration-reference.md).
-- [Linter rules](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/tools/linter/rules.md) and [configuration](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/tools/linter/configuration-reference.md).
-- [SDK index](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/extensions/reference/sdk-index.md), [Codebase.php](https://github.com/carthage-software/mago/blob/1.66.3/composer/src/Sdk/Analyzer/Codebase.php).
-- [Global configuration](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/guide/configuration.md).
+- [PHPDoc dispatcher](https://github.com/carthage-software/mago/blob/1.67.0/crates/phpdoc-syntax/src/parser/internal/tag/mod.rs) and [metadata flags scanner](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/scanner/docblock.rs).
+- [Analyzer issue codes](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/src/code.rs), [configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/analyzer/configuration-reference.md), [fixtures](https://github.com/carthage-software/mago/tree/1.67.0/crates/analyzer/tests/cases).
+- [Guard configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/guard/configuration-reference.md).
+- [Linter rules](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/linter/rules.md) and [configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/linter/configuration-reference.md).
+- [SDK index](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/extensions/reference/sdk-index.md), [Codebase.php](https://github.com/carthage-software/mago/blob/1.67.0/composer/src/Sdk/Analyzer/Codebase.php).
+- [Global configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/guide/configuration.md).
 
-Observed catalogue sizes: 339 analyzer issue-code mappings in `code.rs`, 193 lint rules in nine categories, 3,824 files under the analyzer test-case tree (file count, not a count of individual assertions). The entire test suite was not individually reviewed. Prefer machine-generated inventories over handwritten copies:
+Observed catalogue sizes: 339 analyzer issue-code mappings in `code.rs`, 195 lint rules in the executable pedantic inventory across nine categories, and 3,990 files under the analyzer test-case tree (file count, not a count of individual assertions). The entire test suite was not individually reviewed. Prefer machine-generated inventories over handwritten copies:
 
 ```sh
 mago --version
 mago analyze --list-codes
-mago lint --list-rules --json
+mago lint --pedantic --no-extensions --list-rules --json
 mago lint --explain literal-named-argument
 mago list-files --command analyzer
 ```
 
-`lint --list-rules` lists enabled rules, so it is not the complete catalogue under every configuration. The version-pinned rules reference is the complete catalogue for this baseline. Check effective config, severity and integration before claiming that a diagnostic blocks CI.
+`lint --list-rules` lists enabled rules, so it is not the complete catalogue under every configuration. The pedantic executable inventory is the rule catalogue for this baseline because the 1.67.0 rules reference omits rules added to the binary. Check effective config, severity and integration before claiming that a diagnostic blocks CI.
 
 Evidence terminology throughout: **native** = supported by a documented option, implementation or upstream fixture; **partial** = demonstrated native capability but not the proposed full guarantee; **probe** = local experiment still needed unless an integration result is explicitly noted. Upstream fixtures are evidence of intended behavior, not locally executed results.
+
+### 2.1 Mago 1.67.0 refresh
+
+The 1.67.0 update leaves the analyzer issue-code count unchanged and still exposes no stable batch declaration-navigation API for the explorer. The PHP SDK adds `TypeAssertionKind::IsStrictSubclassOf` and `IsNotStrictSubclassOf` transport support. The linter adds `excessive-method-length` as a default warning with a configurable `count-only-code-lines` option.
+
+The standard-library array plugins now infer more precise results for key-aware `array_filter()`, generic `array_map()` callbacks, list-preserving `array_merge()`, template-bound `array_replace()`, shape-preserving `array_slice()`, non-empty `array_reduce()`, and `array_first()`/`array_last()`. The smoke corpus includes a positive case covering key filtering, generic mapped keys, list merging and list-shape slicing. These improvements reduce native-array false positives; they do not make Kaly list helpers redundant because those helpers also carry behavioral contracts such as reindexing, strict predicates, duplicate detection and enum-aware uniqueness.
 
 ## 3. PHPDoc surface
 
@@ -93,9 +99,9 @@ final class Pending implements Result {} // invalid-implement
 
 `@sealed Success|Failure` is equivalent at scan time. The scanner records `permitted_inheritors`; class/interface merge propagates these sets. Native `is_permitted_to_inherit()` allows abstract classes and traits, and allows a concrete class-like when its own name or an allowed parent class/interface/used trait matches. Thus a strict direct-edge allowlist is not the native contract. An allowed branch may be extended natively. Explicitly unauthorized abstract intermediate declarations can nevertheless pass native checks.
 
-Native annotations also restrict trait consumers (`invalid-trait-use`) and are used by negated `instanceof` reconciliation. Kaly's `#[Sealed]` does not replace that type information. A concrete demonstration is [negated_instanceof_drops_sealed_subtypes.php](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/tests/cases/negated_instanceof_drops_sealed_subtypes.php), in which the return is narrowed to the remaining permitted type.
+Native annotations also restrict trait consumers (`invalid-trait-use`) and are used by negated `instanceof` reconciliation. Kaly's `#[Sealed]` does not replace that type information. A concrete demonstration is [negated_instanceof_drops_sealed_subtypes.php](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/tests/cases/negated_instanceof_drops_sealed_subtypes.php), in which the return is narrowed to the remaining permitted type.
 
-References: [scanner](https://github.com/carthage-software/mago/blob/1.66.3/crates/codex/src/scanner/class_like.rs), [is_permitted_to_inherit](https://github.com/carthage-software/mago/blob/1.66.3/crates/codex/src/metadata/class_like.rs), [merge](https://github.com/carthage-software/mago/blob/1.66.3/crates/codex/src/populator/merge.rs), [trait checks](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/tests/cases/use_inheritance_error_path.php).
+References: [scanner](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/scanner/class_like.rs), [is_permitted_to_inherit](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/metadata/class_like.rs), [merge](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/populator/merge.rs), [trait checks](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/tests/cases/use_inheritance_error_path.php).
 
 **Recommendation:** use native tags for ordinary type-aware hierarchy constraints and trait consumers; use Kaly `Sealed` only for strict declaration-level direct membership, including abstract intermediates and independently closed branches. Prefer PHP `final` for a completely non-extensible class.
 
@@ -108,7 +114,7 @@ final class BankTransfer implements Transfer {
 }
 ```
 
-The upstream [method_signature_parameter_names.php](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/tests/cases/method_signature_parameter_names.php) tests interfaces, abstract methods, abstract trait methods, indirect interfaces and diamond inheritance. Diagnostic is a warning in the fixture; a CI threshold of error alone is insufficient to make all warnings blocking.
+The upstream [method_signature_parameter_names.php](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/tests/cases/method_signature_parameter_names.php) tests interfaces, abstract methods, abstract trait methods, indirect interfaces and diamond inheritance. Diagnostic is a warning in the fixture; a CI threshold of error alone is insufficient to make all warnings blocking.
 
 ```php
 interface Runner {
@@ -117,7 +123,7 @@ interface Runner {
 }
 ```
 
-The native [renamed-parameter fixture](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/tests/cases/no_named_arguments_parent_allows_renamed_parameter.php) permits an implementation renaming `count` to `times`. This is an intentional compatibility exemption. The [class-level fixture](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/tests/cases/class_level_no_named_arguments.php) shows that the tag applies to methods/constructors/attribute constructor usage and inherited non-overridden methods, but an untagged override can allow named arguments again; tagging a subclass does not retroactively change its untagged parent's declaration. Variadic list reasoning also changes.
+The native [renamed-parameter fixture](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/tests/cases/no_named_arguments_parent_allows_renamed_parameter.php) permits an implementation renaming `count` to `times`. This is an intentional compatibility exemption. The [class-level fixture](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/tests/cases/class_level_no_named_arguments.php) shows that the tag applies to methods/constructors/attribute constructor usage and inherited non-overridden methods, but an untagged override can allow named arguments again; tagging a subclass does not retroactively change its untagged parent's declaration. Variadic list reasoning also changes.
 
 The lint `literal-named-argument` checks literal call arguments; method calls and first argument are off by default. It cannot determine semantic exceptions for arbitrary method calls. It is not a replacement for a declaration-level mandatory-named contract on arbitrary expressions. Do not ship a Kaly stability-only `NamedArguments`; that first half is already native.
 
@@ -129,15 +135,15 @@ function calculatedValue(): int { return 42; }
 calculatedValue(); // unused-function-call
 ```
 
-The analyzer [statement implementation](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/src/statement/mod.rs) checks `MUST_USE` or native `NoDiscard` and reports `unused-function-call`/`unused-method-call`. `#[NoDiscard]` is PHP 8.5; PHPDoc works for older targets. The native `no-unused-return-value` lint addresses a different issue: a private method whose value is never consumed anywhere; it suggests changing the declaration to void.
+The analyzer [statement implementation](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/src/statement/mod.rs) checks `MUST_USE` or native `NoDiscard` and reports `unused-function-call`/`unused-method-call`. `#[NoDiscard]` is PHP 8.5; PHPDoc works for older targets. The native `no-unused-return-value` lint addresses a different issue: a private method whose value is never consumed anywhere; it suggests changing the declaration to void.
 
-The [invocation post-processing implementation](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/src/invocation/post_process.rs) preserves stable method-call assumptions for pure/mutation-free calls and property narrowing for pure/mutation-free/external-mutation-free calls. Fiber suspension invalidates these assumptions. The scanner sets both mutation-free and external-mutation-free flags for `@mutation-free`. Native `impure-construct`, `impure-static-variable` and `side-effects-in-condition` diagnostics also exist. These facts do not prove complete interprocedural purity, transitive write exclusion, deterministic behavior, or any consumer-defined effects.
+The [invocation post-processing implementation](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/src/invocation/post_process.rs) preserves stable method-call assumptions for pure/mutation-free calls and property narrowing for pure/mutation-free/external-mutation-free calls. Fiber suspension invalidates these assumptions. The scanner sets both mutation-free and external-mutation-free flags for `@mutation-free`. Native `impure-construct`, `impure-static-variable` and `side-effects-in-condition` diagnostics also exist. These facts do not prove complete interprocedural purity, transitive write exclusion, deterministic behavior, or any consumer-defined effects.
 
 **Integration probe results:** a simple `echo` inside a `@pure` function reports `impure-construct`; a simple property increment inside a `@mutation-free` method reports no diagnostic. This confirms partial, tag-specific enforcement but not comprehensive purity checking. Remaining probes: transitive calls; writes to receiver vs external objects; globals; callbacks; unknown dynamic calls; time/randomness; false metadata; overridden declarations; external mutation freedom. Until then, use native annotations where applicable but do not claim a universal purity guarantee. Do not create a parallel effect engine.
 
 ### 3.6 API metadata and experimental use
 
-`require-api-or-internal = true` requires classification for abstract classes, interfaces and traits. [Upstream fixture](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/tests/cases/missing_api_or_internal.php) explicitly exempts concrete classes, final classes and enums. It is not a rule requiring all public methods to have annotations.
+`require-api-or-internal = true` requires classification for abstract classes, interfaces and traits. [Upstream fixture](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/tests/cases/missing_api_or_internal.php) explicitly exempts concrete classes, final classes and enums. It is not a rule requiring all public methods to have annotations.
 
 `check-experimental = true` reports use of `@experimental` declarations from stable contexts. Experimental contexts are permitted. Native `enforce-class-finality` encourages final classes unless abstract, API-marked or known to have children. Do not equate any of these with a package-aware ban on consuming `@internal` declarations. A simple same-project cross-namespace use probe emitted no diagnostic, which is consistent with the absence of such a guarantee but does not probe every declaration target or package boundary. Guard can protect namespace/symbol boundaries explicitly.
 
@@ -222,7 +228,7 @@ function label(Status $status): string {
 }
 ```
 
-Native tests: [non-exhaustive enum](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/tests/cases/flow_match_non_exhaustive_enum.php), [exhaustive enum](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/tests/cases/flow_match_exhaustive_enum.php). A default arm covers remaining cases, so the proposed Kaly policy must be precisely “enum match must explicitly enumerate cases; no default (even throwing)”. For narrowed enum types and mixed/union subjects, test with native inferred expression types. No general new exhaustiveness engine.
+Native tests: [non-exhaustive enum](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/tests/cases/flow_match_non_exhaustive_enum.php), [exhaustive enum](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/tests/cases/flow_match_exhaustive_enum.php). A default arm covers remaining cases, so the proposed Kaly policy must be precisely “enum match must explicitly enumerate cases; no default (even throwing)”. For narrowed enum types and mixed/union subjects, test with native inferred expression types. No general new exhaustiveness engine.
 
 ### 5.4 Framework and source configuration
 
@@ -286,7 +292,7 @@ The integration probe for the comparable structural fixture reports both `must-b
 
 ## 7. Linter: catalogue and overlap
 
-The pinned reference contains 193 rule entries. The following complete ID inventory was extracted from its category sections. Use the linked native rule reference for each rule's severity, activation, PHP version, integration, options, examples and safety of fixes. Do not copy upstream descriptions into a parallel manual. A rule's existence is not activation: some require a framework or are disabled by default.
+The executable pedantic inventory contains 195 rule entries. The following complete ID inventory was extracted from `mago lint --pedantic --no-extensions --list-rules --json`. The 1.67.0 rules reference still omits at least `excessive-method-length` and `no-legacy-constructor`, so use the executable inventory for this baseline. Use the native rule reference, when present, for each rule's severity, activation, PHP version, integration, options, examples and safety of fixes. Do not copy upstream descriptions into a parallel manual. A rule's existence is not activation: some require a framework or are disabled by default.
 
 ### Clarity (22)
 
@@ -304,9 +310,9 @@ The pinned reference contains 193 rule entries. The following complete ID invent
 
 `deprecated-cast`, `deprecated-shell-execute-string`, `deprecated-switch-semicolon`, `explicit-nullable-param`, `no-underscore-class`, `no-void-reference-return`, `optional-param-order`.
 
-### Maintainability (11)
+### Maintainability (12)
 
-`cyclomatic-complexity`, `excessive-parameter-list`, `kan-defect`, `too-many-enum-cases`, `too-many-methods`, `too-many-properties`, `excessive-nesting`, `halstead`, `no-goto`, `no-boolean-flag-parameter`, `no-else-clause`.
+`cyclomatic-complexity`, `excessive-method-length`, `excessive-parameter-list`, `kan-defect`, `too-many-enum-cases`, `too-many-methods`, `too-many-properties`, `excessive-nesting`, `halstead`, `no-goto`, `no-boolean-flag-parameter`, `no-else-clause`.
 
 ### Redundancy (32)
 
@@ -320,9 +326,9 @@ The pinned reference contains 193 rule entries. The following complete ID invent
 
 `no-error-control-operator`, `no-eval`, `no-ffi`, `no-global`, `no-request-variable`, `no-shell-execute-string`, `no-unsafe-finally`, `no-request-all`, `no-service-state-mutation`.
 
-### Correctness (21)
+### Correctness (22)
 
-`no-missing-format-argument`, `no-only`, `assert-description`, `identity-comparison`, `ineffective-format-ignore-next`, `ineffective-format-ignore-region`, `no-assign-in-argument`, `no-assign-in-condition`, `no-dead-store`, `no-empty-catch-clause`, `no-redundant-variable`, `no-unused-closure-capture`, `no-unused-global`, `no-unused-static`, `strict-assertions`, `strict-behavior`, `strict-types`, `suspicious-explode-arguments`, `switch-continue-to-break`, `use-specific-assertions`, `invalid-open-tag`.
+`no-missing-format-argument`, `no-only`, `assert-description`, `no-legacy-constructor`, `identity-comparison`, `ineffective-format-ignore-next`, `ineffective-format-ignore-region`, `no-assign-in-argument`, `no-assign-in-condition`, `no-dead-store`, `no-empty-catch-clause`, `no-redundant-variable`, `no-unused-closure-capture`, `no-unused-global`, `no-unused-static`, `strict-assertions`, `strict-behavior`, `strict-types`, `suspicious-explode-arguments`, `switch-continue-to-break`, `use-specific-assertions`, `invalid-open-tag`.
 
 ### 7.1 Especially relevant rules
 
@@ -340,6 +346,7 @@ The pinned reference contains 193 rule entries. The following complete ID invent
 | `no-unescaped-output` | WordPress integration | Not Kaly template trust/context semantics. |
 | `psl-datetime`, `psl-randomness-functions`, `psl-array-functions` | PSL integration preferred APIs | Not interchangeable with deterministic injected clocks or Kaly list helpers. |
 | `no-boolean-flag-parameter` | flags boolean parameters | Useful when named arguments merely disguise an ambiguous API. |
+| `excessive-method-length` | line-count metric with threshold and `count-only-code-lines` option; enabled as a warning by default | Exploratory readability signal, not a mandate to extract methods mechanically. |
 
 Example native configuration, independent of Kaly:
 
@@ -349,7 +356,7 @@ disallowed-functions = { level = 'error', functions = [ { name = 'getenv', help 
 disallowed-type-instantiation = { enabled = true, level = 'error', types = [{name = 'PDO', help = 'Use the connection factory.'}], exclude = ['src/Infrastructure/'] }
 ```
 
-Per-rule `exclude` is native and keeps other lint checks active. Verify boundary matching and exclusions against production paths. Use a single native rule rather than implementing a custom generic blacklist. Integration probes observed no `disallowed-functions` diagnostic for `exit`/`die` under either PHP 8.3 or 8.4 targets; no native `no-exit` rule appears in the 193-ID catalogue.
+Per-rule `exclude` is native and keeps other lint checks active. Verify boundary matching and exclusions against production paths. Use a single native rule rather than implementing a custom generic blacklist. Integration probes observed no `disallowed-functions` diagnostic for `exit`/`die` under either PHP 8.3 or 8.4 targets; no native `no-exit` rule appears in the 195-ID catalogue.
 
 For selected property declaration names, the executable probe corpus now shows two native boundaries: `property-name` with `camel = true` reports a snake-case control but accepts both `$updatedAt` and `$publishedAt` because both satisfy the casing convention, and Guard rejects `target = 'property'` as an unknown structural target. Native exclusions can exempt paths, but not individual `ClassLike::$property` declarations. This leaves a demonstrated gap for a small consumer-owned declaration policy; it is not evidence for a default property blacklist.
 
@@ -362,14 +369,14 @@ Public `Mago\Sdk` API (`@api`) only; do not rely on `Mago\Sdk\Internal` transpor
 | Registration | `Plugin`, `PluginDefinition`, `PluginRegistry`, `Extension`, `Worker` | Use documented registration, not protocol. |
 | Lifecycle | Initialization, CodebaseScan, BeforeAnalysis, AfterFileAnalysis, AfterAnalysis | Stub creation, metadata, per-file and final project hooks; final graph enforcement belongs in AfterAnalysis. |
 | Metadata | `Codebase`, `ClassLikeMetadata`, `FunctionLikeMetadata`, `ParameterMetadata`, `AttributeMetadata`, `PropertyMetadata`, enum/constant/template/type metadata, flags | Canonical declaration data. No AST reparse. |
-| Attribute discovery | `findMethods(withAnyAttribute: ...)` with `MethodFields`; class/function names + plural metadata queries | 1.66.3 Codebase has no `findClassLikes`/`findFunctions`; shared batched enumeration is a temporary adapter. |
+| Attribute discovery | `findMethods(withAnyAttribute: ...)` with `MethodFields`; class/function names + plural metadata queries | 1.67.0 Codebase has no `findClassLikes`/`findFunctions`; shared batched enumeration is a temporary adapter. |
 | Hierarchy | direct/all descendants, ancestors, batched forms, `getDeclaringMethod`, `getDeclaringProperty` | Use native relationships; verify private/trait/alias gaps. |
 | References | `ProjectAnalysis`, `SymbolReferences`, `ReferenceOrigin`, `SymbolReference`, `ReferenceKind`, `ReferenceRegistry` | final aggregated semantic edges; contributed framework edges can affect policy. |
 | Reference kinds | Body, Signature, OverriddenMember, FunctionLikeReturn, PropertyRead, PropertyWrite | Query appropriate kinds. Occurrences/access context not equivalent to edge kinds. |
 | Targeted hooks | NodeAnalysisHook, MethodCallAnalysisHook, ClassLikeAnalysisHook, targets, requirements | Native filters and inferred types; prior probes show method filter is not proof of canonical target or caller. |
 | Semantic types | Type, TypeComparator, unions, scalar/list/shape/object/callable/enum/generic/derived types | Delegate equality/containment/overlap; do not reimplement types. |
 | Call semantics | Function/MethodReturnTypeProvider, CallableSignatureProvider, CallableSignatureOverride, EffectiveCallableSignature, Invocation, Argument | Model framework APIs; signature and argument providers are not necessarily suitable general validation hooks. |
-| Assertions | Function/MethodAssertionProvider, InvocationAssertions, type/simple/integer/key/count/variable assertions | Native downstream type narrowing. |
+| Assertions | Function/MethodAssertionProvider, InvocationAssertions, type/simple/integer/key/count/variable assertions, including strict subclass type assertions | Native downstream type narrowing. |
 | Exceptions | Function/Method/ExpressionThrowTypeProvider | Model framework exceptions instead of blanket ignores. |
 | Properties | PropertyTypeProvider, PropertyAccess, PropertyAccessKind, PropertyType, PropertyInitializationProvider | Semantic read/write and initialization information; provider can change types, so do not abuse for reporting-only policy. |
 | Framework initialization | ClassInitializerProvider, ClassInitializer, AttributedClassInitializer | Native known lifecycle methods or provider; use config first for simple method names. |
@@ -381,7 +388,7 @@ Public `Mago\Sdk` API (`@api`) only; do not rely on `Mago\Sdk\Internal` transpor
 
 ### 8.1 RestrictedWrite deserves a new feasibility study
 
-The public [ReferenceKind enum](https://github.com/carthage-software/mago/blob/1.66.3/composer/src/Sdk/Analyzer/ReferenceKind.php) explicitly distinguishes property reads and writes. The [reference API docs](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/extensions/analyzer/analysis-results-and-references.md) document reading final edges and adding property writes from framework extensions. The [property provider docs](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/extensions/analyzer/properties-and-initialization.md) also expose Read/Write access kind and receiver type.
+The public [ReferenceKind enum](https://github.com/carthage-software/mago/blob/1.67.0/composer/src/Sdk/Analyzer/ReferenceKind.php) explicitly distinguishes property reads and writes. The [reference API docs](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/extensions/analyzer/analysis-results-and-references.md) document reading final edges and adding property writes from framework extensions. The [property provider docs](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/extensions/analyzer/properties-and-initialization.md) also expose Read/Write access kind and receiver type.
 
 This overturns the assumption that no read/write primitive exists. It does NOT prove that every property write is represented or that canonical member identities suffice. Probe native graph for assignment, compound assignment, increment, unset, destructuring, array offset, references, static properties, hooks, inherited private homonyms and vendor metadata. Distinguish writing the property slot from mutating the object it references. Test exact lexical origin and warm/fresh equivalence. If a useful direct-write contract is expressible, implement only that; otherwise defer.
 
@@ -444,7 +451,7 @@ Based on the production-rule files at baseline `9851ba0c` and PR #9/#10 reviews.
 
 ## 12. Verification corpus and upgrade process
 
-The companion `native-probes.php` is an independently runnable smoke baseline, using Mago alone with no Kaly worker. It checks selected positive/negative behaviors and exits nonzero on missing expected or unexpected analyzer codes. The corpus is not a replacement for upstream tests. After integration it was executed with the pinned Mago 1.66.3 binary and all 21 scenarios passed.
+The companion `native-probes.php` is an independently runnable smoke baseline, using Mago alone with no Kaly worker. It checks selected positive/negative behaviors and exits nonzero on missing expected or unexpected analyzer codes. The corpus is not a replacement for upstream tests. After integration it was executed with the pinned Mago 1.67.0 binary and all 25 scenarios passed.
 
 Outstanding probes, in priority order:
 
@@ -462,8 +469,8 @@ Upgrade procedure: pin binary/target, regenerate enabled lint and issue-code inv
 
 ## 13. Audit limitations and decisions
 
-- Review was intentionally pinned to 1.66.3, not an assertion about the latest version. Kaly composer constraint at the 0.4 release preparation is `^1.66.3`.
-- Source and upstream tests were inspected remotely in the original audit environment. After integration, the pinned native probe corpus was executed against Mago 1.66.3 in this repository and passed; deeper probe items remain open. No performance numbers are claimed.
-- The complete specialized tag-dispatch and lint-ID catalogues are included, and the complete analyzer/SDK native indexes are linked; a per-code, per-tag semantic proof for every entry is not completed. Native assertions above cite the inspected source and documents; probe items remain open.
-- Kaly main was inspected at one commit and PR #9/#10 as previously reviewed, not a guarantee of any future branch state.
-- No repo modifications, deletion, release, or upstream issue submission were performed. Recommendations are proposed next steps, not implemented changes.
+- Review is intentionally pinned to 1.67.0, not an assertion about future versions. The current Kaly Mago composer constraint is `^1.67`.
+- Source and upstream tests were inspected remotely. The pinned native probe corpus was executed against Mago 1.67.0 in this repository and passed; deeper probe items remain open. No performance numbers are claimed.
+- The complete specialized tag-dispatch and executable lint-ID catalogues are included, and the complete analyzer/SDK native indexes are linked; a per-code, per-tag semantic proof for every entry is not completed. Native assertions above cite the inspected source and documents; probe items remain open.
+- The original Kaly implementation review was performed at an older commit and PR state; the decision matrix is architectural guidance, not a guarantee of branch state.
+- Recommendations remain proposed next steps unless separately implemented and released.

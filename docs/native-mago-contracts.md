@@ -13,7 +13,7 @@ contracts, see [the kaly-mago agent skill](../skills/kaly-mago/SKILL.md).
 
 ## Inheritance restrictions: `@inheritors` and `@sealed`
 
-Mago 1.66.3 supports two equivalent PHPDoc annotations for restricting
+Mago 1.67.0 supports two equivalent PHPDoc annotations for restricting
 inheritance:
 
 - `@inheritors`
@@ -108,7 +108,7 @@ Mago annotations for this requirement.
 ### Native inheritance semantics
 
 Native Mago inheritance restrictions are not strict direct-descendant
-allowlists. In Mago 1.66.3:
+allowlists. In Mago 1.67.0:
 
 - abstract classes and traits always pass the immediate native permission
   check; for an abstract class inheriting a restriction, that restriction
@@ -256,13 +256,13 @@ architectural boundaries, and exhaustiveness.
 
 ## References
 
-The behavior described here is based on Mago 1.66.3:
+The behavior described here is based on Mago 1.67.0:
 
-- [Native class-like metadata and inheritance permissions](https://github.com/carthage-software/mago/blob/1.66.3/crates/codex/src/metadata/class_like.rs)
-- [PHPDoc annotation scanning](https://github.com/carthage-software/mago/blob/1.66.3/crates/codex/src/scanner/class_like.rs)
-- [Inherited metadata propagation](https://github.com/carthage-software/mago/blob/1.66.3/crates/codex/src/populator/merge.rs)
-- [Native inheritance diagnostics](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/src/statement/class_like/mod.rs)
-- [Type reconciliation](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/src/reconciler/simple_negated_assertion_reconciler.rs)
+- [Native class-like metadata and inheritance permissions](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/metadata/class_like.rs)
+- [PHPDoc annotation scanning](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/scanner/class_like.rs)
+- [Inherited metadata propagation](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/populator/merge.rs)
+- [Native inheritance diagnostics](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/src/statement/class_like/mod.rs)
+- [Type reconciliation](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/src/reconciler/simple_negated_assertion_reconciler.rs)
 
 Native behavior may evolve. Reassess the need for custom contracts when
 upgrading Mago.

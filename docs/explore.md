@@ -347,7 +347,7 @@ decide which implementations are worth reading.
 
 ## Technical approach and current limitations
 
-Mago 1.66.3 exposes syntax snapshots to analyzer/linter extensions and a
+Mago 1.67.0 exposes syntax snapshots to analyzer/linter extensions and a
 single-file `mago cst --json` debugging command, but no stable batch declaration
 navigation API. In a local probe, one 3.3 KB file produced about 616 KB of CST
 JSON and took about 0.22 s, making one process per source file unsuitable for

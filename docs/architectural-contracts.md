@@ -485,7 +485,7 @@ declared with `Attribute::TARGET_CLASS`.
 
 ### Native capability assessment
 
-Mago 1.66.3 already has partial native support in this area. Its analyzer
+Mago 1.67.0 already has partial native support in this area. Its analyzer
 recognizes both PHPDoc spellings `@sealed` and `@inheritors` as the same
 native inheritance annotation and reports `invalid-extend` or
 `invalid-implement`; Guard structural rules can also require positive
