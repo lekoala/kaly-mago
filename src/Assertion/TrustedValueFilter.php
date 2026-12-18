@@ -15,7 +15,7 @@ use Mago\Sdk\Syntax\TriviaKind;
  * Conservative lexical perimeter shared by assertion integrations when consumers opt into trusted values only.
  *
  * This filter does not infer expression types. It only excludes syntactic shapes whose semantic type is often
- * a runtime contract rather than a compiler-enforced fact. Mago 1.66.3 does not expose type provenance or
+ * a runtime contract rather than a compiler-enforced fact. Mago 1.67.0 does not expose type provenance or
  * complete reference ownership, so the variable checks intentionally prefer false negatives.
  *
  * @internal

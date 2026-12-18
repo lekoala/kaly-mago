@@ -17,7 +17,7 @@ architectural attributes add no runtime machinery.
 
 ## Quick start
 
-Require the package as a development dependency (PHP `^8.3`, Mago `^1.66.3`):
+Require the package as a development dependency (PHP `^8.3`, Mago `^1.67`):
 
 ```sh
 composer require --dev lekoala/kaly-mago:^0.9
@@ -291,7 +291,7 @@ Before adding a custom rule or attribute, establish what is already native:
 5. Kaly Mago contracts for demonstrated gaps.
 
 [docs/native-mago-contracts.md](docs/native-mago-contracts.md) documents the
-native inheritance contract comparison. The complete pinned Mago 1.66.3 audit,
+native inheritance contract comparison. The complete pinned Mago 1.67.0 audit,
 including PHPDoc, analyzer, Guard, linter and SDK inventories, lives in
 [skills/kaly-mago/references/native-mago-audit.md](skills/kaly-mago/references/native-mago-audit.md).
 
@@ -306,10 +306,10 @@ guidance, Kaly contract caveats, extension-development rules and a native-only
 probe corpus. Use it when consuming the package and before changing analyzer or
 architectural contracts.
 
-Mago 1.66.3 is the audit reference version. `make test` runs the probe corpus
+Mago 1.67.0 is the audit reference version. `make test` runs the probe corpus
 in candidate mode against the installed Mago binary, so a newer compatible
 release is evaluated rather than rejected only for its version. Use
-`make test-native-probes-reference` to reproduce the exact 1.66.3 baseline
+`make test-native-probes-reference` to reproduce the exact 1.67.0 baseline
 when revising the audit.
 
 ## Development

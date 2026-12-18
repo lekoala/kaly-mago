@@ -39,6 +39,6 @@
 - [Native Mago contracts](native-mago-contracts.md) — native
   `@sealed`/`@inheritors` compared with Kaly `Sealed`.
 - [Native capability audit](../skills/kaly-mago/references/native-mago-audit.md) —
-  pinned Mago 1.66.3 catalogue and evidence.
+  pinned Mago 1.67.0 catalogue and evidence.
 - [Agent skill](../skills/kaly-mago/SKILL.md) — decision ladder and operational
   guidance for agents.

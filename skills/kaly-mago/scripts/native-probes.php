@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 /**
- * Native-only Mago 1.66.3 smoke corpus. No Kaly worker is registered.
+ * Native-only Mago 1.67.0 smoke corpus. No Kaly worker is registered.
  * Usage: php native-probes.php [--candidate] /absolute/path/to/mago
  *    or: php native-probes.php [--candidate] php /absolute/path/to/vendor/bin/mago
- * Expected codes are validated against Mago 1.66.3. The default mode requires
+ * Expected codes are validated against Mago 1.67.0. The default mode requires
  * that exact reference version; --candidate runs the same assertions against
  * the installed Mago binary when evaluating an upgrade.
  */
@@ -186,6 +186,51 @@ $cases = [
             private \DateTimeImmutable $publishedAt;
         }
         PHP],
+    'array-function-inference' => ['expected' => [], 'source' => <<<'PHP'
+        /**
+         * @param array<array-key, int> $values
+         * @return array<string, int>
+         */
+        function filter_string_keys(array $values): array
+        {
+            return array_filter($values, is_string(...), ARRAY_FILTER_USE_KEY);
+        }
+
+        /**
+         * @template T of array
+         * @param T $array
+         * @return list<key-of<T>>
+         */
+        function keys_of(array $array): array
+        {
+            return array_keys($array);
+        }
+
+        /**
+         * @param list<array<string, int>> $maps
+         * @return list<list<string>>
+         */
+        function mapped_keys(array $maps): array
+        {
+            return array_map(keys_of(...), $maps);
+        }
+
+        /**
+         * @param list<int> $left
+         * @param list<int> $right
+         * @return list<int>
+         */
+        function merged_list(array $left, array $right): array
+        {
+            return array_merge($left, $right);
+        }
+
+        /** @return list{'b', 'c'} */
+        function sliced_tail(): array
+        {
+            return array_slice(['a', 'b', 'c'], 1);
+        }
+        PHP],
     'guard-property-target' => [
         'tool' => 'guard',
         'expected' => [],
@@ -244,12 +289,12 @@ if (!mkdir($root, 0700, true)) {
 $failures = 0;
 try {
     [$status, $version, $stderr] = runCommand([...$command, '--version'], $root);
-    $referenceVersion = preg_match('/\b1\.66\.3\b/', $version . ' ' . $stderr) === 1;
+    $referenceVersion = preg_match('/\b1\.67\.0\b/', $version . ' ' . $stderr) === 1;
     if ($status !== 0 || !$referenceVersion && !$candidate) {
-        throw new RuntimeException("Expected Mago 1.66.3; got status {$status}: {$version}{$stderr}");
+        throw new RuntimeException("Expected Mago 1.67.0; got status {$status}: {$version}{$stderr}");
     }
     if (!$referenceVersion) {
-        fwrite(STDERR, "Candidate mode: assertions remain the 1.66.3 reference baseline.\n");
+        fwrite(STDERR, "Candidate mode: assertions remain the 1.67.0 reference baseline.\n");
     }
     echo trim($version) . "\n";
     foreach ($cases as $name => $case) {

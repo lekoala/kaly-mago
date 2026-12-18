@@ -1,6 +1,6 @@
 # Native Mago usage
 
-Evidence baseline: Mago 1.66.3. See [native audit](native-mago-audit.md) for complete tag and lint catalogues, detailed evidence and open questions. Native behavior may evolve; check the installed version and effective config.
+Evidence baseline: Mago 1.67.0. See [native audit](native-mago-audit.md) for complete tag and lint catalogues, detailed evidence and open questions. Native behavior may evolve; check the installed version and effective config.
 
 ## Configuration and commands
 
@@ -104,7 +104,7 @@ final class Success implements Result {}
 final class Failure implements Result {}
 ```
 
-`@sealed` is an alias for `@inheritors` in 1.66.3. Native metadata is propagated and may match the declaration or its ancestors/used traits. Abstract classes and traits receive an immediate exemption; interface-to-interface inheritance is not diagnosed by the native check in the reviewed version. Native permitted-inheritor metadata is also used for type reconciliation. Do not claim a strict direct-descendant allowlist. For that guarantee, see Kaly `Sealed`.
+`@sealed` is an alias for `@inheritors` in 1.67.0. Native metadata is propagated and may match the declaration or its ancestors/used traits. Abstract classes and traits receive an immediate exemption; interface-to-interface inheritance is not diagnosed by the native check in the reviewed version. Native permitted-inheritor metadata is also used for type reconciliation. Do not claim a strict direct-descendant allowlist. For that guarantee, see Kaly `Sealed`.
 
 Native `@inheritors` also restricts trait users (`invalid-trait-use`); Kaly `Sealed` does not. `@require-extends` and `@require-implements` constrain required ancestry. Prefer `final` for a class with no subclasses.
 
@@ -166,9 +166,9 @@ Other useful native rules: `no-global`, `no-ini-set`, `no-side-effects-with-decl
 
 ## Sources
 
-- [Global configuration](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/guide/configuration.md)
-- [Analyzer configuration](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/tools/analyzer/configuration-reference.md) and [codes](https://github.com/carthage-software/mago/blob/1.66.3/crates/analyzer/src/code.rs)
-- [Guard configuration](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/tools/guard/configuration-reference.md)
-- [Linter rules](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/tools/linter/rules.md) and [configuration](https://github.com/carthage-software/mago/blob/1.66.3/docs/content/en/tools/linter/configuration-reference.md)
-- [PHPDoc parser](https://github.com/carthage-software/mago/blob/1.66.3/crates/phpdoc-syntax/src/parser/internal/tag/mod.rs), [inheritance permissions](https://github.com/carthage-software/mago/blob/1.66.3/crates/codex/src/metadata/class_like.rs)
-- [Native regression cases](https://github.com/carthage-software/mago/tree/1.66.3/crates/analyzer/tests/cases)
+- [Global configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/guide/configuration.md)
+- [Analyzer configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/analyzer/configuration-reference.md) and [codes](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/src/code.rs)
+- [Guard configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/guard/configuration-reference.md)
+- [Linter rules](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/linter/rules.md) and [configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/linter/configuration-reference.md)
+- [PHPDoc parser](https://github.com/carthage-software/mago/blob/1.67.0/crates/phpdoc-syntax/src/parser/internal/tag/mod.rs), [inheritance permissions](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/metadata/class_like.rs)
+- [Native regression cases](https://github.com/carthage-software/mago/tree/1.67.0/crates/analyzer/tests/cases)

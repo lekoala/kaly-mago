@@ -9,7 +9,7 @@ Use this skill for two distinct activities: progressive discovery of unfamiliar 
 
 Use the smallest mechanism that expresses the intended guarantee. **Kaly Mago must extend Mago's guarantees, not duplicate its knowledge of PHP.** Prefer native PHP, then native Mago, then project configuration, then Kaly Mago. Add custom analysis only for a demonstrated gap. Use behavioral tests for behavior that static contracts cannot prove.
 
-This skill uses Mago 1.66.3 as its evidence baseline and the Kaly architecture surface containing `RestrictedTo`, `TestOnly`, and `Sealed`. Verify the installed versions and supported API before editing an older or newer consumer. Do not infer the project's PHP target from the local CLI version.
+This skill uses Mago 1.67.0 as its evidence baseline and the Kaly architecture surface containing `RestrictedTo`, `TestOnly`, and `Sealed`. Verify the installed versions and supported API before editing an older or newer consumer. Do not infer the project's PHP target from the local CLI version.
 
 ## Start here
 
@@ -85,7 +85,7 @@ Missing exploration results do not establish absence. If terminology differs bet
 
 Explore provides orientation, not correctness guarantees. Use source inspection, tests and static analysis for verification. Do not treat its rows or concept-directory locations as runtime participation, type correctness or architectural compliance. Physical proximity is candidate-selection evidence, not functional relevance. Retrieve only what informs the next decision.
 
-The explorer deliberately uses a narrow PHP token-stream index because Mago 1.66.3 exposes no stable batch declaration-navigation API. That exception is scoped to the experimental CLI and is not a precedent for analyzer or architectural rules: those must still prefer native Mago semantics and must not reconstruct PHP semantics. See `docs/explore.md` and `docs/explore-evaluation.md` for output contracts, measurements and negative results.
+The explorer deliberately uses a narrow PHP token-stream index because Mago 1.67.0 exposes no stable batch declaration-navigation API. That exception is scoped to the experimental CLI and is not a precedent for analyzer or architectural rules: those must still prefer native Mago semantics and must not reconstruct PHP semantics. See `docs/explore.md` and `docs/explore-evaluation.md` for output contracts, measurements and negative results.
 
 ## Reproducible discovery and handoff
 
@@ -152,4 +152,4 @@ Read [Extension development](references/extension-development.md) before touchin
 
 ## Evidence and updates
 
-Use [the audit](references/native-mago-audit.md) as a reference, not a mandate to enable every rule. Reassess native overlap on Mago upgrades. Distinguish documented, source-derived, upstream-tested and locally verified behavior. The companion `scripts/native-probes.php` is a native-only smoke corpus whose assertions are pinned to and validated against Mago 1.66.3; use `--candidate` to evaluate another installed version. It is not a complete conformance suite.
+Use [the audit](references/native-mago-audit.md) as a reference, not a mandate to enable every rule. Reassess native overlap on Mago upgrades. Distinguish documented, source-derived, upstream-tested and locally verified behavior. The companion `scripts/native-probes.php` is a native-only smoke corpus whose assertions are pinned to and validated against Mago 1.67.0; use `--candidate` to evaluate another installed version. It is not a complete conformance suite.
