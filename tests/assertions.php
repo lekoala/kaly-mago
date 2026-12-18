@@ -645,7 +645,7 @@ $kalyGenericStub = <<<'PHP'
          * @template TExpected
          * @param TExpected $expected
          * @return $this
-         * @phpstan-this-out static<TExpected>
+         * @phpstan-this-out static<TActual&TExpected>
          */
         public function toBe(mixed $expected): self
         {
@@ -654,7 +654,7 @@ $kalyGenericStub = <<<'PHP'
 
         /**
          * @return $this
-         * @phpstan-this-out static<string>
+         * @phpstan-this-out static<TActual&string>
          */
         public function toBeString(): self
         {
@@ -663,7 +663,7 @@ $kalyGenericStub = <<<'PHP'
 
         /**
          * @return $this
-         * @phpstan-this-out static<int>
+         * @phpstan-this-out static<TActual&int>
          */
         public function toBeInt(): self
         {
@@ -672,7 +672,7 @@ $kalyGenericStub = <<<'PHP'
 
         /**
          * @return $this
-         * @phpstan-this-out static<bool>
+         * @phpstan-this-out static<TActual&bool>
          */
         public function toBeBool(): self
         {
@@ -681,7 +681,7 @@ $kalyGenericStub = <<<'PHP'
 
         /**
          * @return $this
-         * @phpstan-this-out static<null>
+         * @phpstan-this-out static<TActual&null>
          */
         public function toBeNull(): self
         {
@@ -707,7 +707,7 @@ $kalyGenericStub = <<<'PHP'
 
         /**
          * @return $this
-         * @phpstan-this-out static<string|array<mixed, mixed>>
+         * @phpstan-this-out static<TActual&(string|array<mixed, mixed>)>
          */
         public function toContain(mixed $needle): self
         {

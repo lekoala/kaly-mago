@@ -158,11 +158,11 @@ some valid narrowing combinations remain intentionally unreported.
 
 Value, emptiness, containment, count, key, string-content, filesystem,
 comparison and exception expectations are outside the plugin's own diagnostic
-target perimeter: the plugin does not report those methods as redundant. With
-that metadata, their successful type preconditions can still
-narrow the receiver consumed by a later targeted assertion through native
-`@this-out` facts. Without that metadata, those preconditions are not
-reconstructed locally.
+target perimeter: the plugin does not report those methods as redundant. When
+those methods publish `@this-out` metadata, their successful type preconditions
+can still narrow the receiver consumed by a later targeted assertion through
+native facts. Without that metadata, those preconditions are not reconstructed
+locally.
 
 ## Runtime contracts and type provenance
 
