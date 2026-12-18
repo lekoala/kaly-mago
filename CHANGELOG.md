@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Mago 1.67.0. The smoke corpus now covers the improved native array inference,
   and the opt-in readability review includes native `excessive-method-length`.
 
+- The kaly-tests redundant-assertion analyzer consumes native `@this-out`
+  expectation narrowing when available while preserving unreachable-chain
+  analysis from the original `expect()` input. Variable-held and strict-identity
+  chains narrowed by kaly-tests versions publishing that metadata can therefore expose redundant
+  follow-up assertions without false reports in impossible chains.
+
 ## [0.9.0] - 2026-12-16
 
 ### Added
