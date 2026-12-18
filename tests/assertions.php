@@ -549,6 +549,11 @@ $kalyCases = <<<'PHP'
             expect($base)->toBeInstanceOf(OtherFixture::class)->toBeString()->toBeString();
             expect($base)->toBeInstanceOf(FirstContract::class)->toBeInstanceOf(ChildFixture::class)->notToBeNull();
         }
+
+        public function narrowingSurvivesNonRefiningLinks(mixed $mixed): void
+        {
+            expect($mixed)->toBeString()->toStartWith('ABC')->toBeString();
+        }
     }
 
     /** @return string */
@@ -763,6 +768,7 @@ checkAssertions(
         'kaly-cases.php:54 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `notToBeNull()` is redundant because the expected value cannot be null.',
         'kaly-cases.php:56 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
         'kaly-cases.php:80 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:92 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
     ],
     analyzeAssertions(
         [
@@ -792,6 +798,7 @@ checkAssertions(
         'kaly-cases.php:63 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
         'kaly-cases.php:68 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
         'kaly-cases.php:80 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
+        'kaly-cases.php:92 Warning kaly/kaly-tests/redundant-assertion: kaly-tests `toBeString()` is redundant because the expected value is already a string.',
     ],
     analyzeAssertions(
         [
