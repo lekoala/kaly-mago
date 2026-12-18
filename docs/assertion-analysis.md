@@ -137,8 +137,23 @@ natively through `@this-out` is then used as a fact when available. This
 avoids false redundancy reports in those impossible chains without losing
 facts published by methods the plugin does not model itself. The plugin does
 not infer the original argument type itself. A custom local `expect()`
-function or another class with a `toBeString()` method
-is outside the target perimeter.
+function or another class with a `toBeString()` method is outside the target
+perimeter.
+
+### Native narrowing and plugin compatibility analysis
+
+The PHPDoc postconditions published by kaly-tests are authoritative for
+narrowing. The plugin must not reconstruct a narrower type when native Mago
+already exposes one. In particular, `@return $this` preserves the current
+refinement through assertion methods that do not publish a new postcondition.
+
+The local chain model keeps two responsibilities: redundancy of the targeted
+assertion and reachability of links executed after an impossible assertion.
+Those relations depend on kaly-tests failure ordering and are not reported by
+native Mago. For non-generic releases it also approximates positive links as a
+compatibility fallback. That fallback remains intentional, but it should be
+re-evaluated and simplified once versions publishing the metadata are
+widespread; it must not grow into a second type checker.
 
 Chains are not treated like PHPUnit assertion sequences. kaly-tests methods
 operate on the same immutable expectation value and execute in order. A

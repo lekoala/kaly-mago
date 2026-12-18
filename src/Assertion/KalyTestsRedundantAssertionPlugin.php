@@ -29,7 +29,9 @@ use Mago\Sdk\Syntax\SourceFile;
  * the original explicit chain input only to preserve unreachable-chain semantics before consuming
  * that receiver fact. For consumers of older versions, it follows the explicit public `expect()`
  * chain and evaluates earlier links with kaly-tests semantics: positive type expectations narrow
- * the continuing chain, while an impossible link makes later links unreachable. `trustedValuesOnly`
+ * the continuing chain, while an impossible link makes later links unreachable. Native metadata is
+ * authoritative for narrowing; this local chain model only preserves redundancy, reachability and
+ * old-release compatibility facts that Mago does not expose. `trustedValuesOnly`
  * applies the same conservative documented-runtime-boundary perimeter as the PHPUnit integration
  * when the original `expect()` argument is visible in the analyzed chain.
  *
