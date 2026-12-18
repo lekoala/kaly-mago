@@ -696,7 +696,7 @@ $kalyGenericStub = <<<'PHP'
          * @template TInstance of object
          * @param class-string<TInstance> $class
          * @return $this
-         * @phpstan-this-out static<TActual&TInstance>
+         * @phpstan-this-out static<TInstance&TActual>
          */
         public function toBeInstanceOf(string $class): self
         {
