@@ -131,11 +131,11 @@ expect($name)->toContain('x')->toBeString();
 
 It follows only methods documented as returning the same expectation and asks
 Mago for the type of the original `expect()` argument. That original input is
-still used to decide whether an impossible earlier link makes the current link
-unreachable; the receiver type narrowed natively through `@this-out` is then
-used as a fact when available. This avoids both false redundancy reports in
-impossible chains and loss of facts published by methods the plugin does not
-model itself. The plugin does not infer the original argument type itself. A
+still used to decide whether an earlier link modeled by the compatibility
+analysis makes the current link unreachable; the receiver type narrowed
+natively through `@this-out` is then used as a fact when available. This
+avoids false redundancy reports in those impossible chains without losing
+facts published by methods the plugin does not model itself. The plugin does not infer the original argument type itself. A
 custom local `expect()` function or another class with a `toBeString()` method
 is outside the target perimeter.
 

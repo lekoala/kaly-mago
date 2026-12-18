@@ -159,8 +159,8 @@ final class KalyTestsRedundantAssertionPlugin implements Plugin, MethodCallAnaly
         if ($chainActualType !== null) {
             // Evaluate reachability from the original expect() input, then use
             // the receiver already narrowed by newer @this-out metadata when
-            // available. This keeps impossible chains silent without losing
-            // facts published by assertion methods the plugin does not model.
+            // available. This keeps chains impossible under the modeled links
+            // silent without losing facts the plugin does not model itself.
             [$chainNarrowedType, $nullExcluded, $objectRequired, $reachable] = $this->applyEarlierChainLinks(
                 $context,
                 $chainActualType,
