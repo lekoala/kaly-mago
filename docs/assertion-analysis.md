@@ -111,7 +111,7 @@ Invokable object shapes are not yet proved. Dynamic class names are not guessed.
 - `toBeInstanceOf` for literal class-string targets.
 
 The preferred source of truth is the generic receiver contract
-`Expectation<TActual>`. Versions publishing the current metadata make that
+`Expectation<TActual>`. Versions publishing chain-narrowing metadata make that
 template covariant, declare that every assertion method returns the same
 instance and publish `@this-out` postconditions for successful
 type-establishing assertions. Mago uses those native facts when the
@@ -135,8 +135,9 @@ still used to decide whether an earlier link modeled by the compatibility
 analysis makes the current link unreachable; the receiver type narrowed
 natively through `@this-out` is then used as a fact when available. This
 avoids false redundancy reports in those impossible chains without losing
-facts published by methods the plugin does not model itself. The plugin does not infer the original argument type itself. A
-custom local `expect()` function or another class with a `toBeString()` method
+facts published by methods the plugin does not model itself. The plugin does
+not infer the original argument type itself. A custom local `expect()`
+function or another class with a `toBeString()` method
 is outside the target perimeter.
 
 Chains are not treated like PHPUnit assertion sequences. kaly-tests methods
