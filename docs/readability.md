@@ -89,13 +89,14 @@ cyclomatic-complexity = { level = "help" }
 excessive-parameter-list = { level = "help" }
 halstead = { level = "help" }
 excessive-method-length = { level = "help", count-only-code-lines = true }
+excessive-npath-complexity = { enabled = true, level = "help", threshold = 200 }
 ```
 
 Run the review explicitly:
 
 ```sh
 php vendor/bin/mago --config mago-readability.toml lint \
-  --only no-assign-in-condition,no-nested-ternary,no-multi-assignments,excessive-nesting,prefer-early-return,cyclomatic-complexity,excessive-parameter-list,halstead,excessive-method-length,kaly/complex-condition,kaly/hidden-mutation,kaly/civil-day-duration-comparison,kaly/artificial-day-end,kaly/ambiguous-midnight-boundary \
+  --only no-assign-in-condition,no-nested-ternary,no-multi-assignments,excessive-nesting,prefer-early-return,cyclomatic-complexity,excessive-parameter-list,halstead,excessive-method-length,excessive-npath-complexity,kaly/complex-condition,kaly/hidden-mutation,kaly/civil-day-duration-comparison,kaly/artificial-day-end,kaly/ambiguous-midnight-boundary \
   --minimum-fail-level error \
   --minimum-report-level help \
   --reporting-format short \
@@ -116,6 +117,14 @@ Kaly\Mago\KalyExtension::createReadability([
 
 `make readability` is a repository-local convenience target in Kaly Mago
 itself. It is not automatically available in consumer projects.
+
+`excessive-npath-complexity` measures the multiplication of independent
+execution paths. It complements cyclomatic complexity and method length, but a
+legitimate orchestration function can still exceed the threshold. Keep it
+advisory: the default threshold of 200 is a review trigger, not a decomposition
+target. The native rule is disabled by default in Mago 1.68.0, so explicit
+configuration needs `enabled = true`; changing only its level does not activate
+it.
 
 ## Reviewing readability findings
 
@@ -156,13 +165,13 @@ applies through `extends`: already baselined findings can remain hidden. Use a
 smaller base configuration without a baseline when the review needs a complete
 inventory rather than a delta review.
 
-In Mago 1.67.0, `--pedantic` enables additional native rules but does not
-activate these default-disabled extension rules. Use `--only` or explicit rule
-configuration.
+In Mago 1.68.0, `--pedantic` enables additional native rules but does not
+activate the default-disabled Kaly extension rules. Use `--only` or explicit
+rule configuration.
 
 ## Recommended native Mago configuration
 
-The local source of truth for this assessment is Mago 1.67.0:
+The local source of truth for this assessment is Mago 1.68.0:
 
 ```sh
 php vendor/bin/mago lint --list-rules --json
@@ -177,7 +186,7 @@ php vendor/bin/mago config
 | Assessment | Rules | Notes |
 |---|---|---|
 | Generally beneficial | `no-empty`, `explicit-octal`, `no-multi-assignments`, `no-nested-ternary`, `no-variable-variable`, `readable-literal`, `str-contains`, `str-starts-with`, `no-goto`, `no-short-bool-cast` | These mostly replace ambiguous or indirect syntax with explicit PHP. Several are already enabled as warnings; `no-short-bool-cast` exists but is disabled by default. |
-| Useful exploratory signals | `excessive-nesting`, `prefer-early-return`, `prefer-early-continue`, `cyclomatic-complexity`, `excessive-parameter-list`, `excessive-method-length`, `halstead`, `kan-defect`, `no-assign-in-condition` | Metrics are review triggers, not target scores. `kan-defect` is lower priority because it is less directly interpretable. `no-assign-in-condition` already covers ordinary assignments embedded in conditions. |
+| Useful exploratory signals | `excessive-nesting`, `prefer-early-return`, `prefer-early-continue`, `cyclomatic-complexity`, `excessive-npath-complexity`, `excessive-parameter-list`, `excessive-method-length`, `halstead`, `kan-defect`, `no-assign-in-condition` | Metrics are review triggers, not target scores. `excessive-npath-complexity` is disabled by default and measures combined execution paths rather than decision count. `kan-defect` is lower priority because it is less directly interpretable. `no-assign-in-condition` already covers ordinary assignments embedded in conditions. |
 | Context-dependent | `no-isset`, `no-shorthand-ternary`, `literal-named-argument`, `no-boolean-flag-parameter`, `prefer-null-coalescing-assignment`, `instanceof-stringable` | Useful when the codebase accepts their trade-off, but none is a universal readability law. |
 | Potentially counterproductive if imposed mechanically | `inline-variable-return`, `no-else-clause`, `no-negated-ternary`, `prefer-arrow-function`, `missing-docs` | A meaningful intermediate variable, converging `else` or positive happy-path condition can be clearer than the preferred rewrite. |
 | Mostly unrelated | `tagged-fixme`, `tagged-todo`, `valid-docblock`, `no-hash-emoji`, `use-dedicated-expectation`, `use-simpler-expectation`, `use-specific-expectations` | Documentation workflow and test assertion style are separate concerns. |

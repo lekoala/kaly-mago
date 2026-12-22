@@ -15,7 +15,7 @@
     ],
     "require": {
         "php": "^8.3",
-        "carthage-software/mago": "^1.67"
+        "carthage-software/mago": "^1.68"
     },
     "suggest": {
         "lekoala/kaly-di": "Analyzes explicit kaly-di bindings through the built-in DiPlugin.",
