@@ -22,7 +22,7 @@ help:
 	@echo make test-why                      Run only the offline history lookup corpus
 	@echo make test-native-contracts         Run the native Mago contract fixtures
 	@echo make test-native-probes            Run native probes against the installed Mago candidate
-	@echo make test-native-probes-reference  Reproduce the pinned Mago 1.67.0 probe baseline (MAGO override required)
+	@echo 'make test-native-probes-reference  Reproduce the pinned Mago 1.67.0 probe baseline (MAGO override required)'
 	@echo make test-consumer                 Test installation in a consumer project
 	@echo make test-consumer-rules           Test the rules without any Kaly package
 	@echo make test-consumer-architecture    Test architectural analysis in a consumer project
