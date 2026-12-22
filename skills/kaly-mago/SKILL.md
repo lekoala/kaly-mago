@@ -9,7 +9,7 @@ Use this skill for two distinct activities: progressive discovery of unfamiliar 
 
 Use the smallest mechanism that expresses the intended guarantee. **Kaly Mago must extend Mago's guarantees, not duplicate its knowledge of PHP.** Prefer native PHP, then native Mago, then project configuration, then Kaly Mago. Add custom analysis only for a demonstrated gap. Use behavioral tests for behavior that static contracts cannot prove.
 
-This skill uses Mago 1.67.0 as its evidence baseline and the Kaly architecture surface containing `RestrictedTo`, `TestOnly`, and `Sealed`. Verify the installed versions and supported API before editing an older or newer consumer. Do not infer the project's PHP target from the local CLI version.
+This skill uses Mago 1.68.0 as its operational baseline and the Kaly architecture surface containing `RestrictedTo`, `TestOnly`, and `Sealed`. The complete native audit remains pinned to Mago 1.67.0 as historical evidence, while the smoke corpus validates its base assertions plus targeted 1.68 capabilities. Verify the installed versions and supported API before editing an older or newer consumer. Do not infer the project's PHP target from the local CLI version.
 
 ## Start here
 
@@ -47,6 +47,7 @@ This skill uses Mago 1.67.0 as its evidence baseline and the Kaly architecture s
 ## Native tools first
 
 - `mago lint` checks source patterns and conventions; `mago analyze` checks semantic facts; `mago guard` checks configured architecture. A green run of one does not prove the others ran.
+- `mago extension list` shows configured extension hosts, registered linter rules and analyzer plugins; use it before writing installation-specific diagnostics or duplicating an inventory tool.
 - `mago analyze --list-codes` lists native diagnostic IDs; `mago lint --list-rules --json` lists enabled lint rules; `mago lint --explain <code>` explains a rule; `mago list-files --command analyzer` checks the source perimeter.
 - Confirm which diagnostics are enabled and whether their severity fails CI. `incompatible-parameter-name` is a warning in the audited version; default minimum fail level is `error`.
 - `[source].paths` are analyzed; `includes` provide dependency metadata without ordinary body analysis; `patches` refine supported types/PHPDoc. Do not assume all vendor references are represented.
@@ -152,4 +153,4 @@ Read [Extension development](references/extension-development.md) before touchin
 
 ## Evidence and updates
 
-Use [the audit](references/native-mago-audit.md) as a reference, not a mandate to enable every rule. Reassess native overlap on Mago upgrades. Distinguish documented, source-derived, upstream-tested and locally verified behavior. The companion `scripts/native-probes.php` is a native-only smoke corpus whose assertions are pinned to and validated against Mago 1.67.0; use `--candidate` to evaluate another installed version. It is not a complete conformance suite.
+Use [the audit](references/native-mago-audit.md) as a historical reference, not a mandate to enable every rule. Reassess native overlap on Mago upgrades. Distinguish documented, source-derived, upstream-tested and locally verified behavior. The companion `scripts/native-probes.php` is a native-only smoke corpus whose base assertions are pinned to and validated against Mago 1.67.0; use `--candidate` to evaluate another installed version. Capable candidates also run targeted probes for newer native capabilities such as Mago 1.68 `excessive-npath-complexity`, Guard `not-dependency` and generic `PDOStatement` iteration. It is not a complete conformance suite.

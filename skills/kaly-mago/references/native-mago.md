@@ -1,6 +1,6 @@
 # Native Mago usage
 
-Evidence baseline: Mago 1.67.0. See [native audit](native-mago-audit.md) for complete tag and lint catalogues, detailed evidence and open questions. Native behavior may evolve; check the installed version and effective config.
+Operational baseline: Mago 1.68.0. The detailed [native audit](native-mago-audit.md) remains pinned to Mago 1.67.0 as historical evidence; the smoke corpus validates its base assertions plus targeted 1.68 capabilities against the installed candidate. Native behavior may evolve; check the installed version and effective config.
 
 ## Configuration and commands
 
@@ -14,6 +14,7 @@ mago guard
 mago analyze --list-codes
 mago lint --list-rules --json
 mago lint --explain literal-named-argument
+mago extension list
 mago list-files --command analyzer
 ```
 
@@ -64,6 +65,8 @@ interface Repository
 
 `@assert`, `@assert-if-true`, `@assert-if-false`, `@param-out` and related annotations provide narrowing/flow information. Check exact syntax and trust requirements. Don't use assertions as unchecked casts to silence mixed/invalid types.
 
+Mago 1.68.0 makes `PDOStatement` generic for iteration: the row type is preserved by `foreach` when the statement is explicitly typed, for example `PDOStatement<array<string, mixed>>`. The 1.68.0 stubs still do not propagate that row type through `fetch()` or `fetchAll()`, so do not treat those methods as automatically returning business DTOs or precise row shapes.
+
 ### Results and named arguments
 
 ```php
@@ -104,7 +107,7 @@ final class Success implements Result {}
 final class Failure implements Result {}
 ```
 
-`@sealed` is an alias for `@inheritors` in 1.67.0. Native metadata is propagated and may match the declaration or its ancestors/used traits. Abstract classes and traits receive an immediate exemption; interface-to-interface inheritance is not diagnosed by the native check in the reviewed version. Native permitted-inheritor metadata is also used for type reconciliation. Do not claim a strict direct-descendant allowlist. For that guarantee, see Kaly `Sealed`.
+The 1.68.0 probe corpus still reports the same invalid-implementation diagnostic for `@sealed` and `@inheritors`. Native metadata is propagated and may match the declaration or its ancestors/used traits. Abstract classes and traits receive an immediate exemption; interface-to-interface inheritance is not diagnosed by the native check in the reviewed version. Native permitted-inheritor metadata is also used for type reconciliation. Do not claim a strict direct-descendant allowlist. For that guarantee, see Kaly `Sealed`.
 
 Native `@inheritors` also restricts trait users (`invalid-trait-use`); Kaly `Sealed` does not. `@require-extends` and `@require-implements` constrain required ancestry. Prefer `final` for a class with no subclasses.
 
@@ -134,6 +137,7 @@ layering-reason = 'Inner layers cannot depend on outer layers.'
 
 [[guard.perimeter.restrictions]]
 dependency = 'App\Infrastructure\Internal\**'
+not-dependency = ['App\Infrastructure\Internal\PublicPort']
 allow-from = ['App\Infrastructure\**']
 kinds = ['class-like']
 reason = 'Implementation details stay inside Infrastructure.'
@@ -146,7 +150,7 @@ must-be-readonly = true
 only-public-methods = ['__construct', '__invoke']
 ```
 
-Perimeter rules use source namespaces and allowed dependencies (`permit`), layer aliases, `@native`, `@self`, `@all`, exact names and patterns. Target restrictions use `allow-from`/`deny-from`; deny wins, ordinary perimeter/layer rules must still permit access. Kinds: `class-like`, `function`, `constant`, `attribute`, not method calls. Check glob semantics: `*` vs `**`, namespace ending in `\`, and scope of exact namespace rules. Do not substitute Guard symbol restrictions for a per-method contract on a publicly usable class.
+Perimeter rules use source namespaces and allowed dependencies (`permit`), layer aliases, `@native`, `@self`, `@all`, exact names and patterns. Target restrictions use `allow-from`/`deny-from`; deny wins, ordinary perimeter/layer rules must still permit access. Mago 1.68.0 adds `not-dependency`, which subtracts exact symbols, namespaces or glob patterns from one restriction before its allow/deny decision; another restriction can still target the exception. Kinds: `class-like`, `function`, `constant`, `attribute`, not method calls. Check glob semantics: `*` vs `**`, namespace ending in `\`, and scope of exact namespace rules. Do not substitute Guard symbol restrictions for a per-method contract on a publicly usable class.
 
 Structural selectors `on`, `not-on`, `target` support class/interface/trait/enum/function/constant. Constraints: `must-be`, `must-be-named`, `must-be-final`, `must-be-abstract`, `must-be-readonly`, `must-implement`, `must-extend`, `must-use-trait`, `must-use-attribute`, `only-public-methods`. Inheritance constraint shapes support single, AND, OR-of-AND and `@nothing`; see versioned docs. `only-public-methods` limits directly declared public methods; it neither requires listed methods to exist nor checks inherited/trait-provided methods. `must-use-attribute` is useful to require selected declaration attributes, not arbitrary member-level contract strength. There is no property target: a `target = 'property'` structural probe is rejected as an unknown variant, so Guard cannot express a per-property declaration naming policy.
 
@@ -162,13 +166,13 @@ disallowed-type-instantiation = { enabled = true, level = 'error', types = [{ na
 
 `disallowed-functions` checks function-call nodes, not every dynamic invocation or `exit`/`die` language form; the probe corpus observes no such diagnostic for `exit`/`die` under PHP 8.3 or 8.4 targets. `disallowed-type-instantiation` is direct instantiation, not all references. Excludes are per-rule, not global. Argument-sensitive clock and ambient-state policy may justify Kaly rules instead. Native `property-name` is a casing convention (`camel`, `either`) rather than a configurable list of forbidden declaration names; the probe corpus shows an explicitly configured camel-case `$updatedAt` passing unchanged, so it cannot express selected-name property policy or per-declaration exceptions.
 
-Other useful native rules: `no-global`, `no-ini-set`, `no-side-effects-with-declarations`, `no-boolean-flag-parameter`, `no-unused-return-value` (private methods whose results are always discarded), `cyclomatic-complexity`, `excessive-nesting`, `too-many-methods`, `kan-defect`, `no-service-state-mutation` (Symfony integration, disabled by default). Enable framework integrations only where appropriate. Native `tainted-data-to-sink` detects direct user-input expressions reaching sinks; it is not proof of comprehensive taint analysis or contextual escaping.
+Other useful native rules: `no-global`, `no-ini-set`, `no-side-effects-with-declarations`, `no-boolean-flag-parameter`, `no-unused-return-value` (private methods whose results are always discarded), `cyclomatic-complexity`, `excessive-npath-complexity`, `excessive-nesting`, `too-many-methods`, `kan-defect`, `no-service-state-mutation` (Symfony integration, disabled by default). `excessive-npath-complexity` is disabled by default in 1.68.0; activation requires `enabled = true` and belongs in exploratory readability review rather than an unconditional quality gate. Enable framework integrations only where appropriate. Native `tainted-data-to-sink` detects direct user-input expressions reaching sinks; it is not proof of comprehensive taint analysis or contextual escaping.
 
 ## Sources
 
 - [Global configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/guide/configuration.md)
 - [Analyzer configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/analyzer/configuration-reference.md) and [codes](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/src/code.rs)
-- [Guard configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/guard/configuration-reference.md)
-- [Linter rules](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/linter/rules.md) and [configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/linter/configuration-reference.md)
+- [Guard configuration](https://github.com/carthage-software/mago/blob/1.68.0/docs/content/en/tools/guard/configuration-reference.md)
+- [Linter rules](https://github.com/carthage-software/mago/blob/1.68.0/docs/content/en/tools/linter/rules.md) and [configuration](https://github.com/carthage-software/mago/blob/1.68.0/docs/content/en/tools/linter/configuration-reference.md)
 - [PHPDoc parser](https://github.com/carthage-software/mago/blob/1.67.0/crates/phpdoc-syntax/src/parser/internal/tag/mod.rs), [inheritance permissions](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/metadata/class_like.rs)
 - [Native regression cases](https://github.com/carthage-software/mago/tree/1.67.0/crates/analyzer/tests/cases)

@@ -17,7 +17,7 @@ architectural attributes add no runtime machinery.
 
 ## Quick start
 
-Require the package as a development dependency (PHP `^8.3`, Mago `^1.67`):
+Require the package as a development dependency (PHP `^8.3`, Mago `^1.68`):
 
 ```sh
 composer require --dev lekoala/kaly-mago:^0.9
@@ -171,6 +171,10 @@ review rather than added to the ordinary quality gate.
 | `kaly/artificial-day-end` | Identify precision-dependent artificial end-of-day timestamps |
 | `kaly/ambiguous-midnight-boundary` | Identify direct rewrites of minute-precision midnight as an end-of-day marker |
 
+The repository readability profile also enables Mago 1.68's native
+`excessive-npath-complexity` as an advisory signal. It is not part of the
+ordinary quality gate.
+
 [docs/readability.md](docs/readability.md) starts with the consumer quick start,
 explains existing-worker and dedicated-worker integration, and describes how to
 review findings without treating them as mandatory fixes. Experimental findings
@@ -306,11 +310,13 @@ guidance, Kaly contract caveats, extension-development rules and a native-only
 probe corpus. Use it when consuming the package and before changing analyzer or
 architectural contracts.
 
-Mago 1.67.0 is the audit reference version. `make test` runs the probe corpus
+Mago 1.68.0 is the package compatibility baseline. Mago 1.67.0 remains the
+historical audit reference version. `make test` runs the probe corpus
 in candidate mode against the installed Mago binary, so a newer compatible
-release is evaluated rather than rejected only for its version. Use
-`make test-native-probes-reference` to reproduce the exact 1.67.0 baseline
-when revising the audit.
+release is evaluated rather than rejected only for its version. Capable
+candidates also validate targeted 1.68 native capabilities. Use
+`make test-native-probes-reference` with a Mago 1.67.0 binary to reproduce the
+exact historical baseline when revising the audit.
 
 ## Development
 

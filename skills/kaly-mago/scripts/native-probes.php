@@ -6,9 +6,10 @@ declare(strict_types=1);
  * Native-only Mago 1.67.0 smoke corpus. No Kaly worker is registered.
  * Usage: php native-probes.php [--candidate] /absolute/path/to/mago
  *    or: php native-probes.php [--candidate] php /absolute/path/to/vendor/bin/mago
- * Expected codes are validated against Mago 1.67.0. The default mode requires
+ * Expected base codes are validated against Mago 1.67.0. The default mode requires
  * that exact reference version; --candidate runs the same assertions against
- * the installed Mago binary when evaluating an upgrade.
+ * the installed Mago binary when evaluating an upgrade. Cases marked with
+ * `since` additionally validate newer native capabilities on capable candidates.
  */
 $arguments = array_slice($argv, 1);
 $candidate = in_array('--candidate', $arguments, true);
@@ -231,6 +232,113 @@ $cases = [
             return array_slice(['a', 'b', 'c'], 1);
         }
         PHP],
+    'native-npath-complexity' => ['tool' => 'lint', 'since' => '1.68.0', 'expected' => ['excessive-npath-complexity'], 'config' => <<<'TOML'
+        [linter.rules]
+        excessive-npath-complexity = { enabled = true, level = "error", threshold = 2 }
+        TOML, 'source' => <<<'PHP'
+        function decide(int $left, int $right): int
+        {
+            $value = 0;
+            if ($left > 0) {
+                ++$value;
+            }
+            if ($right > 0) {
+                ++$value;
+            }
+            return $value;
+        }
+        PHP],
+    'guard-not-dependency-exception' => [
+        'tool' => 'guard',
+        'since' => '1.68.0',
+        'expected' => [],
+        'config' => <<<'TOML'
+            [[guard.perimeter.restrictions]]
+            dependency = 'Example\Infrastructure\Internal\**'
+            not-dependency = ['Example\Infrastructure\Internal\Allowed']
+            deny-from = ['Example\Application\**']
+            kinds = ['class-like']
+            reason = 'Only the public port is application-visible.'
+            TOML,
+        'source' => <<<'PHP'
+            namespace Example\Infrastructure\Internal {
+                final class Allowed {}
+            }
+            namespace Example\Application {
+                use Example\Infrastructure\Internal\Allowed;
+                final class UseAllowed {
+                    public function run(): void { new Allowed(); }
+                }
+            }
+            PHP,
+    ],
+    'guard-not-dependency-restriction' => [
+        'tool' => 'guard',
+        'since' => '1.68.0',
+        'expected' => ['disallowed-instantiation', 'disallowed-use'],
+        'config' => <<<'TOML'
+            [[guard.perimeter.restrictions]]
+            dependency = 'Example\Infrastructure\Internal\**'
+            not-dependency = ['Example\Infrastructure\Internal\Allowed']
+            deny-from = ['Example\Application\**']
+            kinds = ['class-like']
+            reason = 'Only the public port is application-visible.'
+            TOML,
+        'source' => <<<'PHP'
+            namespace Example\Infrastructure\Internal {
+                final class Hidden {}
+            }
+            namespace Example\Application {
+                use Example\Infrastructure\Internal\Hidden;
+                final class UseHidden {
+                    public function run(): void { new Hidden(); }
+                }
+            }
+            PHP,
+    ],
+    'pdo-statement-generic-iteration' => [
+        'since' => '1.68.0',
+        'expected' => [],
+        'source' => <<<'PHP'
+            use PDOStatement;
+            /**
+             * @param PDOStatement<array<string, mixed>> $statement
+             * @return list<array<string, mixed>>
+             */
+            function pdoRows(PDOStatement $statement): array
+            {
+                $rows = [];
+                foreach ($statement as $index => $row) {
+                    $rows[$index] = $row;
+                }
+                return array_values($rows);
+            }
+            PHP,
+    ],
+    'pdo-statement-fetch-types-not-generic' => [
+        'since' => '1.68.0',
+        'expected' => ['invalid-return-statement', 'mixed-return-statement'],
+        'source' => <<<'PHP'
+            use PDO;
+            use PDOStatement;
+            /**
+             * @param PDOStatement<array{id: int}> $statement
+             * @return array{id: int}|false
+             */
+            function typedFetch(PDOStatement $statement): array|false
+            {
+                return $statement->fetch(PDO::FETCH_ASSOC);
+            }
+            /**
+             * @param PDOStatement<array{id: int}> $statement
+             * @return list<array{id: int}>
+             */
+            function typedFetchAll(PDOStatement $statement): array
+            {
+                return $statement->fetchAll(PDO::FETCH_ASSOC);
+            }
+            PHP,
+    ],
     'guard-property-target' => [
         'tool' => 'guard',
         'expected' => [],
@@ -289,15 +397,22 @@ if (!mkdir($root, 0700, true)) {
 $failures = 0;
 try {
     [$status, $version, $stderr] = runCommand([...$command, '--version'], $root);
-    $referenceVersion = preg_match('/\b1\.67\.0\b/', $version . ' ' . $stderr) === 1;
+    $versionOutput = $version . ' ' . $stderr;
+    $referenceVersion = preg_match('/\b1\.67\.0\b/', $versionOutput) === 1;
+    preg_match('/\b(\d+\.\d+\.\d+)\b/', $versionOutput, $versionMatch);
+    $installedVersion = $versionMatch[1] ?? null;
     if ($status !== 0 || !$referenceVersion && !$candidate) {
         throw new RuntimeException("Expected Mago 1.67.0; got status {$status}: {$version}{$stderr}");
     }
     if (!$referenceVersion) {
-        fwrite(STDERR, "Candidate mode: assertions remain the 1.67.0 reference baseline.\n");
+        fwrite(STDERR, "Candidate mode: 1.67.0 base assertions plus supported newer-native probes.\n");
     }
     echo trim($version) . "\n";
     foreach ($cases as $name => $case) {
+        if (isset($case['since']) && ($installedVersion === null || version_compare($installedVersion, $case['since'], '<'))) {
+            echo "SKIP {$name} (requires Mago {$case['since']})\n";
+            continue;
+        }
         $workspace = $root . '/' . $name;
         mkdir($workspace . '/src', 0700, true);
         $php = $case['php'] ?? '8.4';

@@ -42,6 +42,21 @@ Representative complex-condition findings:
   operators while validating a worker manifest. This is a review signal, not a
   conclusion that the guard clause is wrong.
 
+## Mago 1.68 native NPath evidence
+
+Mago 1.68.0 was evaluated on this repository's `src` tree with
+`excessive-npath-complexity` explicitly enabled at its default threshold of 200.
+It reported 38 advisory findings, with measured values from 204 to
+3,484,800,000 execution paths. Eleven findings shared a method location with an
+existing `halstead` or `excessive-method-length` finding; 27 did not.
+
+That volume is expected in analyzer and lexical-navigation code containing many
+independent branches. It supports using NPath as an additional review prompt,
+not as a score to minimize: the useful comparison is whether combined execution
+paths reveal a different readability risk than method length or Halstead volume.
+The overlap also confirms that it must remain outside the ordinary quality
+gate.
+
 ## Precision and narrowing evidence
 
 - The initial homogeneous five-operator threshold also flagged straightforward

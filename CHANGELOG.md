@@ -9,9 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Require Mago `^1.67` and re-baseline the native audit and probe corpus to
-  Mago 1.67.0. The smoke corpus now covers the improved native array inference,
-  and the opt-in readability review includes native `excessive-method-length`.
+- Require Mago `^1.68` and use Mago 1.68.0 as the operational baseline while
+  retaining the pinned Mago 1.67.0 native audit as historical evidence. The
+  smoke corpus covers the improved native array inference plus targeted 1.68
+  probes for `excessive-npath-complexity`, Guard `not-dependency` and generic
+  `PDOStatement` iteration; the opt-in readability review includes native
+  `excessive-method-length` and `excessive-npath-complexity`.
 
 - The kaly-tests redundant-assertion analyzer consumes native `@this-out`
   expectation narrowing when available while preserving unreachable-chain
