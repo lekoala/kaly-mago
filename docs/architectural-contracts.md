@@ -280,10 +280,11 @@ references. The following remain outside the guaranteed perimeter:
   shared declaration;
 - private parent methods when the child declares a homonymous method: PHP
   scope rules can select the parent private method inside the parent scope,
-  but Mago's current reference graph may resolve the edge to the child
-  declaration. Without occurrence receiver metadata, enforcing it would also
-  prohibit unrelated child-method access, so this case is explicitly not
-  guaranteed;
+  while an explicit child static call selects the child declaration. Mago's
+  canonical reference graph does not carry the occurrence receiver metadata
+  needed to distinguish those cases and current versions may expose both
+  declarations. Enforcing the parent target could therefore prohibit
+  unrelated child-method access, so this case is explicitly not guaranteed;
 - dynamically constructed method names, class names or callables;
 - unresolved array/string callables and runtime reflection;
 - invocation of a callable after it crosses an untracked boundary;

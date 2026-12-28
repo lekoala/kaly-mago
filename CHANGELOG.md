@@ -5,11 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-28
 
 ### Changed
 
-- Require Mago `^1.68` and use Mago 1.68.0 as the operational baseline while
+- Require Mago `^1.73` and use Mago 1.73.0 as the operational baseline while
   retaining the pinned Mago 1.67.0 native audit as historical evidence. The
   smoke corpus covers the improved native array inference plus targeted 1.68
   probes for `excessive-npath-complexity`, Guard `not-dependency` and generic
@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chains narrowed by kaly-tests versions publishing that metadata can therefore
   expose redundant follow-up assertions without false reports in impossible
   chains.
+
+### Fixed
+
+- Private-parent methods with homonymous child declarations remain outside the
+  guaranteed `RestrictedTo` perimeter: target resolution now explicitly
+  withholds those ambiguous parent-private targets instead of enforcing newer
+  Mago reference edges that can conflate parent-scope access with explicit
+  child static access.
 
 ## [0.9.0] - 2026-12-16
 

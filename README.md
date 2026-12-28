@@ -17,10 +17,10 @@ architectural attributes add no runtime machinery.
 
 ## Quick start
 
-Require the package as a development dependency (PHP `^8.3`, Mago `^1.68`):
+Require the package as a development dependency (PHP `^8.3`, Mago `^1.73`):
 
 ```sh
-composer require --dev lekoala/kaly-mago:^0.9
+composer require --dev lekoala/kaly-mago:^0.10
 ```
 
 Add a worker at `.mago/worker.php`:
@@ -310,7 +310,7 @@ guidance, Kaly contract caveats, extension-development rules and a native-only
 probe corpus. Use it when consuming the package and before changing analyzer or
 architectural contracts.
 
-Mago 1.68.0 is the package compatibility baseline. Mago 1.67.0 remains the
+Mago 1.73.0 is the package compatibility baseline. Mago 1.67.0 remains the
 historical audit reference version. `make test` runs the probe corpus
 in candidate mode against the installed Mago binary, so a newer compatible
 release is evaluated rather than rejected only for its version. Capable

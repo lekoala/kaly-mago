@@ -151,6 +151,8 @@ final class RestrictionResolver
     /**
      * Returns the declaration and, for non-private class/interface methods,
      * the native overriding or implementing declarations to which its contract applies.
+     * Private declarations with descendant homonyms are omitted because canonical
+     * reference edges cannot distinguish parent-scope access from explicit child access.
      *
      * @return list<array{class: string, method: string}>
      */
@@ -167,16 +169,26 @@ final class RestrictionResolver
         ];
 
         $classMetadata = $codebase->getClassLike($declaringClass);
-        if ($metadata?->visibility === Visibility::Private || $classMetadata?->kind === ClassLikeKind::Trait) {
+        $descendantMethods = $codebase->findMethods(
+            descendantsOf: $declaringClass,
+            name: $methodName,
+            fields: MethodFields::NAMES | MethodFields::METHOD_DETAILS,
+        );
+        if ($metadata?->visibility === Visibility::Private) {
+            foreach ($descendantMethods as $homonym) {
+                if ($homonym->identifier->class !== null) {
+                    return [];
+                }
+            }
+
+            return array_values($declarations);
+        }
+        if ($classMetadata?->kind === ClassLikeKind::Trait) {
             return array_values($declarations);
         }
 
         $targetIsInterface = $classMetadata?->kind === ClassLikeKind::Interface;
-        foreach ($codebase->findMethods(
-            descendantsOf: $declaringClass,
-            name: $methodName,
-            fields: MethodFields::NAMES | MethodFields::METHOD_DETAILS,
-        ) as $implementation) {
+        foreach ($descendantMethods as $implementation) {
             if ($implementation->identifier->class === null) {
                 continue;
             }
