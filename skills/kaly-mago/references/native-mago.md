@@ -1,6 +1,6 @@
 # Native Mago usage
 
-Operational baseline: Mago 1.68.0. The detailed [native audit](native-mago-audit.md) remains pinned to Mago 1.67.0 as historical evidence; the smoke corpus validates its base assertions plus targeted 1.68 capabilities against the installed candidate. Native behavior may evolve; check the installed version and effective config.
+Operational baseline: Mago 1.73.0. The detailed [native audit](native-mago-audit.md) remains pinned to Mago 1.67.0 as historical evidence; the smoke corpus validates its base assertions plus targeted 1.68 capabilities against the installed candidate. Native behavior may evolve; check the installed version and effective config.
 
 ## Configuration and commands
 
@@ -172,7 +172,7 @@ Other useful native rules: `no-global`, `no-ini-set`, `no-side-effects-with-decl
 
 - [Global configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/guide/configuration.md)
 - [Analyzer configuration](https://github.com/carthage-software/mago/blob/1.67.0/docs/content/en/tools/analyzer/configuration-reference.md) and [codes](https://github.com/carthage-software/mago/blob/1.67.0/crates/analyzer/src/code.rs)
-- [Guard configuration](https://github.com/carthage-software/mago/blob/1.68.0/docs/content/en/tools/guard/configuration-reference.md)
-- [Linter rules](https://github.com/carthage-software/mago/blob/1.68.0/docs/content/en/tools/linter/rules.md) and [configuration](https://github.com/carthage-software/mago/blob/1.68.0/docs/content/en/tools/linter/configuration-reference.md)
+- [Guard configuration](https://github.com/carthage-software/mago/blob/1.73.0/docs/content/en/tools/guard/configuration-reference.md)
+- [Linter rules](https://github.com/carthage-software/mago/blob/1.73.0/docs/content/en/tools/linter/rules.md) and [configuration](https://github.com/carthage-software/mago/blob/1.73.0/docs/content/en/tools/linter/configuration-reference.md)
 - [PHPDoc parser](https://github.com/carthage-software/mago/blob/1.67.0/crates/phpdoc-syntax/src/parser/internal/tag/mod.rs), [inheritance permissions](https://github.com/carthage-software/mago/blob/1.67.0/crates/codex/src/metadata/class_like.rs)
 - [Native regression cases](https://github.com/carthage-software/mago/tree/1.67.0/crates/analyzer/tests/cases)

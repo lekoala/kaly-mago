@@ -892,6 +892,49 @@ checkArchitecture(
 );
 
 checkArchitecture(
+    'restricted-to: private trait methods keep their contract through aliases',
+    [
+        'src/PrivateTraitAlias.php:28 kaly/restricted-access: Fixture\\PrivateTraitAlias\\DocumentOperations::seal() cannot be referenced from Fixture\\PrivateTraitAlias\\Intruder::run(). [Authorized caller: Fixture\\PrivateTraitAlias\\Owner]',
+    ],
+    analyzeArchitecture($defaultExtension, [
+        'src/PrivateTraitAlias.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\PrivateTraitAlias;
+
+            use Kaly\Mago\Attribute\RestrictedTo;
+
+            trait DocumentOperations
+            {
+                #[RestrictedTo(Owner::class)]
+                private function seal(): void
+                {
+                }
+            }
+
+            final class Document
+            {
+                use DocumentOperations {
+                    seal as public sealInternal;
+                }
+            }
+
+            final class Owner
+            {
+            }
+
+            final class Intruder
+            {
+                public function run(Document $document): void
+                {
+                    $document->sealInternal();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
     'restricted-to: trait aliases preserve the implementation contract',
     [
         'src/TraitAlias.php:28 kaly/restricted-access: Fixture\\TraitAlias\\DocumentOperations::seal() cannot be referenced from Fixture\\TraitAlias\\Intruder::run(). [Authorized caller: Fixture\\TraitAlias\\Owner]',
@@ -1769,6 +1812,41 @@ checkArchitecture(
                 {
                     $container->replace('id', new \stdClass());
                     make_fake_service();
+                }
+            }
+            PHP,
+    ]),
+);
+
+checkArchitecture(
+    'upstream limitation: test-only private parent scope with a child homonym is not guaranteed',
+    [],
+    analyzeArchitecture($testOnlyPolicy, [
+        'src/TestOnlyPrivateScope.php' => <<<'PHP'
+            <?php
+
+            namespace Fixture\TestOnlyPrivateScope;
+
+            use Kaly\Mago\Attribute\TestOnly;
+
+            class ParentService
+            {
+                #[TestOnly]
+                private static function execute(): void
+                {
+                }
+
+                public static function call(): void
+                {
+                    self::execute();
+                    ChildService::execute();
+                }
+            }
+
+            final class ChildService extends ParentService
+            {
+                public static function execute(): void
+                {
                 }
             }
             PHP,

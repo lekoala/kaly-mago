@@ -9,7 +9,7 @@ Use this skill for two distinct activities: progressive discovery of unfamiliar 
 
 Use the smallest mechanism that expresses the intended guarantee. **Kaly Mago must extend Mago's guarantees, not duplicate its knowledge of PHP.** Prefer native PHP, then native Mago, then project configuration, then Kaly Mago. Add custom analysis only for a demonstrated gap. Use behavioral tests for behavior that static contracts cannot prove.
 
-This skill uses Mago 1.68.0 as its operational baseline and the Kaly architecture surface containing `RestrictedTo`, `TestOnly`, and `Sealed`. The complete native audit remains pinned to Mago 1.67.0 as historical evidence, while the smoke corpus validates its base assertions plus targeted 1.68 capabilities. Verify the installed versions and supported API before editing an older or newer consumer. Do not infer the project's PHP target from the local CLI version.
+This skill uses Mago 1.73.0 as its operational baseline and the Kaly architecture surface containing `RestrictedTo`, `TestOnly`, and `Sealed`. The complete native audit remains pinned to Mago 1.67.0 as historical evidence, while the smoke corpus validates its base assertions plus targeted 1.68 capabilities. Verify the installed versions and supported API before editing an older or newer consumer. Do not infer the project's PHP target from the local CLI version.
 
 ## Start here
 

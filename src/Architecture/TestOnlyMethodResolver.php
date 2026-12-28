@@ -36,7 +36,12 @@ final class TestOnlyMethodResolver
             $class = $this->originalClassName($codebase, $declaringClass);
             $location = $method->nameLocation ?? $method->location;
 
-            foreach ($this->restrictionResolver->targetsForDeclaration($codebase, $class, $methodName) as $declaration) {
+            foreach ($this->restrictionResolver->targetsForDeclaration(
+                $codebase,
+                $class,
+                $methodName,
+                excludeAmbiguousPrivateHomonyms: true,
+            ) as $declaration) {
                 $targetKey = strtolower($declaration['class']) . "\0" . strtolower($declaration['method']);
                 if (array_key_exists($targetKey, $targets)) {
                     continue;
