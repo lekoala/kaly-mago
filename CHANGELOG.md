@@ -26,10 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Private-parent methods with homonymous child declarations remain outside the
-  guaranteed `RestrictedTo` perimeter: target resolution now explicitly
-  withholds those ambiguous parent-private targets instead of enforcing newer
-  Mago reference edges that can conflate parent-scope access with explicit
-  child static access.
+  guaranteed access-enforcement perimeter: `RestrictedTo` and method-level
+  `TestOnly` target resolution now explicitly withhold those ambiguous
+  parent-private targets instead of enforcing newer Mago reference edges that
+  can conflate parent-scope access with explicit child static access. Inventory
+  reports keep the canonical references without treating them as enforceable
+  restrictions.
 
 ## [0.9.0] - 2026-12-16
 

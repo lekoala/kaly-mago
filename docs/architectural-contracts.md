@@ -400,6 +400,9 @@ The following remain outside the guaranteed perimeter:
 - inherited interface methods whose implementation is an ambiguous inherited
   or trait-shared declaration, under the same canonical-reference limitation
   documented for `RestrictedTo`;
+- private parent methods when the child declares a homonymous method, under
+  the same parent-scope/child-static-access limitation documented for
+  `RestrictedTo`;
 - dynamically constructed symbols, runtime reflection and references Mago cannot
   resolve;
 - references in files outside Mago's analysis source.

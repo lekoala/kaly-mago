@@ -115,6 +115,25 @@ try {
             }
         }
 
+        class PrivateInventoryParent
+        {
+            private function hidden(): void
+            {
+            }
+
+            public function passThrough(PrivateInventoryChild $service): void
+            {
+                $service->hidden();
+            }
+        }
+
+        final class PrivateInventoryChild extends PrivateInventoryParent
+        {
+            public function hidden(): void
+            {
+            }
+        }
+
         trait InventoryOperations
         {
             public function shared(): void
@@ -201,6 +220,8 @@ try {
         . '        new Kaly\\Mago\\Architecture\\InventoryTarget([InventoryFixture\\MutableAccount::class, \'replaceEmail\']),'
         . "\n"
         . '        new Kaly\\Mago\\Architecture\\InventoryTarget([InventoryFixture\\Account::class, \'replenish\']),'
+        . "\n"
+        . '        new Kaly\\Mago\\Architecture\\InventoryTarget([InventoryFixture\\PrivateInventoryParent::class, \'hidden\']),'
         . "\n"
         . '        new Kaly\\Mago\\Architecture\\InventoryTarget([InventoryFixture\\SeparateContract::class, \'operate\']),'
         . "\n"
@@ -344,6 +365,20 @@ try {
     }
     if ($staticCallers !== ['InventoryFixture\\Account::internalStatic()']) {
         throw new RuntimeException('Static self inventory resolution failed: ' . json_encode($staticCallers, JSON_THROW_ON_ERROR));
+    }
+
+    $privateTarget = $symbols['InventoryFixture\\PrivateInventoryParent::hidden'] ?? null;
+    if (!is_array($privateTarget)) {
+        throw new RuntimeException('The inventory report does not contain the private parent method target');
+    }
+    $privateOrigins = [];
+    foreach ($privateTarget['references'] as $reference) {
+        $privateOrigins[] = $reference['origin']['label'] . '|' . ($reference['authorized'] === null ? 'unrestricted' : 'restricted');
+    }
+    if ($privateOrigins !== ['InventoryFixture\\PrivateInventoryParent::passThrough()|unrestricted']) {
+        throw new RuntimeException(
+            'Private parent inventory resolution dropped direct references: ' . json_encode($privateOrigins, JSON_THROW_ON_ERROR),
+        );
     }
 
     if (($report['coverage']['occurrences'] ?? null) !== 'not-available') {

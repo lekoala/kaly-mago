@@ -69,7 +69,12 @@ final class RestrictionResolver
         }
 
         foreach ($this->externalRestrictions as $externalRestriction) {
-            $resolution = $this->resolveConfiguredTarget($codebase, $externalRestriction->class, $externalRestriction->method);
+            $resolution = $this->resolveConfiguredTarget(
+                $codebase,
+                $externalRestriction->class,
+                $externalRestriction->method,
+                excludeAmbiguousPrivateHomonyms: true,
+            );
             if ($resolution['error'] !== null) {
                 $invalid[] = new InvalidRestriction($resolution['error'], $configurationLocation);
                 continue;
@@ -116,6 +121,7 @@ final class RestrictionResolver
         string $class,
         string $method,
         string $targetDescription = 'External restriction',
+        bool $excludeAmbiguousPrivateHomonyms = false,
     ): array {
         if (!$codebase->classLikeExists($class)) {
             return [
@@ -143,7 +149,12 @@ final class RestrictionResolver
         }
 
         return [
-            'targets' => $this->targetsForDeclaration($codebase, $declaringClass, $metadata->originalName),
+            'targets' => $this->targetsForDeclaration(
+                $codebase,
+                $declaringClass,
+                $metadata->originalName,
+                $excludeAmbiguousPrivateHomonyms,
+            ),
             'error' => null,
         ];
     }
@@ -151,13 +162,18 @@ final class RestrictionResolver
     /**
      * Returns the declaration and, for non-private class/interface methods,
      * the native overriding or implementing declarations to which its contract applies.
-     * Private declarations with descendant homonyms are omitted because canonical
-     * reference edges cannot distinguish parent-scope access from explicit child access.
+     * Access enforcement can omit private declarations with descendant homonyms
+     * because canonical reference edges cannot distinguish parent-scope access from
+     * explicit child access. Inventory consumers keep the canonical declaration.
      *
      * @return list<array{class: string, method: string}>
      */
-    public function targetsForDeclaration(Codebase $codebase, string $class, string $method): array
-    {
+    public function targetsForDeclaration(
+        Codebase $codebase,
+        string $class,
+        string $method,
+        bool $excludeAmbiguousPrivateHomonyms = false,
+    ): array {
         $metadata = $codebase->getMethod($class, $method);
         $declaringClass = $metadata?->identifier->class ?? $class;
         $methodName = $metadata?->originalName ?? $method;
@@ -169,21 +185,24 @@ final class RestrictionResolver
         ];
 
         $classMetadata = $codebase->getClassLike($declaringClass);
+        if ($classMetadata?->kind === ClassLikeKind::Trait) {
+            return array_values($declarations);
+        }
+
         $descendantMethods = $codebase->findMethods(
             descendantsOf: $declaringClass,
             name: $methodName,
             fields: MethodFields::NAMES | MethodFields::METHOD_DETAILS,
         );
         if ($metadata?->visibility === Visibility::Private) {
-            foreach ($descendantMethods as $homonym) {
-                if ($homonym->identifier->class !== null) {
-                    return [];
+            if ($excludeAmbiguousPrivateHomonyms) {
+                foreach ($descendantMethods as $homonym) {
+                    if ($homonym->identifier->class !== null) {
+                        return [];
+                    }
                 }
             }
 
-            return array_values($declarations);
-        }
-        if ($classMetadata?->kind === ClassLikeKind::Trait) {
             return array_values($declarations);
         }
 
@@ -220,7 +239,11 @@ final class RestrictionResolver
         string $method,
         Restriction $restriction,
     ): void {
-        $this->addResolvedTargets($targets, $this->targetsForDeclaration($codebase, $class, $method), $restriction);
+        $this->addResolvedTargets(
+            $targets,
+            $this->targetsForDeclaration($codebase, $class, $method, excludeAmbiguousPrivateHomonyms: true),
+            $restriction,
+        );
     }
 
     /**
